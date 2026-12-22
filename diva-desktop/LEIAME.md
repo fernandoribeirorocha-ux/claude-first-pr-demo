@@ -12,13 +12,21 @@ Aplicativo de desktop (Electron) com dois modos:
 3. Na primeira vez, o Windows pode mostrar "O Windows protegeu o computador", porque o app não tem assinatura digital paga. Clique em **Mais informações** e depois em **Executar assim mesmo**.
 4. Para fixar: clique com o botão direito no ícone da barra de tarefas e escolha **Fixar na barra de tarefas**.
 
+## Usar no Mac
+
+1. Descubra o chip: menu Apple > Sobre Este Mac. "Apple M1, M2, M3..." usa `Diva-Psicanalitico-Mac-Apple-M.zip`; "Intel" usa `Diva-Psicanalitico-Mac-Intel.zip`.
+2. Abra o zip (dois cliques) e arraste `Diva Psicanalitico.app` para a pasta Aplicativos.
+3. Como o app não tem assinatura da Apple, libere uma vez no Terminal (Aplicativos > Utilitários > Terminal):
+   `xattr -cr "/Applications/Diva Psicanalitico.app" && codesign --force --deep --sign - "/Applications/Diva Psicanalitico.app"`
+4. Abra o app pela pasta Aplicativos ou pelo Launchpad.
+
 ## Gerar de novo
 
 ```
 npm install
 npm start            # abre o app para testar
 npm run pack:win     # gera dist/Diva Psicanalitico-win32-x64
-npm run pack:mac     # gera a versão para Mac (sem assinatura da Apple)
+npm run pack:mac     # gera as versões para Mac, Apple M e Intel (sem assinatura da Apple)
 ```
 
 Para atualizar o modo offline, salve a versão nova da demonstração em `app/offline/diva-offline.html` e troque o endereço do three.js por `../vendor/three.min.js`.

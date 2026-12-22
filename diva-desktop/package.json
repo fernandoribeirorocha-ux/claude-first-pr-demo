@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "pack:win": "electron-packager . \"Diva Psicanalitico\" --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=build/icone.ico --ignore=^/dist --ignore=^/build --ignore=^/test --app-copyright=\"Fernando Ribeiro Rocha\" --win32metadata.CompanyName=\"Fernando Ribeiro Rocha\" --win32metadata.FileDescription=\"Divã Psicanalítico\" --win32metadata.ProductName=\"Divã Psicanalítico\"",
-    "pack:mac": "electron-packager . \"Diva Psicanalitico\" --platform=darwin --arch=universal --out=dist --overwrite --asar --icon=build/icone.icns --ignore=^/dist --ignore=^/build --ignore=^/test",
+    "pack:mac": "electron-packager . \"Diva Psicanalitico\" --platform=darwin --out=dist --overwrite --asar --icon=build/icone.icns --ignore=^/dist --ignore=^/build --ignore=^/test --app-bundle-id=br.com.divapsicanalitico.app --app-copyright=\"Fernando Ribeiro Rocha\" --arch=arm64 && electron-packager . \"Diva Psicanalitico\" --platform=darwin --out=dist --overwrite --asar --icon=build/icone.icns --ignore=^/dist --ignore=^/build --ignore=^/test --app-bundle-id=br.com.divapsicanalitico.app --app-copyright=\"Fernando Ribeiro Rocha\" --arch=x64",
     "pack:linux": "electron-packager . \"Diva Psicanalitico\" --platform=linux --arch=x64 --out=dist --overwrite --asar --ignore=^/dist --ignore=^/build --ignore=^/test"
   },
   "devDependencies": {
