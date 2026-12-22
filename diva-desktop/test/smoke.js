@@ -1,0 +1,31 @@
+// Teste de fumaça: carrega o app de verdade, fotografa a tela inicial e o modo offline, confere a cena 3D local e sai.
+const { app, BrowserWindow } = require("electron");
+const path = require("path"), fs = require("fs");
+const saida = process.env.SAIDA || path.join(__dirname, "capturas");
+fs.mkdirSync(saida, { recursive: true });
+const espera = ms => new Promise(r => setTimeout(r, ms));
+app.commandLine.appendSwitch("no-sandbox");
+require("../app/main.js");
+app.whenReady().then(async () => {
+  await espera(2500);
+  const w = BrowserWindow.getAllWindows()[0];
+  const log = [];
+  w.webContents.on("console-message", (e, nivel, msg) => { if (nivel >= 2) log.push(msg.slice(0, 200)); });
+  const foto = async nome => { const img = await w.webContents.capturePage(); fs.writeFileSync(path.join(saida, nome + ".png"), img.toPNG()); };
+  await foto("1-inicio");
+  console.log("ponte diva na tela inicial:", await w.webContents.executeJavaScript("typeof window.diva"));
+  console.log("agente:", await w.webContents.executeJavaScript("navigator.userAgent"));
+  await w.webContents.executeJavaScript("document.getElementById('offline').click()");
+  await espera(3500);
+  await foto("2-offline-biblioteca");
+  console.log("offline:", await w.webContents.executeJavaScript("JSON.stringify({titulo: document.title, demo: !!(window.DIVA_EDICAO && window.DIVA_EDICAO.demo), view: S.view, ponte: typeof window.diva})"));
+  await w.webContents.executeJavaScript("irPara('treino'); document.querySelector('[data-a=\"tr-modo\"][data-v=\"sim\"]').click(); 1");
+  await espera(6000);
+  console.log("cena 3D:", await w.webContents.executeJavaScript("JSON.stringify({estado: F3.st, canvas: !!document.querySelector('#fig-pac canvas'), three: typeof THREE})"));
+  await w.webContents.executeJavaScript("document.getElementById('fig-pac') && document.getElementById('fig-pac').scrollIntoView({block:'center'}); 1");
+  await espera(800);
+  await foto("3-offline-cena3d");
+  console.log("persistencia local:", await w.webContents.executeJavaScript("(()=>{try{localStorage.setItem('teste-diva','1');return localStorage.getItem('teste-diva')}catch(e){return 'erro '+e.message}})()"));
+  console.log("erros no console:", log.length, log.slice(0, 5));
+  app.exit(0);
+});

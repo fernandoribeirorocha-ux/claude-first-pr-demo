@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self' 'unsafe-inline'">
+<title>Divã Psicanalítico</title>
+<style>
+:root{--bg:#ECEFEA;--surface:#F8F9F5;--ink:#1A201E;--muted:#56615B;--line:#CBD2CA;--accent:#1E4C46;--accent-ink:#F3F7F3;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111614;--surface:#18201D;--ink:#E4EAE5;--muted:#97A39C;--line:#2A3430;--accent:#86C8BC;--accent-ink:#0C1412;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding:32px 20px}
+main{width:min(880px,100%);display:grid;gap:28px}
+.marca{display:flex;gap:0}
+.marca i{width:30px;height:30px;border-radius:50%;margin-right:-11px;opacity:.82;mix-blend-mode:multiply}
+@media (prefers-color-scheme:dark){.marca i{mix-blend-mode:screen}}
+h1{margin:10px 0 0;font:500 clamp(2.2rem,4vw + 1rem,3.4rem)/1.05 Georgia,"Times New Roman",serif;letter-spacing:-.01em}
+h1 em{color:var(--accent)}
+.lede{margin:0;color:var(--muted);font-size:1.08rem;max-width:58ch}
+.modos{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+button.modo{all:unset;cursor:pointer;display:grid;gap:10px;align-content:start;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px;transition:border-color .15s,transform .15s}
+button.modo:hover{border-color:var(--accent);transform:translateY(-2px)}
+button.modo:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button.modo.principal{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.modo.principal p{color:var(--accent-ink);opacity:.86}
+.modo b{font:500 1.5rem/1.15 Georgia,"Times New Roman",serif}
+.modo p{margin:0;color:var(--muted);font-size:.97rem}
+.modo .tecla{font:500 .78rem/1 ui-monospace,Consolas,monospace;opacity:.75}
+.rodape{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);padding-top:16px}
+.rodape button{all:unset;cursor:pointer;color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.aviso{font-size:.88rem;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="marca" aria-hidden="true"><i style="background:#8C2F2B"></i><i style="background:#9A5F0C"></i><i style="background:#3B6E31"></i><i style="background:#33449A"></i><i style="background:#6A4A8C"></i></div>
+    <h1>Divã Psicanalítico. <em>Escutar antes de interpretar.</em></h1>
+    <p class="lede">Escreva a sua escuta de uma fala e depois veja como Freud, Klein, Winnicott, Lacan e Bion leriam o mesmo trecho.</p>
+  </header>
+  <section class="modos" aria-label="Como abrir o Divã">
+    <button class="modo principal" id="completo">
+      <b>Divã completo</b>
+      <p>O app com IA, usando a sua conta Claude. Precisa de internet. Na primeira vez, entre com o seu e-mail; o login fica guardado neste computador.</p>
+      <span class="tecla">Ctrl + 1</span>
+    </button>
+    <button class="modo" id="offline">
+      <b>Modo offline</b>
+      <p>A demonstração com os exemplos prontos. Funciona sem internet; a IA fica desligada e o que você escrever fica só neste computador.</p>
+      <span class="tecla">Ctrl + 2</span>
+    </button>
+  </section>
+  <p class="aviso" id="ultimo" hidden></p>
+  <footer class="rodape">
+    <span>Ferramenta de estudo. Não atende paciente e não substitui supervisão nem análise pessoal.</span>
+    <button id="apresentacao">Apresentação do projeto</button>
+  </footer>
+</main>
+<script>
+const d = window.diva;
+document.getElementById("completo").addEventListener("click", () => d && d.abrir("completo"));
+document.getElementById("offline").addEventListener("click", () => d && d.abrir("offline"));
+document.getElementById("apresentacao").addEventListener("click", () => d && d.externo("apresentacao"));
+if (d) d.ultimoModo().then(m => { if (m === "completo" || m === "offline") { const el = document.getElementById("ultimo"); el.textContent = "Da última vez você usou o " + (m === "completo" ? "Divã completo" : "modo offline") + "."; el.hidden = false; document.getElementById(m).focus(); } });
+</script>
+</body>
+</html>
