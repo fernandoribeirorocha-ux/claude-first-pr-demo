@@ -29,9 +29,42 @@ button.modo.principal p{color:var(--accent-ink);opacity:.86}
 .rodape{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);padding-top:16px}
 .rodape button{all:unset;cursor:pointer;color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .aviso{font-size:.88rem;color:var(--muted)}
+
+/* Abertura: uma fala, cinco leituras */
+#abertura{position:fixed;inset:0;z-index:10;background:var(--bg);display:grid;place-items:center;overflow:hidden;cursor:pointer}
+#abertura.saindo{animation:ab-sai .8s cubic-bezier(.4,0,1,1) forwards}
+#abertura .palco{position:relative;width:1px;height:1px}
+#abertura .c{position:absolute;left:-42px;top:-42px;width:84px;height:84px;border-radius:50%;opacity:0;mix-blend-mode:multiply;
+  transform:translate(var(--x0),var(--y0)) scale(.6);
+  animation:ab-entra .4s cubic-bezier(0,0,.2,1) calc(.25s + var(--i)*.1s) forwards, ab-junta 1.5s cubic-bezier(.3,0,.1,1) 1.6s forwards}
+@media (prefers-color-scheme:dark){#abertura .c{mix-blend-mode:screen}}
+#abertura .c span{position:absolute;top:96px;left:50%;transform:translateX(-50%);font:500 .95rem/1 Georgia,"Times New Roman",serif;color:var(--muted);white-space:nowrap;animation:ab-some .35s ease-in 1.4s forwards}
+#abertura .titulo{position:absolute;left:50%;top:50%;width:min(92vw,720px);transform:translate(-50%,10px);text-align:center;opacity:0;animation:ab-titulo .7s cubic-bezier(0,0,.2,1) 3.4s forwards}
+#abertura .titulo b{display:block;font:500 clamp(2.2rem,4vw + 1rem,3.4rem)/1.05 Georgia,"Times New Roman",serif}
+#abertura .titulo i{display:block;margin-top:10px;color:var(--accent);font:italic 400 clamp(1.2rem,1.5vw + .8rem,1.6rem)/1.2 Georgia,"Times New Roman",serif}
+#pular{all:unset;position:fixed;right:22px;bottom:20px;z-index:11;padding:10px 16px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:.9rem;cursor:pointer}
+#pular:hover{color:var(--ink);border-color:var(--ink)}#pular:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@keyframes ab-entra{to{opacity:.85;transform:translate(var(--x0),var(--y0)) scale(1)}}
+@keyframes ab-junta{from{opacity:.85;transform:translate(var(--x0),var(--y0)) scale(1)}to{opacity:.85;transform:translate(var(--x1),-70px) scale(1)}}
+@keyframes ab-some{to{opacity:0}}
+@keyframes ab-titulo{to{opacity:1;transform:translate(-50%,24px)}}
+@keyframes ab-sai{to{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){#abertura .c,#abertura .c span,#abertura .titulo{animation:none!important}
+  #abertura .c{opacity:.85;transform:translate(var(--x1),-70px)}#abertura .c span{opacity:0}#abertura .titulo{opacity:1;transform:translate(-50%,24px)}}
 </style>
 </head>
 <body>
+<div id="abertura" aria-hidden="true">
+  <div class="palco">
+    <i class="c" style="background:#8C2F2B;--i:0;--x0:0px;--y0:-170px;--x1:-120px"><span>Freud</span></i>
+    <i class="c" style="background:#9A5F0C;--i:1;--x0:162px;--y0:-53px;--x1:-60px"><span>Klein</span></i>
+    <i class="c" style="background:#3B6E31;--i:2;--x0:100px;--y0:138px;--x1:0px"><span>Winnicott</span></i>
+    <i class="c" style="background:#33449A;--i:3;--x0:-100px;--y0:138px;--x1:60px"><span>Lacan</span></i>
+    <i class="c" style="background:#6A4A8C;--i:4;--x0:-162px;--y0:-53px;--x1:120px"><span>Bion</span></i>
+  </div>
+  <div class="titulo"><b>Divã Psicanalítico</b><i>Escutar antes de interpretar.</i></div>
+</div>
+<button id="pular" type="button">Pular abertura</button>
 <main>
   <header>
     <div class="marca" aria-hidden="true"><i style="background:#8C2F2B"></i><i style="background:#9A5F0C"></i><i style="background:#3B6E31"></i><i style="background:#33449A"></i><i style="background:#6A4A8C"></i></div>
@@ -62,6 +95,33 @@ document.getElementById("completo").addEventListener("click", () => d && d.abrir
 document.getElementById("offline").addEventListener("click", () => d && d.abrir("offline"));
 document.getElementById("apresentacao").addEventListener("click", () => d && d.externo("apresentacao"));
 if (d) d.ultimoModo().then(m => { if (m === "completo" || m === "offline") { const el = document.getElementById("ultimo"); el.textContent = "Da última vez você usou o " + (m === "completo" ? "Divã completo" : "modo offline") + "."; el.hidden = false; document.getElementById(m).focus(); } });
+
+// Abertura: toca uma vez por execução do app; Pular, Esc, Enter ou clique encerram.
+(() => {
+  const ab = document.getElementById("abertura"), pular = document.getElementById("pular");
+  let visto = false; try { visto = sessionStorage.getItem("diva-abertura") === "1"; } catch (e) {}
+  const tira = () => { ab.remove(); pular.remove(); };
+  if (visto) return tira();
+  try { sessionStorage.setItem("diva-abertura", "1"); } catch (e) {}
+  document.querySelector("main").inert = true;
+  let fim = false;
+  const encerra = (rapido) => {
+    if (fim) return; fim = true;
+    document.querySelector("main").inert = false;
+    pular.remove();
+    const foco = document.querySelector("#ultimo:not([hidden])") ? null : document.getElementById("completo");
+    if (rapido) tira(); else { ab.classList.add("saindo"); setTimeout(tira, 820); }
+    if (foco) foco.focus();
+    document.removeEventListener("keydown", tecla);
+  };
+  const tecla = (e) => { if (["Escape", "Enter", " "].includes(e.key)) { e.preventDefault(); encerra(true); } };
+  document.addEventListener("keydown", tecla);
+  ab.addEventListener("click", () => encerra(true));
+  pular.addEventListener("click", () => encerra(true));
+  pular.focus();
+  const reduz = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setTimeout(() => encerra(false), reduz ? 1500 : 6400);
+})();
 </script>
 </body>
 </html>
