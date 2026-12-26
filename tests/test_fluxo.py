@@ -184,3 +184,17 @@ def test_rotina_cobra_sinal_parado(m):
     m.sql("UPDATE pedidos SET atualizado_em='2020-01-01T00:00:00+00:00'")
     assert rotina.executar(m.cfg)["cobrancas"] == 1
     assert rotina.executar(m.cfg)["cobrancas"] == 0
+
+
+def test_mesma_falta_vira_uma_so_compra(m):
+    m.sql("UPDATE materiais SET saldo=10 WHERE id=1")
+    acao(m, pedidos.repor, 1)  # abaixo do mínimo, antes do pedido
+    ate_prova(m)
+    m.diz("ok", "arte_ok:1:1")
+    c = m.um("SELECT COUNT(*) n, SUM(qtd) q FROM compras WHERE material_id=1")
+    assert (c["n"], c["q"]) == (1, 316)
+
+
+def test_confirmacao_automatica_assinada_pelo_robo(m):
+    orcar(m)
+    assert m.diz("a", "orc_ok:1")["autor"] == "robô"

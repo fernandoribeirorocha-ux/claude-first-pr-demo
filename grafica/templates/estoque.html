@@ -1,13 +1,13 @@
 {% extends "base.html" %}{% block titulo %}Estoque e compras{% endblock %}{% block corpo %}
 {% set pode = u.papel in ('compras', 'gestor') %}<h1>Estoque e compras</h1>
 <section class="bloco"><h2>Compras em andamento</h2>
-{% for c in compras %}<div class="compra"><p><b>{{ c.nome }}</b> · {{ '%g'|format(c.qtd) }} {{ c.unidade }} · {{ 'a comprar' if c.status == 'aberta' else 'pedido a ' ~ c.fornecedor ~ ', ' ~ c.valor|reais }}</p>
+{% for c in compras %}<div class="compra"><p><b>{{ c.nome }}</b> · {{ c.qtd|num }} {{ c.unidade }} · {{ 'a comprar' if c.status == 'aberta' else 'pedido a ' ~ c.fornecedor ~ ', ' ~ c.valor|reais }}</p>
 {% if pode and c.status == 'aberta' %}<form method="post" action="/compras/{{ c.id }}/pedir" class="em-linha"><label>Fornecedor <input name="fornecedor" required></label>
-<label>Quantidade <input name="qtd" value="{{ '%g'|format(c.qtd) }}" required inputmode="decimal"></label><label>Valor total R$ <input name="valor" required inputmode="decimal"></label><button>Registrar compra</button></form>
+<label>Quantidade <input name="qtd" value="{{ c.qtd|num }}" required inputmode="decimal"></label><label>Valor total R$ <input name="valor" required inputmode="decimal"></label><button>Registrar compra</button></form>
 {% elif pode %}<form method="post" action="/compras/{{ c.id }}/receber"><button>Material recebido</button></form>{% endif %}</div>
 {% else %}<p>Nenhuma compra necessária agora.</p>{% endfor %}</section>
 <section class="bloco"><h2>Materiais</h2><div class="rolar"><table><thead><tr><th>Material<th class="n">Saldo<th class="n">Reservado<th class="n">Livre<th class="n">Mínimo{% if pode %}<th>Ajuste de inventário{% endif %}</tr></thead><tbody>
-{% for m in materiais %}{% set livre = m.saldo - m.reservado %}<tr><td>{{ m.nome }} ({{ m.unidade }})<td class="n">{{ '%g'|format(m.saldo) }}<td class="n">{{ '%g'|format(m.reservado) }}
-<td class="n {% if livre < m.minimo %}falha{% endif %}">{{ '%g'|format(livre) }}<td class="n">{{ '%g'|format(m.minimo) }}
+{% for m in materiais %}{% set livre = m.saldo - m.reservado %}<tr><td>{{ m.nome }} ({{ m.unidade }})<td class="n">{{ m.saldo|num }}<td class="n">{{ m.reservado|num }}
+<td class="n {% if livre < m.minimo %}falha{% endif %}">{{ livre|num }}<td class="n">{{ m.minimo|num }}
 {% if pode %}<td><form method="post" action="/estoque/{{ m.id }}/ajuste" class="mini"><input name="qtd" aria-label="Quantidade, use sinal negativo para saída" placeholder="+10 ou -5" required><input name="motivo" aria-label="Motivo" placeholder="Motivo" required><button class="sec">Ajustar</button></form>{% endif %}</tr>{% endfor %}
 </tbody></table></div></section>{% endblock %}

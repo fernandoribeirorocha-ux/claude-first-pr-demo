@@ -134,7 +134,8 @@ def aprovar_orcamento(con, pedido_id: int, autor: str, cfg) -> None:
     else:
         _mover(con, pedido_id, "arte", autor)
     whatsapp.enfileirar(con, ped["contato_id"], texto + "Se já tiver a arte, envie o arquivo "
-                        "nesta conversa, de preferência em PDF.", pedido_id=pedido_id, autor=autor)
+                        "nesta conversa, de preferência em PDF.", pedido_id=pedido_id,
+                        autor="robô" if autor == "cliente" else autor)
 
 
 def cancelar(con, pedido_id: int, autor: str, motivo: str) -> None:
@@ -241,7 +242,13 @@ def repor(con, material_id: int) -> None:
     vindo = um(con, "SELECT COALESCE(SUM(qtd),0) q FROM compras WHERE material_id=? "
                     "AND status IN('aberta','pedida')", material_id)["q"]
     falta = round(espera + m["minimo"] - (m["saldo"] - m["reservado"]) - vindo, 3)
-    if falta > 0:
+    if falta <= 0:
+        return
+    # Soma à solicitação ainda não comprada, para não dividir a compra do mesmo material.
+    aberta = um(con, "SELECT id FROM compras WHERE material_id=? AND status='aberta'", material_id)
+    if aberta:
+        con.execute("UPDATE compras SET qtd=ROUND(qtd+?,3) WHERE id=?", (falta, aberta["id"]))
+    else:
         con.execute("INSERT INTO compras(material_id,qtd,criado_em) VALUES(?,?,?)",
                     (material_id, falta, db.agora()))
 

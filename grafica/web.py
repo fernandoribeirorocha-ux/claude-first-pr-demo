@@ -65,7 +65,8 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
                        https_only=cfg.https, max_age=12 * 3600)
     app.mount("/static", StaticFiles(directory=AQUI / "static"), name="static")
     tpl = Jinja2Templates(directory=AQUI / "templates")
-    tpl.env.filters.update(reais=db.reais, data=db.data_br, hora=db.hora_br, js=json.loads)
+    tpl.env.filters.update(reais=db.reais, data=db.data_br, hora=db.hora_br, js=json.loads,
+                           num=lambda v: f"{v:.10g}".replace(".", ","))
     tpl.env.globals.update(empresa=cfg.nome, modo=cfg.modo, etapas=pedidos.ETAPAS,
                            departamentos=pedidos.DEPARTAMENTOS, papeis=PAPEIS)
     falhas: dict[str, list[float]] = {}
