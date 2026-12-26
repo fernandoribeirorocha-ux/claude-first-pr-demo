@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block titulo %}Novo pedido{% endblock %}{% block corpo %}
+<h1>Novo pedido</h1><form method="post" class="bloco estreito">
+<label>Nome do cliente <input name="nome" required maxlength="120"></label>
+<label>WhatsApp com DDD <input name="telefone" inputmode="tel" required placeholder="11 99999-0000"></label>
+<label>Observações <textarea name="obs" rows="3" maxlength="1000"></textarea></label>
+<button>Criar pedido</button></form>{% endblock %}

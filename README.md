@@ -1,2 +1,85 @@
-# claude-first-pr-demo
-Repositorio de pratica para o primeiro PR feito com Claude Code
+# Automação de gráfica com WhatsApp
+
+Um pedido entra pelo WhatsApp ou pelo balcão e percorre os departamentos sem redigitação.
+
+| Departamento | O que o sistema faz sozinho | O que continua com a equipe |
+|---|---|---|
+| Comercial | Orça itens do catálogo, envia, lembra e encerra orçamentos vencidos | Itens especiais e valores altos |
+| Financeiro | Gera sinal e saldo, lembra o cliente, lança a conta da compra | Conferir o pagamento e dar baixa |
+| Arte | Guarda o arquivo recebido, envia a prova, registra versão e aprovação | Criar e corrigir a arte |
+| Compras | Calcula a falta de material e abre a solicitação | Cotar, comprar e receber |
+| Produção | Reserva e baixa material, calcula o prazo, ordena a fila | Imprimir e acabar |
+| Expedição | Avisa que está pronto e bloqueia a entrega com saldo em aberto | Entregar |
+
+Etapas: orçar → enviado → sinal → arte → prova → (falta de material) → impressão →
+acabamento → pronto → entregue.
+
+## Experimentar
+
+Requer Python 3.11 ou mais novo.
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env
+python -m grafica usuario seu-login gestor         # pede a senha
+python -m grafica servir                           # http://127.0.0.1:8000
+```
+
+No modo `simulado`, a tela **Simulador** faz o papel do celular do cliente.
+Papéis: `gestor`, `comercial`, `financeiro`, `arte`, `compras`, `producao`, `expedicao`.
+Para trocar uma senha, repita o comando `usuario`.
+
+## Antes de orçar para clientes
+
+**Todos os custos, margens, impostos e saldos iniciais são fictícios.** Ajuste custos em *Preços* e
+saldos em *Estoque*. O preço é `custo / (1 - margem% - imposto%)`, com a margem sobre a venda.
+Cada item mostra a memória de cálculo; compare com orçamentos antigos da gráfica.
+
+Premissas a conferir com a gráfica: folha SRA3 (320 x 450 mm) no digital, folha 480 x 660 mm no
+offset, 10 mm de margem da máquina e 3 mm de sangria. Ficam em `grafica/orcamento.py`.
+
+## Ligar o WhatsApp oficial
+
+1. Na Meta, crie o app com WhatsApp, cadastre o número e gere um token permanente.
+2. Preencha as variáveis `WHATSAPP_*` no `.env` e use `WHATSAPP_MODO=cloud`.
+3. Publique o painel com HTTPS (proxy reverso) e use `GRAFICA_HTTPS=1`.
+4. Configure o webhook `https://seu-dominio/webhook` e assine o campo `messages`.
+5. Cadastre os modelos abaixo, em `pt_BR`, com estes nomes e parâmetros:
+
+| Nome | Texto sugerido |
+|---|---|
+| `atualizacao_pedido` | Olá, {{1}}. Há uma atualização sobre o seu atendimento na gráfica. Responda esta mensagem para ver os detalhes. |
+| `pedido_pronto` | Seu pedido nº {{1}} está pronto para retirada. Saldo a pagar: {{2}}. Aguardamos você. |
+| `lembrete_orcamento` | Seu orçamento nº {{1}} vale até {{2}}. Responda esta mensagem para aprovar ou tirar dúvidas. |
+| `lembrete_pagamento` | O pagamento do pedido nº {{1}}, de {{2}}, está em aberto. Se já pagou, envie o comprovante. |
+
+Mais de 24 horas após a última mensagem do cliente, só modelos aprovados podem ser enviados.
+O sistema troca para o modelo ou guarda o texto até o cliente responder. O painel conta as
+mensagens livres do mês; confirme a franquia e as tarifas na
+[página de preços da Meta](https://developers.facebook.com/docs/whatsapp/pricing).
+
+## Operação
+
+Rotina diária (lembretes, vencimentos e reposição), por exemplo no cron:
+
+```
+0 9 * * 1-5  cd /caminho/do/projeto && .venv/bin/python -m grafica rotina
+```
+
+Backup: `sqlite3 dados/grafica.db ".backup copia.db"`, mais a pasta `dados/arquivos`.
+Rode um único processo do servidor.
+
+## Limites atuais
+
+- Não emite nota fiscal; registra o número e mostra um indício de ISS ou ICMS para o contador.
+- O Pix é conferido manualmente.
+- O prazo pula fins de semana, mas não feriados.
+- Itens avulsos não reservam material.
+- Áudio, vídeo e localização vão para o atendente, que precisa abri-los no WhatsApp.
+
+## Testes
+
+```bash
+pip install -r requirements-dev.txt && python -m pytest
+```

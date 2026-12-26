@@ -1,0 +1,64 @@
+{% extends "base.html" %}{% block titulo %}Pedido {{ p.id }}{% endblock %}
+{% macro acao(nome, texto, papel, classe='') %}{% if u.papel in (papel, 'gestor') %}
+<form method="post" action="/pedidos/{{ p.id }}/acao/{{ nome }}"><button class="{{ classe }}">{{ texto }}</button></form>{% endif %}{% endmacro %}
+{% block corpo %}
+{% set com = u.papel in ('comercial', 'gestor') %}
+<div class="linha"><h1>Pedido nº {{ p.id }} <span class="etapa {{ etapas[p.etapa][1] }}">{{ etapas[p.etapa][0] }}</span></h1></div>
+<p><a href="/atendimento?c={{ p.contato_id }}">{{ p.nome or 'Sem nome' }} · {{ p.telefone }}</a> · origem: {{ p.origem }}
+{% if p.valido_ate and p.etapa == 'enviado' %} · válido até {{ p.valido_ate|data }}{% endif %}
+{% if p.prometido %} · <b>entrega até {{ p.prometido|data }}</b>{% endif %}</p>
+{% if p.obs %}<p>{{ p.obs }}</p>{% endif %}
+
+<div class="acoes">
+{% if p.etapa == 'novo' and itens %}{{ acao('enviar', 'Enviar orçamento', 'comercial') }}{% endif %}
+{% if p.etapa == 'enviado' %}{{ acao('aprovar', 'Cliente aprovou', 'comercial') }}{{ acao('reabrir', 'Alterar orçamento', 'comercial', 'sec') }}{% endif %}
+{% if p.etapa == 'prova' %}{{ acao('aprovar-arte', 'Cliente aprovou a arte', 'arte') }}{% endif %}
+{% if p.etapa == 'producao' %}{{ acao('impresso', 'Impressão concluída', 'producao') }}{% endif %}
+{% if p.etapa == 'acabamento' %}{{ acao('acabado', 'Acabamento concluído', 'producao') }}{% endif %}
+{% if p.etapa == 'pronto' %}{{ acao('entregar', 'Registrar entrega', 'expedicao') }}{{ acao('entregar-com-saldo', 'Entregar com saldo em aberto', 'gestor', 'sec') }}{% endif %}
+{% if p.etapa == 'sinal' %}<p>O pedido segue para a arte quando o financeiro baixar o sinal.</p>{% endif %}
+{% if p.etapa == 'material' %}<p>O pedido segue para a produção assim que o material entrar no estoque.</p>{% endif %}
+</div>
+{% if p.etapa in ('arte', 'prova') and u.papel in ('arte', 'gestor') %}
+<form method="post" action="/pedidos/{{ p.id }}/prova" enctype="multipart/form-data" class="bloco em-linha">
+<label>{{ 'Nova versão da prova' if p.versao_arte else 'Prova para o cliente' }} (PDF, JPG ou PNG) <input type="file" name="arquivo" accept=".pdf,.jpg,.jpeg,.png" required></label>
+<button>Enviar prova</button></form>{% endif %}
+
+<div class="duas"><div>
+<section class="bloco"><h2>Itens</h2><div class="rolar"><table>
+<thead><tr><th>Descrição<th class="n">Qtd.<th class="n">Preço{% if com %}<th class="n">Margem antes do imposto{% endif %}{% if p.etapa == 'novo' %}<th>{% endif %}</tr></thead><tbody>
+{% for i in itens %}<tr><td>{{ i.descricao }}{% if com %}<details><summary>Memória de cálculo</summary><ul>{% for m in i.memoria|js %}<li>{{ m }}</li>{% endfor %}</ul></details>{% endif %}</td>
+<td class="n">{{ i.qtd }}</td><td class="n">{{ i.preco|reais }}</td>
+{% if com %}<td class="n">{% if i.custo %}{{ '%.0f'|format(100 * (i.preco - i.custo) / i.preco) }}%{% else %}–{% endif %}</td>{% endif %}
+{% if p.etapa == 'novo' %}<td>{% if com %}<form method="post" action="/pedidos/{{ p.id }}/item/{{ i.id }}/remover"><button class="link">Remover</button></form>{% endif %}</td>{% endif %}</tr>
+{% else %}<tr><td colspan="5">Nenhum item. Inclua um produto do catálogo ou um item avulso.</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th>Total<th><th class="n">{{ total|reais }}</th>{% if com %}<th>{% endif %}{% if p.etapa == 'novo' %}<th>{% endif %}</tr></tfoot></table></div>
+{% if p.etapa == 'novo' and com %}
+<form method="post" action="/pedidos/{{ p.id }}/item" class="em-linha">
+<label>Produto <select name="produto_id">{% for x in produtos %}<option value="{{ x.id }}">{{ x.nome }} ({{ linhas[x.linha] }})</option>{% endfor %}</select></label>
+<label>Quantidade <input name="qtd" type="number" min="1" required></label>
+<label>Largura cm <input name="largura" inputmode="decimal" placeholder="só com. visual"></label>
+<label>Altura cm <input name="altura" inputmode="decimal" placeholder="só com. visual"></label><button>Incluir</button></form>
+<details><summary>Item avulso, com preço informado</summary>
+<form method="post" action="/pedidos/{{ p.id }}/avulso" class="em-linha">
+<label>Descrição <input name="descricao" required maxlength="200"></label><label>Quantidade <input name="qtd" type="number" min="1" required></label>
+<label>Preço total R$ <input name="valor" inputmode="decimal" required></label><label>Prazo, dias úteis <input name="prazo" type="number" min="0" value="3" required></label><button>Incluir</button></form>
+<p class="nota">Itens avulsos não reservam material no estoque.</p></details>{% endif %}</section>
+
+<section class="bloco"><h2>Arquivos</h2><ul>{% for a in arquivos %}<li>
+{% if a.caminho %}<a href="/arquivos/{{ a.id }}">{{ a.nome }}</a>{% else %}{{ a.nome }}{% endif %}
+· {{ 'prova v%s'|format(a.versao) if a.tipo == 'prova' else 'enviado pelo cliente' }} · {{ a.criado_em|hora }}
+{% if a.erro %}<b class="falha">não baixado: {{ a.erro }}</b>{% endif %}</li>{% else %}<li>Nenhum arquivo.</li>{% endfor %}</ul></section>
+
+{% if titulos %}<section class="bloco"><h2>Recebimentos</h2><ul>{% for t in titulos %}<li>{{ t.tipo|capitalize }}: {{ t.valor|reais }} · {{ t.status }}{% if t.forma %} ({{ t.forma }}){% endif %}</li>{% endfor %}</ul></section>{% endif %}
+
+{% if u.papel in ('comercial', 'financeiro', 'gestor') %}
+<section class="bloco"><h2>Nota fiscal</h2><form method="post" action="/pedidos/{{ p.id }}/dados" class="em-linha">
+<label>Destinação <select name="destinacao">{% for v, t in [('', 'Não informada'), ('uso_proprio', 'Uso do próprio cliente'), ('revenda', 'Revenda, embalagem ou industrialização')] %}<option value="{{ v }}" {% if v == p.destinacao %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+<label>Número da nota <input name="nota_fiscal" value="{{ p.nota_fiscal }}" maxlength="60"></label><button class="sec">Salvar</button></form>
+<p class="nota">{{ fiscal }}{% if p.destinacao %} Indício para validação do contador.{% endif %}</p></section>{% endif %}
+</div><aside>
+<section class="bloco"><h2>Histórico</h2><ol class="historico">{% for h in historico %}<li>{{ h.texto }}<small>{{ h.criado_em|hora }} · {{ h.autor }}</small></li>{% endfor %}</ol></section>
+{% if com and p.etapa not in ('entregue', 'cancelado') %}<details class="bloco"><summary>Cancelar pedido</summary>
+<form method="post" action="/pedidos/{{ p.id }}/cancelar"><label>Motivo <input name="motivo" required maxlength="300"></label><button class="perigo">Cancelar pedido</button></form></details>{% endif %}
+</aside></div>{% endblock %}

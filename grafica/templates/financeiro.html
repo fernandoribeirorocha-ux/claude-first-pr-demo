@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block titulo %}Financeiro{% endblock %}{% block corpo %}<h1>Financeiro</h1>
+{% for nat, titulo in [('receber', 'A receber'), ('pagar', 'A pagar')] %}{% set lista = abertos|selectattr('natureza', 'equalto', nat)|list %}
+<section class="bloco"><h2>{{ titulo }}: {{ lista|sum(attribute='valor')|reais }}</h2>
+{% if lista %}<div class="rolar"><table><thead><tr><th>Vencimento<th>Referência<th>{{ 'Cliente' if nat == 'receber' else 'Fornecedor' }}<th class="n">Valor<th>Baixa</tr></thead><tbody>
+{% for t in lista %}<tr><td>{{ t.vencimento|data }}<td>{% if t.pedido_id %}<a href="/pedidos/{{ t.pedido_id }}">Pedido {{ t.pedido_id }}</a>, {{ t.tipo }}{% else %}Compra {{ t.compra_id }}{% endif %}<td>{{ t.nome or t.fornecedor or '' }}<td class="n">{{ t.valor|reais }}
+<td><form method="post" action="/financeiro/{{ t.id }}/baixar" class="mini"><select name="forma" aria-label="Forma de pagamento"><option>Pix<option>Cartão<option>Dinheiro<option>Boleto<option>Transferência</select><button>Baixar</button></form></tr>{% endfor %}</tbody></table></div>
+{% else %}<p>Nada em aberto.</p>{% endif %}</section>{% endfor %}
+<section class="bloco"><h2>Últimas baixas</h2><ul>{% for t in pagos %}<li>{{ t.pago_em|hora }} · {{ 'recebido' if t.natureza == 'receber' else 'pago' }} {{ t.valor|reais }} · {{ t.forma }} · {{ 'pedido %s'|format(t.pedido_id) if t.pedido_id else 'compra %s'|format(t.compra_id) }}</li>{% else %}<li>Nenhuma baixa.</li>{% endfor %}</ul></section>{% endblock %}

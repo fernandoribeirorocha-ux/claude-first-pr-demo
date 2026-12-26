@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block titulo %}Painel{% endblock %} · {{ empresa }}</title>
+<link rel="stylesheet" href="/static/app.css"></head><body>
+{% if u %}
+<header class="topo"><a class="marca" href="/">{{ empresa }}</a>
+<nav aria-label="Principal">
+{% set menu = [('/', 'Produção'), ('/atendimento', 'Atendimento'), ('/estoque', 'Estoque e compras')] %}
+{% if u.papel in ('financeiro', 'gestor') %}{% set menu = menu + [('/financeiro', 'Financeiro')] %}{% endif %}
+{% if u.papel == 'gestor' %}{% set menu = menu + [('/precos', 'Preços')] %}{% endif %}
+{% if modo == 'simulado' %}{% set menu = menu + [('/simulador', 'Simulador')] %}{% endif %}
+{% for href, nome in menu %}<a href="{{ href }}" {% if request.url.path == href %}aria-current="page"{% endif %}>{{ nome }}</a>{% endfor %}
+</nav>
+<form method="post" action="/sair" class="quem">{{ u.login }} · {{ papeis[u.papel] }} <button class="link">Sair</button></form>
+</header>{% endif %}
+<main>
+{% if erro %}<p class="aviso erro" role="alert">{{ erro }}</p>{% endif %}
+{% if ok %}<p class="aviso ok" role="status">{{ ok }}</p>{% endif %}
+{% block corpo %}{% endblock %}
+</main></body></html>

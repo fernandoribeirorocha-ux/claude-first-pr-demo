@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block titulo %}Preços{% endblock %}
+{% macro dinheiro(c) %}{{ ('%.2f'|format(c / 100))|replace('.', ',') }}{% endmacro %}
+{% macro produto(p) %}<form method="post" action="/precos/produto" class="em-linha"><input type="hidden" name="id" value="{{ p.id or 0 }}">
+<label>Nome <input name="nome" value="{{ p.nome or '' }}" required maxlength="60"></label>
+<label>Linha <select name="linha">{% for k, v in linhas.items() %}<option value="{{ k }}" {% if k == p.linha %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label>Material <select name="material_id">{% for m in materiais %}<option value="{{ m.id }}" {% if m.id == p.material_id %}selected{% endif %}>{{ m.nome }}</option>{% endfor %}</select></label>
+<label>Largura mm <input name="largura" value="{{ '%g'|format(p.largura_mm) if p.largura_mm else '' }}"></label><label>Altura mm <input name="altura" value="{{ '%g'|format(p.altura_mm) if p.altura_mm else '' }}"></label>
+<label>Faces <select name="faces"><option>1<option {% if p.faces == 2 %}selected{% endif %}>2</select></label>
+<label>Qtd. mínima <input name="minimo" type="number" min="1" value="{{ p.minimo or 1 }}"></label><label>Acabamento R$ <input name="acabamento" value="{{ dinheiro(p.acabamento or 0) }}"></label>
+<label>Prazo, dias úteis <input name="prazo" type="number" min="0" value="{{ 3 if p.prazo is not defined else p.prazo }}"></label>
+<label class="check"><input type="checkbox" name="no_robo" value="1" {% if p.no_robo %}checked{% endif %}> Robô pode orçar</label><button class="sec">Salvar</button></form>{% endmacro %}
+{% block corpo %}<h1>Preços</h1>
+<p class="aviso erro">Os valores iniciais são fictícios. Substitua custos, margem e impostos pelos reais antes de orçar para clientes.</p>
+<section class="bloco"><h2>Parâmetros</h2><form method="post" action="/precos/parametros" class="grade">
+{% for p in parametros %}<label>{{ p.descricao }} <input name="{{ p.chave }}" value="{{ ('%.10g'|format(p.valor))|replace('.', ',') }}" inputmode="decimal" required></label>{% endfor %}<button>Salvar parâmetros</button></form></section>
+<section class="bloco"><h2>Materiais</h2>
+{% for m in materiais + [{}] %}{% if loop.last %}<h3>Novo material</h3>{% endif %}<form method="post" action="/precos/material" class="em-linha"><input type="hidden" name="id" value="{{ m.id or 0 }}">
+<label>Nome <input name="nome" value="{{ m.nome or '' }}" required></label><label>Unidade <input name="unidade" value="{{ m.unidade or '' }}" required></label>
+<label>Custo R$ <input name="custo" value="{{ dinheiro(m.custo) if m.custo is defined and m.custo is not none else '' }}" required></label><label>Estoque mínimo <input name="minimo" value="{{ '%g'|format(m.minimo or 0) }}" required></label><button class="sec">Salvar</button></form>{% endfor %}</section>
+<section class="bloco"><h2>Produtos</h2><p class="nota">Acabamento: por mil peças em digital e offset, por m² em comunicação visual, por peça em brindes. O robô mostra os 7 primeiros produtos liberados.</p>
+{% for p in produtos %}<details><summary>{{ p.nome }} · {{ linhas[p.linha] }}{% if not p.no_robo %} · só atendente{% endif %}</summary>{{ produto(p) }}</details>{% endfor %}
+<details><summary>Novo produto</summary>{{ produto({'no_robo': 1}) }}</details></section>{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block titulo %}Atendimento{% endblock %}{% block corpo %}
+<div class="linha"><h1>Atendimento</h1><p {% if usadas >= franquia * 0.8 %}class="falha"{% endif %}>Mensagens livres no mês: <b>{{ usadas }}</b> de {{ franquia }} gratuitas</p></div>
+<div class="conversas"><nav class="bloco lista" aria-label="Conversas">
+{% for c in contatos %}<a href="/atendimento?c={{ c.id }}" {% if atual and atual.id == c.id %}aria-current="page"{% endif %}>
+<b>{{ c.nome or c.telefone }}</b>{% if c.modo == 'humano' %}<em>atendente</em>{% endif %}<span>{{ (c.ultima or '')|truncate(60) }}</span></a>
+{% else %}<p>Nenhuma conversa ainda.</p>{% endfor %}</nav>
+<section class="bloco">
+{% if atual %}<div class="linha"><h2>{{ atual.nome or 'Sem nome' }} · {{ atual.telefone }}</h2>
+{% if atual.modo == 'humano' and u.papel in ('comercial', 'arte', 'financeiro', 'gestor') %}<form method="post" action="/atendimento/{{ atual.id }}/robo"><button class="sec">Devolver ao robô</button></form>{% endif %}</div>
+{% if peds %}<p>Pedidos: {% for p in peds %}<a href="/pedidos/{{ p.id }}">{{ p.id }} ({{ etapas[p.etapa][0]|lower }})</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+<div class="chat">{% for m in msgs %}<div class="msg {{ m.direcao }}"><p>{{ m.texto or 'Arquivo' }}</p>
+{% if m.arq %}<p><a href="/arquivos/{{ m.arquivo_id }}">{{ m.arq }}</a>{% if m.arq_erro %} <b class="falha">não baixado</b>{% endif %}</p>{% endif %}
+<small>{{ m.criado_em|hora }} · {{ m.autor }}{% if m.direcao == 'saida' %} · {{ m.status|replace('_', ' ') }}{% endif %}</small>
+{% if m.status == 'falha' %}<p class="falha">{{ m.erro }}</p><form method="post" action="/atendimento/mensagem/{{ m.id }}/reenviar"><button class="link">Tentar de novo</button></form>{% endif %}</div>{% endfor %}</div>
+{% if not aberta %}<p class="nota">A última mensagem do cliente tem mais de 24 horas. Ele receberá um aviso padrão, e o seu texto seguirá quando responder.</p>{% endif %}
+{% if u.papel in ('comercial', 'arte', 'financeiro', 'gestor') %}<form method="post" action="/atendimento/{{ atual.id }}/responder">
+<label>Resposta <textarea name="texto" rows="3" required maxlength="4000"></textarea></label><button>Enviar</button>
+<span class="nota">Ao responder, o robô fica em silêncio nesta conversa.</span></form>{% endif %}
+{% else %}<p>Escolha uma conversa.</p>{% endif %}</section></div>{% endblock %}

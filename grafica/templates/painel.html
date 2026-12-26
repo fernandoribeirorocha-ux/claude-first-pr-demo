@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block titulo %}Produção{% endblock %}{% block corpo %}
+<div class="linha"><h1>Pedidos por departamento</h1>
+{% if u.papel in ('comercial', 'gestor') %}<a class="botao" href="/pedidos/novo">Novo pedido</a>{% endif %}</div>
+<dl class="resumo">
+<div {% if atrasados %}class="alerta"{% endif %}><dt>Atrasados</dt><dd>{{ atrasados }}</dd></div>
+<div><dt>Conversas com atendente</dt><dd><a href="/atendimento">{{ resumo.humano }}</a></dd></div>
+<div><dt>Compras a fazer</dt><dd><a href="/estoque">{{ resumo.compras }}</a></dd></div>
+{% if u.papel in ('financeiro', 'gestor') %}<div><dt>A receber</dt><dd>{{ resumo.receber|reais }}</dd></div>{% endif %}
+{% if resumo.falhas %}<div class="alerta"><dt>Mensagens com falha</dt><dd>{{ resumo.falhas }}</dd></div>{% endif %}
+</dl>
+<div class="quadro">
+{% for dep, nome in departamentos.items() %}
+<section class="coluna {{ dep }}"><h2>{{ nome }}</h2>
+{% for e, (rotulo, d, _) in etapas.items() if d == dep and e not in ('entregue', 'cancelado') %}
+{% set lista = pedidos|selectattr('etapa', 'equalto', e)|list %}
+<h3>{{ rotulo }} <span>{{ lista|length }}</span></h3>
+{% for p in lista %}
+<a class="cartao {% if p.prometido and p.prometido < hoje and e != 'pronto' %}atraso{% endif %}" href="/pedidos/{{ p.id }}">
+<b>Nº {{ p.id }}</b> {{ p.nome or p.telefone }}
+<span>{{ p['itens'] or 'Sem itens' }}</span>
+<small>{{ p.total|reais }}{% if p.prometido %} · até {{ p.prometido|data }}{% endif %}</small></a>
+{% endfor %}{% endfor %}</section>
+{% endfor %}</div>{% endblock %}

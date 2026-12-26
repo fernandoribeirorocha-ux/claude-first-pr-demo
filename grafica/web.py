@@ -1,0 +1,541 @@
+"""Painel dos departamentos e webhook do WhatsApp."""
+import hashlib
+import hmac
+import json
+import mimetypes
+import secrets
+import sqlite3
+import time
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import bot, db, orcamento, pedidos, whatsapp
+from .config import Config, carregar
+from .db import todos, um
+
+AQUI = Path(__file__).parent
+PAPEIS = {"gestor": "Gestor", **pedidos.DEPARTAMENTOS}
+
+
+def cifrar(senha: str, sal: str | None = None) -> str:
+    sal = sal or secrets.token_hex(16)
+    h = hashlib.scrypt(senha.encode(), salt=bytes.fromhex(sal), n=2**14, r=8, p=1)
+    return f"{sal}${h.hex()}"
+
+
+def confere(senha: str, guardada: str) -> bool:
+    return hmac.compare_digest(cifrar(senha, guardada.split("$")[0]), guardada)
+
+
+SENHA_FALSA = cifrar("x")
+
+
+def centavos(texto: str) -> int:
+    """'1.234,56' ou '1234.56' para centavos."""
+    t = texto.replace("R$", "").strip()
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    valor = round(float(t) * 100)
+    if not 0 <= valor <= 10**11:
+        raise ValueError("Valor fora do intervalo aceito.")
+    return valor
+
+
+def decimal(texto: str) -> float:
+    valor = float(texto.strip().replace(",", "."))
+    if not abs(valor) < 1e9:  # também barra nan e inf
+        raise ValueError("Número fora do intervalo aceito.")
+    return valor
+
+
+def criar_app(cfg: Config | None = None) -> FastAPI:
+    cfg = cfg or carregar()
+    cfg.validar()
+    db.iniciar(cfg.banco)
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(SessionMiddleware, secret_key=cfg.chave_sessao(), same_site="lax",
+                       https_only=cfg.https, max_age=12 * 3600)
+    app.mount("/static", StaticFiles(directory=AQUI / "static"), name="static")
+    tpl = Jinja2Templates(directory=AQUI / "templates")
+    tpl.env.filters.update(reais=db.reais, data=db.data_br, hora=db.hora_br, js=json.loads)
+    tpl.env.globals.update(empresa=cfg.nome, modo=cfg.modo, etapas=pedidos.ETAPAS,
+                           departamentos=pedidos.DEPARTAMENTOS, papeis=PAPEIS)
+    falhas: dict[str, list[float]] = {}
+
+    # ---------- acesso ----------
+    def usuario(req: Request, *papeis: str):
+        with_id = req.session.get("uid")
+        con = db.conectar(cfg.banco)
+        u = um(con, "SELECT id, login, papel FROM usuarios WHERE id=?", with_id) if with_id else None
+        con.close()
+        if not u:
+            raise HTTPException(303, headers={"Location": "/entrar"})
+        if papeis and u["papel"] not in (*papeis, "gestor"):
+            raise HTTPException(403, "Esta ação pertence a outro departamento.")
+        return u
+
+    @app.middleware("http")
+    async def protecoes(req: Request, seguir):
+        # Defesa contra CSRF, somada ao cookie SameSite=Lax.
+        origem = req.headers.get("origin")
+        if req.method == "POST" and origem and req.url.path != "/webhook" \
+                and urlsplit(origem).netloc != req.headers.get("host"):
+            return PlainTextResponse("Origem não permitida.", 403)
+        resp = await seguir(req)
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "same-origin"
+        return resp
+
+    def pagina(req, nome, u, **ctx):
+        return tpl.TemplateResponse(req, nome, {
+            "u": u, "erro": req.query_params.get("erro"), "ok": req.query_params.get("ok"), **ctx})
+
+    def leitura():
+        return db.conectar(cfg.banco)
+
+    def executar(destino: str, tarefas: BackgroundTasks | None, acao, ok: str = "Feito."):
+        """Roda a ação em transação e volta à tela com o resultado."""
+        try:
+            with db.transacao(cfg.banco) as con:
+                novo = acao(con)
+        except (pedidos.ErroFluxo, orcamento.ErroOrcamento, ValueError) as e:
+            texto = str(e)
+            if "could not convert" in texto or "invalid literal" in texto:
+                texto = "Há um número inválido no formulário."
+            return RedirectResponse(f"{destino}?erro={quote(texto)}", 303)
+        except (sqlite3.IntegrityError, OverflowError):
+            return RedirectResponse(f"{destino}?erro={quote('Registro ou valor inválido.')}", 303)
+        if tarefas is not None:
+            tarefas.add_task(whatsapp.despachar, cfg)
+        return RedirectResponse(f"{novo or destino}?ok={quote(ok)}", 303,
+                                background=tarefas)
+
+    @app.get("/entrar")
+    def entrar(req: Request):
+        return pagina(req, "entrar.html", None)
+
+    @app.post("/entrar")
+    def autenticar(req: Request, login: str = Form(""), senha: str = Form("")):
+        origem = req.client.host if req.client else "?"
+        chave = f"{origem}:{login.lower()}"
+        recentes = [t for t in falhas.get(chave, []) if time.time() - t < 900]
+        if len(recentes) >= 5:
+            return RedirectResponse("/entrar?erro=" + quote("Muitas tentativas. Aguarde 15 minutos."),
+                                    303)
+        con = leitura()
+        u = um(con, "SELECT * FROM usuarios WHERE login=?", login.strip().lower())
+        con.close()
+        if not confere(senha[:200], u["senha"] if u else SENHA_FALSA) or not u:
+            if len(falhas) > 5000:
+                falhas.clear()
+            falhas[chave] = recentes + [time.time()]
+            return RedirectResponse("/entrar?erro=" + quote("Usuário ou senha incorretos."), 303)
+        falhas.pop(chave, None)
+        req.session.clear()
+        req.session["uid"] = u["id"]
+        return RedirectResponse("/", 303)
+
+    @app.post("/sair")
+    def sair(req: Request):
+        req.session.clear()
+        return RedirectResponse("/entrar", 303)
+
+    # ---------- painel ----------
+    @app.get("/")
+    def painel(req: Request):
+        u, con = usuario(req), leitura()
+        linhas = todos(con, "SELECT p.*, c.nome, c.telefone, (SELECT GROUP_CONCAT(qtd||' x '||"
+                            "descricao, ', ') FROM itens WHERE pedido_id=p.id) itens,"
+                            "(SELECT COALESCE(SUM(preco),0) FROM itens WHERE pedido_id=p.id) total "
+                            "FROM pedidos p JOIN contatos c ON c.id=p.contato_id "
+                            "WHERE etapa NOT IN('entregue','cancelado') "
+                            "ORDER BY COALESCE(prometido,'9999'), p.id")
+        hoje = db.hoje().isoformat()
+        r = um(con, "SELECT (SELECT COUNT(*) FROM contatos WHERE modo='humano') humano,"
+                    "(SELECT COALESCE(SUM(valor),0) FROM titulos WHERE status='aberto' "
+                    "AND natureza='receber') receber,"
+                    "(SELECT COUNT(*) FROM compras WHERE status='aberta') compras,"
+                    "(SELECT COUNT(*) FROM mensagens WHERE status='falha') falhas")
+        con.close()
+        return pagina(req, "painel.html", u, pedidos=linhas, resumo=r, hoje=hoje,
+                      atrasados=sum(1 for p in linhas if p["prometido"] and p["prometido"] < hoje
+                                    and p["etapa"] != "pronto"))
+
+    # ---------- pedido ----------
+    @app.get("/pedidos/novo")
+    def novo(req: Request):
+        return pagina(req, "novo.html", usuario(req, "comercial"))
+
+    @app.post("/pedidos/novo")
+    def criar(req: Request, nome: str = Form(...), telefone: str = Form(...), obs: str = Form("")):
+        u = usuario(req, "comercial")
+
+        def acao(con):
+            if not nome.strip():
+                raise ValueError("Informe o nome.")
+            cid = whatsapp.contato(con, whatsapp.telefone(telefone), nome.strip())
+            return f"/pedidos/{pedidos.criar(con, cid, 'balcão', u['login'], obs.strip())}"
+        return executar("/pedidos/novo", None, acao, "Pedido criado. Inclua os itens.")
+
+    @app.get("/pedidos/{pid}")
+    def ver(req: Request, pid: int):
+        u, con = usuario(req), leitura()
+        try:
+            ped = pedidos.obter(con, pid)
+        except pedidos.ErroFluxo as e:
+            con.close()
+            raise HTTPException(404, str(e))
+        itens = todos(con, "SELECT i.*, p.linha FROM itens i LEFT JOIN produtos p "
+                           "ON p.id=i.produto_id WHERE pedido_id=? ORDER BY i.id", pid)
+        ctx = dict(
+            p=ped, itens=itens, total=pedidos.total(con, pid),
+            arquivos=todos(con, "SELECT * FROM arquivos WHERE pedido_id=? ORDER BY id DESC", pid),
+            titulos=todos(con, "SELECT * FROM titulos WHERE pedido_id=? ORDER BY id", pid),
+            historico=todos(con, "SELECT * FROM historico WHERE pedido_id=? ORDER BY id DESC", pid),
+            produtos=todos(con, "SELECT * FROM produtos ORDER BY linha, nome"),
+            linhas=orcamento.LINHAS,
+            fiscal=pedidos.indicacao_fiscal({i["linha"] for i in itens if i["linha"]},
+                                            ped["destinacao"]))
+        con.close()
+        return pagina(req, "pedido.html", u, **ctx)
+
+    @app.post("/pedidos/{pid}/item")
+    def item(req: Request, pid: int, produto_id: int = Form(...), qtd: int = Form(...),
+             largura: str = Form(""), altura: str = Form("")):
+        usuario(req, "comercial")
+        return executar(f"/pedidos/{pid}", None, lambda con: pedidos.adicionar_item(
+            con, pid, produto_id, qtd, decimal(largura) if largura else None,
+            decimal(altura) if altura else None) and None, "Item incluído.")
+
+    @app.post("/pedidos/{pid}/avulso")
+    def avulso(req: Request, pid: int, descricao: str = Form(...), qtd: int = Form(...),
+               valor: str = Form(...), prazo: int = Form(...)):
+        usuario(req, "comercial")
+        return executar(f"/pedidos/{pid}", None, lambda con: pedidos.adicionar_avulso(
+            con, pid, descricao, qtd, centavos(valor), prazo), "Item incluído.")
+
+    @app.post("/pedidos/{pid}/item/{iid}/remover")
+    def remover(req: Request, pid: int, iid: int):
+        usuario(req, "comercial")
+        return executar(f"/pedidos/{pid}", None,
+                        lambda con: pedidos.remover_item(con, pid, iid), "Item removido.")
+
+    @app.post("/pedidos/{pid}/dados")
+    def dados(req: Request, pid: int, destinacao: str = Form(""), nota_fiscal: str = Form("")):
+        u = usuario(req, "comercial", "financeiro")
+
+        def acao(con):
+            pedidos.obter(con, pid)
+            if destinacao not in ("", "uso_proprio", "revenda"):
+                raise ValueError("Destinação inválida.")
+            con.execute("UPDATE pedidos SET destinacao=?, nota_fiscal=? WHERE id=?",
+                        (destinacao, nota_fiscal.strip()[:60], pid))
+            pedidos.anotar(con, pid, "Dados fiscais atualizados", u["login"])
+        return executar(f"/pedidos/{pid}", None, acao)
+
+    # ação: (departamento, função)
+    acoes = {
+        "enviar": ("comercial", lambda con, pid, u: pedidos.enviar_orcamento(con, pid, u)),
+        "reabrir": ("comercial", lambda con, pid, u: pedidos.reabrir(con, pid, u)),
+        "aprovar": ("comercial", lambda con, pid, u: pedidos.aprovar_orcamento(con, pid, u, cfg)),
+        "aprovar-arte": ("arte", lambda con, pid, u: pedidos.aprovar_arte(
+            con, pid, pedidos.obter(con, pid)["versao_arte"], u) and None),
+        "impresso": ("producao", lambda con, pid, u: pedidos.concluir_impressao(con, pid, u)),
+        "acabado": ("producao", lambda con, pid, u: pedidos.concluir_acabamento(con, pid, u)),
+        "entregar": ("expedicao", lambda con, pid, u: pedidos.entregar(con, pid, u)),
+        "entregar-com-saldo": ("gestor",
+                               lambda con, pid, u: pedidos.entregar(con, pid, u, com_saldo=True)),
+    }
+
+    @app.post("/pedidos/{pid}/acao/{nome}")
+    def acionar(req: Request, pid: int, nome: str, tarefas: BackgroundTasks):
+        if nome not in acoes:
+            raise HTTPException(404)
+        papel, funcao = acoes[nome]
+        u = usuario(req, papel)
+        return executar(f"/pedidos/{pid}", tarefas, lambda con: funcao(con, pid, u["login"]))
+
+    @app.post("/pedidos/{pid}/cancelar")
+    def cancelar(req: Request, pid: int, motivo: str = Form(...)):
+        u = usuario(req, "comercial")
+        return executar(f"/pedidos/{pid}", None, lambda con: pedidos.cancelar(
+            con, pid, u["login"], motivo.strip()[:300]), "Pedido cancelado.")
+
+    @app.post("/pedidos/{pid}/prova")
+    def prova(req: Request, pid: int, arquivo: UploadFile, tarefas: BackgroundTasks):
+        u = usuario(req, "arte")
+
+        def acao(con):
+            ped = pedidos.obter(con, pid, "arte", "prova")
+            nome = Path(arquivo.filename or "").name[:120]
+            if not nome.lower().endswith((".pdf", ".jpg", ".jpeg", ".png")):
+                raise ValueError("Envie a prova em PDF, JPG ou PNG.")
+            caminho = whatsapp.guardar(cfg, nome, arquivo.file.read(whatsapp.TAMANHO_MAX + 1))
+            mime = mimetypes.guess_type(nome)[0] or "application/octet-stream"
+            aid = con.execute("INSERT INTO arquivos(pedido_id,contato_id,tipo,nome,mime,caminho,"
+                              "criado_em) VALUES(?,?,'prova',?,?,?,?)",
+                              (pid, ped["contato_id"], nome, mime, caminho, db.agora())).lastrowid
+            pedidos.enviar_prova(con, pid, aid, u["login"])
+        return executar(f"/pedidos/{pid}", tarefas, acao, "Prova enviada ao cliente.")
+
+    @app.get("/arquivos/{aid}")
+    def arquivo(req: Request, aid: int):
+        usuario(req)
+        con = leitura()
+        a = um(con, "SELECT * FROM arquivos WHERE id=?", aid)
+        con.close()
+        if not a or not a["caminho"] or not (cfg.arquivos / a["caminho"]).is_file():
+            raise HTTPException(404, "Arquivo indisponível.")
+        return FileResponse(cfg.arquivos / a["caminho"], filename=a["nome"],
+                            media_type="application/octet-stream")
+
+    # ---------- atendimento ----------
+    @app.get("/atendimento")
+    def atendimento(req: Request, c: int | None = None):
+        u, con = usuario(req), leitura()
+        contatos = todos(con, "SELECT c.*, (SELECT texto FROM mensagens WHERE contato_id=c.id "
+                              "ORDER BY id DESC LIMIT 1) ultima FROM contatos c "
+                              "ORDER BY modo='humano' DESC, ultima_entrada DESC LIMIT 100")
+        atual = um(con, "SELECT * FROM contatos WHERE id=?", c) if c else None
+        msgs = todos(con, "SELECT m.*, a.nome arq, a.erro arq_erro FROM mensagens m "
+                          "LEFT JOIN arquivos a ON a.id=m.arquivo_id WHERE m.contato_id=? "
+                          "ORDER BY m.id DESC LIMIT 80", c)[::-1] if atual else []
+        peds = todos(con, "SELECT id, etapa FROM pedidos WHERE contato_id=? ORDER BY id DESC "
+                          "LIMIT 8", c) if atual else []
+        mes = db.datetime.now(db.FUSO).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        usadas = um(con, "SELECT COUNT(*) n FROM mensagens WHERE tipo='livre' AND criado_em>=?",
+                    mes.astimezone(db.timezone.utc).isoformat(timespec="seconds"))["n"]
+        franquia = int(db.parametros(con)["franquia_mensagens"])
+        con.close()
+        return pagina(req, "atendimento.html", u, contatos=contatos, atual=atual, msgs=msgs,
+                      peds=peds, usadas=usadas, franquia=franquia,
+                      aberta=bool(atual) and whatsapp.janela_aberta(atual["ultima_entrada"]))
+
+    @app.post("/atendimento/{cid}/responder")
+    def responder(req: Request, cid: int, tarefas: BackgroundTasks, texto: str = Form(...)):
+        u = usuario(req, "comercial", "arte", "financeiro")
+
+        def acao(con):
+            if not texto.strip() or len(texto) > 4000:
+                raise ValueError("Escreva uma mensagem de até 4.000 caracteres.")
+            con.execute("UPDATE contatos SET modo='humano' WHERE id=?", (cid,))
+            whatsapp.enfileirar(con, cid, texto.strip(), autor=u["login"])
+            return None
+        r = executar("/atendimento", tarefas, acao)
+        r.headers["location"] += f"&c={cid}"
+        return r
+
+    @app.post("/atendimento/{cid}/robo")
+    def devolver(req: Request, cid: int):
+        usuario(req, "comercial", "arte", "financeiro")
+        r = executar("/atendimento", None, lambda con: con.execute(
+            "UPDATE contatos SET modo='robo', estado='', tentativas=0, opcoes='[]' WHERE id=?",
+            (cid,)) and None, "Conversa devolvida ao robô.")
+        r.headers["location"] += f"&c={cid}"
+        return r
+
+    @app.post("/atendimento/mensagem/{mid}/reenviar")
+    def reenviar(req: Request, mid: int, tarefas: BackgroundTasks):
+        usuario(req, "comercial", "arte", "financeiro")
+        return executar("/atendimento", tarefas, lambda con: con.execute(
+            "UPDATE mensagens SET status='fila', erro=NULL WHERE id=? AND status='falha' "
+            "AND direcao='saida'", (mid,)) and None, "Mensagem recolocada na fila.")
+
+    # ---------- estoque, compras e financeiro ----------
+    @app.get("/estoque")
+    def estoque(req: Request):
+        u, con = usuario(req), leitura()
+        ctx = dict(materiais=todos(con, "SELECT * FROM materiais ORDER BY nome"),
+                   compras=todos(con, "SELECT c.*, m.nome, m.unidade FROM compras c JOIN materiais"
+                                      " m ON m.id=c.material_id WHERE status<>'recebida' "
+                                      "ORDER BY c.id"))
+        con.close()
+        return pagina(req, "estoque.html", u, **ctx)
+
+    @app.post("/estoque/{mid}/ajuste")
+    def ajuste(req: Request, mid: int, qtd: str = Form(...), motivo: str = Form(...)):
+        u = usuario(req, "compras")
+
+        def acao(con):
+            if not motivo.strip():
+                raise ValueError("Informe o motivo.")
+            pedidos.movimentar(con, mid, decimal(qtd), motivo.strip()[:200], u["login"])
+            pedidos.liberar_espera(con, u["login"])
+            pedidos.repor(con, mid)
+        return executar("/estoque", None, acao, "Estoque ajustado.")
+
+    @app.post("/compras/{cid}/pedir")
+    def pedir(req: Request, cid: int, fornecedor: str = Form(...), qtd: str = Form(...),
+              valor: str = Form(...)):
+        u = usuario(req, "compras")
+        return executar("/estoque", None, lambda con: pedidos.comprar(
+            con, cid, fornecedor, decimal(qtd), centavos(valor), u["login"]), "Compra registrada.")
+
+    @app.post("/compras/{cid}/receber")
+    def receber(req: Request, cid: int):
+        u = usuario(req, "compras")
+        return executar("/estoque", None, lambda con: pedidos.receber_compra(con, cid, u["login"]),
+                        "Material recebido.")
+
+    @app.get("/financeiro")
+    def financeiro(req: Request):
+        u, con = usuario(req, "financeiro"), leitura()
+        abertos = todos(con, "SELECT t.*, c.nome, k.fornecedor FROM titulos t LEFT JOIN pedidos p "
+                             "ON p.id=t.pedido_id LEFT JOIN contatos c ON c.id=p.contato_id "
+                             "LEFT JOIN compras k ON k.id=t.compra_id WHERE t.status='aberto' "
+                             "ORDER BY t.vencimento, t.id")
+        pagos = todos(con, "SELECT * FROM titulos WHERE status='pago' ORDER BY pago_em DESC LIMIT 20")
+        con.close()
+        return pagina(req, "financeiro.html", u, abertos=abertos, pagos=pagos)
+
+    @app.post("/financeiro/{tid}/baixar")
+    def baixar(req: Request, tid: int, forma: str = Form(...)):
+        u = usuario(req, "financeiro")
+        return executar("/financeiro", None, lambda con: pedidos.baixar_titulo(
+            con, tid, forma[:30], u["login"]), "Título baixado.")
+
+    # ---------- preços (gestor) ----------
+    @app.get("/precos")
+    def precos(req: Request):
+        u, con = usuario(req, "gestor"), leitura()
+        ctx = dict(parametros=todos(con, "SELECT * FROM parametros"),
+                   materiais=todos(con, "SELECT * FROM materiais ORDER BY nome"),
+                   produtos=todos(con, "SELECT p.*, m.nome material FROM produtos p JOIN materiais "
+                                       "m ON m.id=p.material_id ORDER BY linha, p.nome"),
+                   linhas=orcamento.LINHAS)
+        con.close()
+        return pagina(req, "precos.html", u, **ctx)
+
+    @app.post("/precos/parametros")
+    async def salvar_parametros(req: Request):
+        usuario(req, "gestor")
+        form = await req.form()
+
+        def acao(con):
+            for chave in db.parametros(con):
+                if chave in form:
+                    v = decimal(str(form[chave]))
+                    if v < 0:
+                        raise ValueError("Os parâmetros não podem ser negativos.")
+                    con.execute("UPDATE parametros SET valor=? WHERE chave=?", (v, chave))
+            p = db.parametros(con)
+            if p["margem_pct"] + p["imposto_pct"] >= 100 or p["sinal_pct"] > 100:
+                raise ValueError("Margem mais imposto deve ficar abaixo de 100% e o sinal, até 100%.")
+        return executar("/precos", None, acao, "Parâmetros salvos.")
+
+    @app.post("/precos/material")
+    def salvar_material(req: Request, nome: str = Form(...), unidade: str = Form(...),
+                        custo: str = Form(...), minimo: str = Form(...), id: int = Form(0)):
+        usuario(req, "gestor")
+
+        def acao(con):
+            v = (nome.strip(), unidade.strip(), centavos(custo), decimal(minimo))
+            if not v[0] or not v[1] or v[3] < 0:
+                raise ValueError("Preencha nome, unidade e estoque mínimo.")
+            outro = um(con, "SELECT 1 FROM materiais WHERE nome=? AND id<>?", v[0], id)
+            if outro:
+                raise ValueError("Já existe um material com esse nome.")
+            if id:
+                con.execute("UPDATE materiais SET nome=?,unidade=?,custo=?,minimo=? WHERE id=?",
+                            (*v, id))
+            else:
+                con.execute("INSERT INTO materiais(nome,unidade,custo,minimo) VALUES(?,?,?,?)", v)
+        return executar("/precos", None, acao, "Material salvo.")
+
+    @app.post("/precos/produto")
+    def salvar_produto(req: Request, nome: str = Form(...), linha: str = Form(...),
+                       material_id: int = Form(...), largura: str = Form(""),
+                       altura: str = Form(""), faces: int = Form(1), minimo: int = Form(1),
+                       acabamento: str = Form("0"), prazo: int = Form(3), id: int = Form(0),
+                       no_robo: str = Form("")):
+        usuario(req, "gestor")
+
+        def acao(con):
+            larg, alt = (decimal(x) if x.strip() else None for x in (largura, altura))
+            if not nome.strip() or linha not in orcamento.LINHAS or faces not in (1, 2) \
+                    or minimo < 1 or not 0 <= prazo <= 120:
+                raise ValueError("Revise os campos do produto.")
+            if linha in orcamento.FOLHAS and (not larg or not alt or min(larg, alt) <= 0 or
+                                              not orcamento.aproveitamento(linha, larg, alt)):
+                raise ValueError("Informe largura e altura, em mm, que caibam na folha.")
+            if um(con, "SELECT 1 FROM produtos WHERE nome=? AND id<>?", nome.strip(), id):
+                raise ValueError("Já existe um produto com esse nome.")
+            if not um(con, "SELECT 1 FROM materiais WHERE id=?", material_id):
+                raise ValueError("Material não encontrado.")
+            v = (nome.strip(), linha, material_id, larg, alt, faces, minimo, centavos(acabamento),
+                 prazo, int(bool(no_robo)))
+            if id:
+                con.execute("UPDATE produtos SET nome=?,linha=?,material_id=?,largura_mm=?,"
+                            "altura_mm=?,faces=?,minimo=?,acabamento=?,prazo=?,no_robo=? "
+                            "WHERE id=?", (*v, id))
+            else:
+                con.execute("INSERT INTO produtos(nome,linha,material_id,largura_mm,altura_mm,"
+                            "faces,minimo,acabamento,prazo,no_robo) VALUES(?,?,?,?,?,?,?,?,?,?)", v)
+        return executar("/precos", None, acao, "Produto salvo.")
+
+    # ---------- simulador ----------
+    if cfg.modo == "simulado":
+        @app.get("/simulador")
+        def simulador(req: Request, fone: str = "5511999990001"):
+            u, con = usuario(req), leitura()
+            c = um(con, "SELECT * FROM contatos WHERE telefone=?", fone)
+            # Mostra só o que chegaria de fato ao aparelho.
+            msgs = todos(con, "SELECT m.*, a.nome arq FROM mensagens m LEFT JOIN arquivos a "
+                              "ON a.id=m.arquivo_id WHERE m.contato_id=? AND m.status NOT IN"
+                              "('fila','falha','enviando','aguardando_janela') ORDER BY m.id",
+                         c["id"])[-60:] if c else []
+            con.close()
+            return pagina(req, "simulador.html", u, fone=fone, msgs=msgs, c=c)
+
+        @app.post("/simulador")
+        def simular(req: Request, fone: str = Form(...), texto: str = Form(""),
+                    escolha: str = Form(""), anexo: str = Form("")):
+            usuario(req)
+            fone = "".join(ch for ch in fone if ch.isdigit())[:15]
+            if not (texto.strip() or anexo) or len(fone) < 12:
+                return RedirectResponse(f"/simulador?fone={fone}", 303)
+            with db.transacao(cfg.banco) as con:
+                bot.processar(con, cfg, fone, "Cliente simulado", texto[:1000],
+                              escolha=escolha or None,
+                              arquivo={"nome": "arte-cliente.pdf", "mime": "application/pdf"}
+                              if anexo else None)
+            whatsapp.despachar(cfg)
+            return RedirectResponse(f"/simulador?fone={fone}#fim", 303)
+
+    # ---------- webhook da Meta ----------
+    if cfg.modo == "cloud":
+        @app.get("/webhook")
+        def verificar(req: Request):
+            q = req.query_params
+            if q.get("hub.mode") == "subscribe" and hmac.compare_digest(
+                    q.get("hub.verify_token", "").encode(), cfg.verify_token.encode()):
+                return PlainTextResponse(q.get("hub.challenge", ""))
+            raise HTTPException(403)
+
+        @app.post("/webhook")
+        async def webhook(req: Request, tarefas: BackgroundTasks):
+            corpo = await req.body()
+            if not whatsapp.assinatura_valida(cfg.app_secret, corpo,
+                                              req.headers.get("x-hub-signature-256", "")):
+                raise HTTPException(403)
+            # Grava antes de responder: se algo falhar aqui, a Meta reenvia.
+            await _gravar(json.loads(corpo))
+            tarefas.add_task(whatsapp.despachar, cfg)
+            return PlainTextResponse("ok", background=tarefas)
+
+        async def _gravar(dados):
+            def f():
+                with db.transacao(cfg.banco) as con:
+                    bot.processar_webhook(con, cfg, dados)
+            await run_in_threadpool(f)
+
+    return app
