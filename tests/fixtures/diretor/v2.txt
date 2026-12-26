@@ -1,0 +1,18 @@
+Status do Projeto Itu
+
+Concluído
+Cadastro de fornecedores
+Parametrização de compras
+Teste do recebimento
+
+Em andamento
+Migração do estoque
+Treinamento da portaria
+
+Riscos
+Servidor sem backup
+Contrato vence em janeiro
+
+Próximos passos
+Migrar o estoque até 15/01
+Treinar a portaria até 22/01

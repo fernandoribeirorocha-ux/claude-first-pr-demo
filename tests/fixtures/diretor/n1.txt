@@ -1,0 +1,36 @@
+Plano de Implantação do ERP - Laticínios Ibitinga
+Versão 2
+Responsável: Helena Prado
+
+Objetivo
+Trocar o sistema legado de compras e estoque pelo ERP até março de 2027
+sem parar o recebimento de leite, que funciona
+todos os dias, inclusive no
+Natal.
+
+Equipe do Projeto
+Helena Prado
+Gerente de Projeto
+Caio Brandão
+Consultor de Compras
+Sílvia Matos
+Analista Fiscal
+
+Papéis e Responsabilidades
+Helena Prado aprova o cronograma
+Caio Brandão parametriza os pedidos
+Sílvia Matos valida os impostos
+
+Fases
+Fase 1 Compras
+Fase 2 Estoque
+Fase 3 Fiscal
+
+Orçamento
+Licenças R$ 420 mil
+Consultoria R$ 780 mil
+Treinamento R$ 65 mil
+
+Patrocinador
+Marcos Teles
+Diretor Industrial

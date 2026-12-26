@@ -1,0 +1,22 @@
+Resumo da Semana 50
+
+Entregas
+Integração com a balança
+Relatório de Estoque Parado
+Tela de Aprovação
+
+Atrasos
+Migração de Fornecedores
+Carga de Preços
+
+Bloqueios
+Falta acesso ao servidor de teste
+
+Agenda da Próxima Semana
+Segunda teste da integração
+Quarta reunião com o Fiscal
+Sexta entrega da carga de preços
+
+Contatos
+Paulo Reis
+Suporte

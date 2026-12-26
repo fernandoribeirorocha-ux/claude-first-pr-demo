@@ -23,11 +23,11 @@ const VIDRARIA = ['diretor/vidraria.docx', 'diretor/cenarios.xlsx'];
 const IVAI = ['diretor/ivai.docx', 'diretor/paradas.csv'];
 const IBIRA = ['diretor/ibira.docx', 'diretor/ibira.xlsx'];
 const REUNIAO = ['diretor/reuniao.txt', 'diretor/rotas.csv'];
-const TEXTS = [...['status', 'textil', 'serra', 'longo', 'ipe', 'boavista', 'orvalho', 'vidraria', 'araucaria', 'ivai', 'ibira'].map((f) => `diretor/${f}.docx`), 'diretor/ata.md', 'diretor/fechamento.txt', 'diretor/visita.txt', 'diretor/kickoff.txt', 'diretor/piraju.txt', 'diretor/t_linhas.txt', ...['cambui', 'cambui2', 'itapira', 'lapa', 'semtit'].map((f) => `diretor/${f}.txt`), 'ata.txt', 'nota.md', 'sem-titulos.docx',
+const TEXTS = [...['status', 'textil', 'serra', 'longo', 'ipe', 'boavista', 'orvalho', 'vidraria', 'araucaria', 'ivai', 'ibira'].map((f) => `diretor/${f}.docx`), 'diretor/ata.md', 'diretor/fechamento.txt', 'diretor/visita.txt', 'diretor/kickoff.txt', 'diretor/piraju.txt', 'diretor/t_linhas.txt', ...['cambui', 'cambui2', 'itapira', 'lapa', 'semtit', 'n1', 'n2', 'n3', 'n4', 'v2', 'v3'].map((f) => `diretor/${f}.txt`), 'ata.txt', 'nota.md', 'sem-titulos.docx',
   ...['clinica.md', 'hotel.md', 'mina.md', 'obra.txt', 'pricing.md', 'prosa.txt', 'rh.md', 'school.md'].map((f) => `textos/${f}`), EXAMPLE[0]];
 const TABLES = [...['horas.csv', 'plural.csv', 'chamados.csv', 'defeitos.csv', 'fretes.csv', 'custos.xlsx', 'forn.xlsx', 'notas.xlsx', 'saldo.csv', 'faturas.csv', 'cenarios.xlsx', 'paradas.csv', 'rotas.csv', 'ibira.xlsx', 'fechamento.csv', 'filiais.csv', 'filiais2.csv', 'sistemas.csv', 'incidentes.csv'].map((f) => `diretor/${f}`), 'textos/lojas.csv', 'sales-us.csv', 'dificil.xlsx', 'vendas-1252.csv', 'ambiguo.csv', EXAMPLE[1]];
 const INPUTS = [
-  ...['cambui', 'cambui2', 'itapira', 'lapa', 'semtit', 't_quebrado', 't_quebrado2'].map((f) => [`diretor/${f}.txt`]),
+  ...['cambui', 'cambui2', 'itapira', 'lapa', 'semtit', 'n1', 'n2', 'n3', 'n4', 'v2', 'v3', 't_quebrado', 't_quebrado2'].map((f) => [`diretor/${f}.txt`]),
   ['diretor/kickoff.txt'], ['diretor/kickoff2.txt'], ['diretor/piraju.txt', 'diretor/piraju.csv'], ['diretor/t_linhas.txt'], ['diretor/t_email.txt'], ['diretor/bi.csv'], ['diretor/d_br1.xlsx'],
   ['diretor/fechamento.txt', 'diretor/fechamento.csv'], ['diretor/visita.txt'], ['diretor/filiais.csv'], ['diretor/filiais2.csv'], ['diretor/sistemas.csv', 'diretor/incidentes.csv'],
   IPE, BOAVISTA, ORVALHO, VIDRARIA, IVAI, IBIRA, REUNIAO, ['diretor/reuniao.txt'], ['diretor/araucaria.docx', 'diretor/faturas.csv'], ...TEXTS.filter((f) => /^textos|ipe|boavista|orvalho|vidraria|araucaria/.test(f)).map((f) => [f]), ['textos/lojas.csv'], ['textos/mina.md', 'textos/lojas.csv'],
@@ -283,7 +283,7 @@ test('todo primeiro dia do mês é mês', async () => {
   assert.doesNotMatch(text, /01\/\d\d\/2026/);
 });
 
-const PLAIN = ['kickoff', 'kickoff2', 'piraju', 't_linhas', 't_email', 't_quebrado', 't_quebrado2', 'cambui', 'cambui2', 'itapira', 'lapa', 'semtit', 'fechamento', 'visita', 'reuniao'].map((f) => `diretor/${f}.txt`).concat('ata.txt', 'textos/obra.txt', 'textos/prosa.txt');
+const PLAIN = ['kickoff', 'kickoff2', 'piraju', 't_linhas', 't_email', 't_quebrado', 't_quebrado2', 'cambui', 'cambui2', 'itapira', 'lapa', 'semtit', 'n1', 'n2', 'n3', 'n4', 'v2', 'v3', 'fechamento', 'visita', 'reuniao'].map((f) => `diretor/${f}.txt`).concat('ata.txt', 'textos/obra.txt', 'textos/prosa.txt');
 const strings = (v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : []);
 const plain = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
@@ -312,4 +312,56 @@ test('txt: título com iniciais maiúsculas não é assinatura', async () => {
   assert.deepEqual(await outline('cambui2'), ['Status do Projeto Cambuí', 'Situação Atual', 'Próximos Passos', 'Equipe Responsável']);
   assert.deepEqual(await outline('itapira'), ['Relatório de recebimento em Itapira', 'Situação', 'Resultados', 'Referências']);
   assert.deepEqual(await outline('lapa'), ['Diagnóstico fiscal da Metalúrgica Lapa', 'Pontos fortes', 'Falhas encontradas', 'Riscos', 'Recomendação']);
+});
+
+// O mesmo relatório escrito de muitas formas tem sempre a mesma estrutura.
+const OUTLINES = {
+  curto: [['Concluído', ['Cadastro de fornecedores', 'Parametrização de compras', 'Teste do recebimento']], ['Em andamento', ['Migração do estoque', 'Treinamento da portaria']], ['Riscos', ['Servidor sem backup', 'Contrato vence em janeiro']], ['Próximos passos', ['Migrar o estoque até 15/01', 'Treinar a portaria até 22/01']]],
+  longo: [['Entregas da semana', ['Integração com a balança de Ourinhos concluída e aceita pela operação', 'Relatório de divergências publicado para os compradores']], ['Bloqueios', ['Certificado digital vencido no servidor de homologação da matriz', 'Falta o aceite do Fiscal']], ['Plano de Ação', ['Renovar o certificado até 08/01/2027', 'Joana Prestes valida os saldos até 20/01/2027', 'Reunião com o Fiscal na quarta']]],
+};
+const PROSE = {
+  nenhuma: [],
+  60: ['O projeto de recebimento começou em agosto na unidade de', 'Itapira, com apoio da equipe de Logística e da consultoria', 'contratada pela diretoria em julho.'],
+  80: ['O projeto de recebimento começou em agosto na unidade de Itapira, com apoio da', 'equipe de Logística e da consultoria contratada pela diretoria em julho.'],
+  inteira: ['O projeto de recebimento começou em agosto na unidade de Itapira, com apoio da equipe de Logística e da consultoria contratada pela diretoria em julho.'],
+};
+const caps = (t) => t.replace(/(^| )(\p{Ll})(?=\p{L}{3})/gu, (_, a, b) => a + b.toUpperCase());
+const STYLES = { simples: [(h) => h, (t) => t], maiusculas: [(h) => h.toUpperCase(), (t) => t], iniciais: [caps, (t) => t], numerado: [(h, n) => `${n + 1}. ${h}`, (t) => t], marcador: [(h) => h, (t) => `- ${t}`], ponto: [(h) => h, (t) => `${t}.`] };
+
+test('txt: o mesmo relatório escrito de muitas formas tem a mesma estrutura', async () => {
+  const cases = [];
+  for (const [o, outline] of Object.entries(OUTLINES)) for (const [w, prose] of Object.entries(PROSE)) for (const [style, [head, item]] of Object.entries(STYLES)) for (const gap of [false, true]) for (const end of ['', '\n\nAtenciosamente,\nCélia Moura\nGerente de Projeto', '\n\nCélia Moura\nGerente de Projeto', '\n\nhttps://exemplo.com.br/projetos/2026/recebimento/itapira/relatorio-final-de-encerramento.pdf']) {
+    const text = ['Status do Projeto Itu', ...(prose.length ? [`Contexto${gap ? '\n' : ''}\n${prose.join('\n')}`] : []), ...outline.map(([h, items], n) => `${head(h, n)}${gap ? '\n' : ''}\n${items.map(item).join('\n')}`)].join('\n\n') + end;
+    cases.push({ name: `${o} ${w} ${style} ${gap ? 'espaçado' : 'colado'} ${end.trim().split('\n')[0].slice(0, 14)}`, text, want: outline.map(([h, items], n) => [head(h, n), items]), prose: prose.join(' '), style });
+  }
+  const read = await page.evaluate(async (texts) => {
+    const { extractFiles } = await import('/app/js/extract.js');
+    const out = [];
+    for (const t of texts) out.push((await extractFiles([new File([t], 'x.txt')]))[0].blocks.map((b) => ({ type: b.type, text: b.text, items: b.items })));
+    return out;
+  }, cases.map((c) => c.text));
+  const wrong = [];
+  cases.forEach((c, k) => {
+    const got = [];
+    for (const b of read[k]) if (b.type === 'heading') got.push([b.text, []]); else got.at(-1)?.[1].push(...(b.items || [b.text]));
+    for (const [h, items] of c.want) {
+      const at = got.find(([g]) => plain(g) === plain(h) || plain(g) === plain(h.replace(/^\d+\. /, '')));
+      const have = (at?.[1] || []).filter((t) => !/https/.test(t));
+      const same = c.style === 'ponto' ? plain(have.join(' ')) === plain(items.join(' ')) : JSON.stringify(have.map(plain)) === JSON.stringify(items.map(plain));
+      if (!same) { wrong.push(`${c.name}: ${h} => ${JSON.stringify(have)}`); break; }
+    }
+    if (c.prose && !read[k].some((b) => b.text === c.prose)) wrong.push(`${c.name}: parágrafo cortado`);
+  });
+  assert.equal(wrong.length, 0, `${wrong.length} de ${cases.length}\n${wrong.slice(0, 25).join('\n')}`);
+});
+
+test('txt: status de linhas curtas, notas em minúscula e equipe', async () => {
+  const read = async (f) => (await extract([`diretor/${f}.txt`]))[0].blocks;
+  assert.deepEqual((await read('v2')).filter((b) => b.type === 'heading').map((b) => b.text), ['Status do Projeto Itu', 'Concluído', 'Em andamento', 'Riscos', 'Próximos passos']);
+  const n4 = await read('n4');
+  assert.ok(n4.some((b) => b.type === 'heading' && b.text === 'Entregas') && n4.some((b) => b.type === 'heading' && b.text === 'Agenda da Próxima Semana'));
+  assert.ok((await read('n2')).some((b) => b.items?.includes('pedido urgente só com aprovação da gerência')));
+  assert.ok((await read('n3')).some((b) => b.type === 'heading' && b.text === '2.1 Itens'));
+  assert.match(JSON.stringify(await read('v3')), /Responsável pela Comunicação.*Marcos Teles/);
+  assert.match(JSON.stringify(await read('n1')), /Caio Brandão, Consultor de Compras/);
 });

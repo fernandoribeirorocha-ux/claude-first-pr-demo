@@ -1,0 +1,40 @@
+Parecer Técnico
+Migração de Dados da Cerâmica Bandeirantes
+
+Para: Diretoria de Operações
+De: Regina Falcão
+Data: 14/12/2026
+
+1. Escopo
+
+Foram analisados os cadastros de itens, clientes e fornecedores. O
+cadastro de itens tem 48.200 registros, dos quais 9.640 estão sem
+movimento desde 2023.
+
+2. Achados
+
+2.1 Itens
+Há 1.180 itens duplicados
+Unidade de medida errada em 312 itens
+
+2.2 Clientes
+CNPJ inválido em 87 clientes
+Endereço de entrega ausente em 214 clientes
+
+3. Recomendação
+
+Bloquear os itens sem movimento antes da carga e corrigir os
+duplicados na origem. A carga final leva 9 horas.
+
+4. Próximos Passos
+
+Regina Falcão entrega a lista de duplicados até 08/01/2027
+Tadeu Lins corrige os CNPJs até 15/01/2027
+
+Agradecemos a colaboração da equipe de cadastro.
+
+São Carlos, 14 de dezembro de 2026
+
+Regina Falcão
+Consultora de Dados
+CRC 1SP123456

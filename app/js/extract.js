@@ -914,20 +914,33 @@ async function readText(bytes, ctx) {
   let section = '';
   let i = 0;
   // "1. Andamento" colado ao parágrafo: título, desde que o arquivo repita esse padrão.
-  const glued = (n) => !lines[n - 1]?.trim() && /^\s*\d+(?:\.\d+)*[.)]\s+\p{Lu}/u.test(lines[n]) && isPlainTitle(lines[n].trim()) && lines[n].trim().split(/\s+/).length <= 9
+  const glued = (n) => !lines[n - 1]?.trim() && /^\s*(?:\d+(?:\.\d+)*[.)]|\d+(?:\.\d+)+)\s+\p{Lu}/u.test(lines[n]) && isPlainTitle(lines[n].trim()) && lines[n].trim().split(/\s+/).length <= 9
     && Boolean(lines[n + 1]?.trim()) && !NUMBERED.test(lines[n + 1]) && /^\s*(?:\p{Lu}|[-*•])/u.test(lines[n + 1]);
   const withTitles = lines.filter((_, n) => glued(n)).length > 1;
   const width = proseWidth(lines);
   // Quebra feita pelo autor: a palavra seguinte caberia na linha, a linha de baixo começa como item novo e a de cima não para no meio da frase.
-  const ownBreak = (n) => /^\s*["“(]?[\p{Lu}\d]/u.test(lines[n + 1] || '') && !UNFINISHED.test(lines[n]) && lines[n].trimEnd().length + 1 + lines[n + 1].trim().split(/\s/)[0].length <= width;
+  const startsItem = (n) => /^\s*["“(]?[\p{Lu}\d]/u.test(lines[n + 1] || '') && !UNFINISHED.test(lines[n]);
+  const ownBreak = (n) => startsItem(n) && lines[n].trimEnd().length + 1 + lines[n + 1].trim().split(/\s/)[0].length <= width;
   /** Linhas soltas: todas as quebras são do autor. Uma só no meio de frase mostra que o trecho é um parágrafo quebrado. */
   const separate = (from, to) => {
-    for (let n = from; n < to; n++) if (!ownBreak(n)) return false;
+    if (lowerNotes(lines.slice(from, to + 1))) return true;
     const open = lines.slice(from, to + 1).map((l) => !/[.!?;:,]["”)]?$/.test(l.trim()));
+    // Sem nenhum ponto final e com toda linha em maiúscula, é lista mesmo que a linha encoste na margem.
+    const fits = open.every(Boolean) ? startsItem : ownBreak;
+    for (let n = from; n < to; n++) if (!fits(n)) return false;
     return to > from && open.slice(0, -1).some(Boolean) && (open.at(-1) || to - from > 1);
   };
+  /** "2.1 Itens" fica dentro de "2. Achados". */
+  const depth = (line) => 1 + Math.min(3, (line.trim().match(/^\d+(?:\.\d+)*/)?.[0].split('.').length || 1));
   let signed = false;
   const leftOut = [];
+  const first = lines.findIndex((l) => l.trim());
+  /** A linha anterior é um título sozinho, que não é o nome do documento: o que vem abaixo é o conteúdo dele. */
+  const headed = (n) => {
+    let above = n - 1;
+    while (above >= 0 && !lines[above].trim()) above--;
+    return above > first && !lines[above - 1]?.trim() && !BULLET.test(lines[above]) && !/[.!?;,]$/.test(lines[above].trim());
+  };
   // "Situação" em linha própria, depois de uma linha em branco e antes do texto que ela nomeia.
   const subtitle = (n) => {
     const line = lines[n].trim();
@@ -940,18 +953,17 @@ async function readText(bytes, ctx) {
     // Abaixo tem de vir frase; nome e cargo de uma assinatura não são título e texto.
     let end = next;
     while (end + 1 < lines.length && lines[end + 1].trim()) end++;
-    if (!/^[\p{Lu}\d"“]/u.test(below)) return false;
+    if (!/^[\p{Lu}\d"“]/u.test(below) && !lowerNotes(lines.slice(next, end + 1))) return false;
     // Linhas soltas, uma embaixo da outra, também são o conteúdo do subtítulo; nome de pessoa sobre cargo é assinatura.
     if (!/[.!?;:]["”)]?$/.test(lines[end].trim())) {
       if ((PERSON.test(line) && ROLE.test(below)) || lines.slice(next, end + 1).some((l) => ADDRESS.test(l.trim()))) return false;
       if (end > next && !separate(next, end)) return false;
       // "Frete sobe para R$ 850 em fevereiro" sobre outras linhas iguais é o primeiro item, não o nome delas.
-      if (next === n + 1 && (/\d/.test(line) || line.split(/\s+/).length > 5)) return false;
+      if (next === n + 1 && (/\d/.test(line) || line.split(/\s+/).length > 5 || headed(n))) return false;
     }
     // Num parágrafo quebrado por largura, a palavra seguinte não caberia na linha.
     return next > n + 1 || line.length + 1 + below.split(/\s/)[0].length <= width;
   };
-  const first = lines.findIndex((l) => l.trim());
   while (i < lines.length) {
     if (!lines[i].trim()) { i++; continue; }
     const start = i;
@@ -964,7 +976,7 @@ async function readText(bytes, ctx) {
     const name = chunk.slice(cue).map((l) => l.trim());
     const roles = name.slice(1).filter((l) => ROLE.test(l)).length;
     const signature = name.length > 0 && name.length <= 6 && PERSON.test(name[0]) && !name.some((l) => /[!?;:]$/.test(l) || BULLET.test(l) || NUMBERED.test(l))
-      && (name.length === 1 ? cue || (signed && last) : roles === 1 && ROLE.test(name[1]) && (cue || signed || last));
+      && (name.length === 1 ? cue || (signed && last) : roles === 1 && ROLE.test(name[1]) && (cue || signed || (last && !headed(start))));
     if (cue || signature) {
       const out = signature ? chunk.length : cue;
       leftOut.push(...chunk.slice(0, out).map((l) => l.trim()));
@@ -981,7 +993,7 @@ async function readText(bytes, ctx) {
     const named = (withTitles && glued(start)) || (chunk.length > 1 && subtitle(start));
     if (named) {
       section = shorten(clean(chunk[0]));
-      ctx.add({ type: 'heading', level: 2, loc: `seção ${section}`, text: clean(chunk[0]) });
+      ctx.add({ type: 'heading', level: depth(chunk[0]), loc: `seção ${section}`, text: clean(chunk[0]) });
       chunk = chunk.slice(1);
     }
     const loc = () => (section ? `seção ${section}` : `linha ${start + 1}`);
@@ -995,7 +1007,7 @@ async function readText(bytes, ctx) {
     };
     if (chunk.length === 1 && (isPlainTitle(chunk[0].trim()) || (!named && subtitle(start)))) {
       section = shorten(clean(chunk[0]));
-      ctx.add({ type: 'heading', level: 2, loc: loc(), text: clean(chunk[0]) });
+      ctx.add({ type: 'heading', level: depth(chunk[0]), loc: loc(), text: clean(chunk[0]) });
       continue;
     }
     const isNumberedList = chunk.filter((l) => NUMBERED.test(l)).length > 1;
@@ -1012,7 +1024,12 @@ async function readText(bytes, ctx) {
     // "Joana Prestes", "Ivo Sampaio", cada um na sua linha e sem ponto final: são itens, não uma frase só.
     if (paragraph.length > 1 && !items.length) {
       const from = start + (i - start - paragraph.length);
-      if (separate(from, i - 1)) { items = paragraph; paragraph = []; }
+      if (separate(from, i - 1)) {
+        items = paragraph.map((l) => l.trim());
+        paragraph = [];
+        // Equipe em linhas alternadas, nome e cargo: um item por pessoa.
+        if (items.length % 2 === 0 && items.every((t, k) => (k % 2 ? ROLE : PERSON).test(t))) items = items.flatMap((t, k) => (k % 2 ? [] : [`${t}, ${items[k + 1]}`]));
+      }
     }
     flush();
   }
@@ -1035,8 +1052,22 @@ const ADDRESS = /^(?:rua|av\.|avenida|rodovia|alameda|travessa|praça|estrada|ce
 const FRONT = /^(?:data|autora?|cliente|local|projeto|versão|elaborado por|preparado por|responsável|participantes|date|author|prepared by)\b/i;
 /** Linha que só nomeia: pessoa, empresa, endereço, data. "Frete mínimo sobe em fevereiro" não é. */
 const namesOnly = (text) => !/[.!?;:]$/.test(text) && (FRONT.test(text) || PLACE_AND_DATE.test(text) || text.split(/\s+/).every((w) => /^(?:[\p{Lu}\d(–-]|d[aeo]s?$|n[ao]$|e$|em$|por$|of$|and$|the$)/u.test(w)));
-/** Largura em que o texto foi quebrado. Link e item de lista não contam: não seguem a margem do parágrafo. */
-const proseWidth = (lines) => Math.max(0, ...lines.filter((l) => !BULLET.test(l) && !/\S{40,}|https?:/.test(l)).map((l) => l.trimEnd().length));
+/** Notas que começam em minúscula, sem ponto: cada linha é um item, porque um parágrafo começaria com maiúscula. */
+const lowerNotes = (chunk) => chunk.length > 1 && /^\s*\p{Ll}/u.test(chunk[0]) && chunk.every((l) => !BULLET.test(l) && !/[.!?;:,]\s*$/.test(l) && !UNFINISHED.test(l));
+/**
+ * Largura em que o texto foi quebrado, medida só nos trechos que mostram quebra no meio da frase. Sem nenhum, não há margem:
+ * num status de linhas curtas toda quebra é do autor. Link e item de lista não seguem a margem do parágrafo.
+ */
+function proseWidth(lines) {
+  let width = 0;
+  for (const block of lines.join('\n').split(/\n\s*\n/)) {
+    const chunk = block.split('\n').filter((l) => l.trim());
+    if (lowerNotes(chunk) || chunk.some((l) => BULLET.test(l)) || FAREWELL.test(chunk[0]?.trim()) || GREETING.test(chunk[0]?.trim())) continue;
+    if (!chunk.some((l, k) => k && (/^\s*\p{Ll}/u.test(l) || /[^,]\s*$/.test(chunk[k - 1]) && UNFINISHED.test(chunk[k - 1])))) continue;
+    width = Math.max(width, ...chunk.filter((l) => !/\S{40,}|https?:/.test(l)).map((l) => l.trimEnd().length));
+  }
+  return width || Infinity;
+}
 const PLACE_AND_DATE = /^\p{Lu}[\p{L} ]+(?:[-/] ?\p{Lu}{2})?, \d{1,2}º? de \p{L}+ de \d{4}\.?$/u;
 const LABELLED = /^\s*\p{Lu}[\p{L} ]{1,30}: \S/u;
 /**
