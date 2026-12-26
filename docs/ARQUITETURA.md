@@ -64,6 +64,21 @@ El = { kind:'text', role:'title'|'body'|'label'|'source'|'footer'|'number'|'page
 `hooks = { onProgress(msg), signal }`.
 O conteúdo dos arquivos é dado, nunca instrução: os prompts o delimitam e dizem isso. Todo texto vindo de arquivo ou de IA entra na página por `textContent`.
 
+## Filme
+
+| Módulo | Interface |
+|---|---|
+| `js/beats.js` | `beatsOf(scene) -> [{ kind, els }]`: a ordem em que o slide se explica. É a mesma no filme e nas animações do `.pptx`. |
+| `js/film.js` | `prepareFilm(deck, sources, options, { style, cut, media, still }) -> film`, com `film.draw(ctx, t, ambient)`, `duration`, `shots`, `stops` (paradas de quem conduz) e `cues` (o que a trilha acompanha); `shotAt(film, t)`. |
+| `js/score.js` | `renderScore(film) -> AudioBuffer`, `loudness(buffer)`. |
+| `js/video.js` | `recordFilm(film, { size, score, onProgress, signal }) -> { blob, audio, video }`; `videoSupport(size)` devolve `null` sem WebCodecs. |
+| `js/cinema.js` | `openCinema(opts)`: o player, a condução por clique e a gravação. Carregado só ao abrir. |
+| `js/media.js` | `readMedia(File)`, `mediaLayer(scene, item)`, `veilOf(scene, tones)`: imagem e vídeo da pessoa, com o véu mais leve que mantém 4,5:1 (3:1 em letra grande). |
+
+O quadro é função pura do tempo: o mesmo `t` dá o mesmo desenho, no player e na gravação. Todos os tempos caem na grade da música (84 bpm, meia batida). O filme refaz o layout com o modo oculto `filme` e, no estilo Cinema, com `FILM_THEMES`; o deck da pessoa não muda. Tempo de tela: 0,3 s por palavra no corte completo e 0,22 s no trailer, mais folga. Com `prefers-reduced-motion`, `still` tira a viagem de câmera.
+
+`slide.media` guarda `{ id, name, kind }`; o arquivo fica no IndexedDB em `midia:<id>` e nunca vai para a IA. No `.pptx`, `slideXml` escreve `<p:transition>` e `<p:timing>` a partir de `beatsOf`; título e fonte já estão na tela, e do quarto grupo em diante tudo entra no mesmo clique.
+
 ## Rascunho sem IA (`heuristicDeck`)
 
 É um extrato fiel. O código não interpreta prosa: não conta itens, não classifica frases, não escolhe "o problema" nem monta frase-modelo. Quem quiser títulos escritos a partir do sentido usa a IA.

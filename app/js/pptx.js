@@ -1,7 +1,8 @@
 // Grava as cenas num .pptx nativo e confere o resultado.
 // O pacote é escrito aqui, peça por peça, só com JSZip: a biblioteca de slides produzia
 // identificadores repetidos, peças inexistentes e <a:pPr> duplicado no mesmo parágrafo.
-import { SLIDE, FONTS, getTheme, getMode } from './config.js';
+import { beatsOf } from './beats.js';
+import { SLIDE, FONTS, getTheme, getMode, isBleed } from './config.js';
 import { BULLET_INDENT } from './layout.js';
 
 const EMU = 914400;
@@ -316,7 +317,6 @@ function masterXml(ctx, layoutCount) {
     + `<p:txStyles><p:titleStyle>${level(1, false)}<a:spcBef><a:spcPct val="0"/></a:spcBef><a:buNone/><a:defRPr sz="${ctx.M.title.size * 100}" b="1" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/><a:ea typeface="+mj-ea"/><a:cs typeface="+mj-cs"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle>${body}</p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang="${ctx.lang}"/></a:defPPr></p:otherStyle></p:txStyles></p:sldMaster>`;
 }
 
-const isBleed = (el) => el.kind === 'shape' && el.shape === 'rect' && el.y <= 0 && (el.x <= 0 || el.x + el.w >= SLIDE.w - 0.01);
 const titleOf = (scene) => scene.elements.find((e) => e.role === 'title');
 const subtitleOf = (scene) => (scene.layout === 'cover' ? scene.elements.find((e) => e.role === 'body') : undefined);
 
@@ -359,13 +359,78 @@ function layoutXml(ctx, layout) {
 
 // ---------------------------------------------------------------- slide e notas
 
-function slideXml(ctx, scene, addChart) {
+const alpha = (ctx, hex, share) => { const fill = solid(ctx, hex); return fill.replace(/<a:(schemeClr|srgbClr) val="([^"]+)"\/>/, `<a:$1 val="$2"><a:alpha val="${Math.round(share * 100000)}"/></a:$1>`); };
+
+/** Imagem ou vídeo da pessoa cobrindo o slide, com os véus que deixam o texto legível. */
+function mediaXml(ctx, scene, nextId, link) {
+  const { media } = scene;
+  const id = nextId();
+  const { crop } = media;
+  const cut = (v) => Math.round(v * 100000);
+  const video = link.video ? `<a:videoFile r:link="${link.video}"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="${link.media}"/></p:ext></p:extLst>` : '';
+  const page = { x: 0, y: 0, w: SLIDE.w, h: SLIDE.h };
+  const veil = (el, color, share) => {
+    const n = nextId();
+    return `<p:sp><p:nvSpPr><p:cNvPr id="${n}" name="Véu ${n}">${DECORATIVE}</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${box(el)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${alpha(ctx, color, share)}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody>${bodyPr('middle')}<a:lstStyle/><a:p><a:endParaRPr lang="${ctx.lang}" dirty="0"/></a:p></p:txBody></p:sp>`;
+  };
+  const xml = `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${media.kind === 'video' ? 'Vídeo' : 'Imagem'} de fundo ${id}" descr="${esc(`Fundo: ${media.name}`)}">${link.video ? '<a:hlinkClick r:id="" action="ppaction://media"/>' : ''}</p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr>${video}</p:nvPr></p:nvPicPr>`
+    + `<p:blipFill><a:blip r:embed="${link.image}"/><a:srcRect l="${cut(crop.x)}" t="${cut(crop.y)}" r="${cut(crop.x)}" b="${cut(crop.y)}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${box(page)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`
+    + (media.veil ? veil(page, scene.bg, media.veil) : '') + scene.elements.filter(isBleed).map((el) => veil(el, el.fill, media.field)).join('');
+  return { xml, id: link.video ? id : null };
+}
+
+const TRANSITION = '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"><p:transition spd="med" p14:dur="700"><p:fade/></p:transition></mc:Choice><mc:Fallback><p:transition spd="med"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>';
+const MAX_CLICKS = 4;
+
+/**
+ * Entradas por clique, na mesma ordem do filme. O título e a fonte já estão na tela; do quinto grupo em diante, tudo entra com o quarto.
+ * Impresso ou em PDF, o slide sai completo.
+ */
+function timingXml(scene, ids, video, clicks) {
+  let n = 2;
+  const id = () => { n += 1; return n; };
+  const target = (spid) => `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
+  const start = (delay) => `<p:stCondLst><p:cond delay="${delay}"/></p:stCondLst>`;
+  const builds = [];
+  const effect = (el, node, delay) => {
+    const spid = ids.get(el);
+    const [preset, subtype, filter, dur] = el.kind === 'chart' ? [22, 8, 'wipe(left)', 900] : el.kind === 'table' ? [22, 1, 'wipe(up)', 700] : el.kind === 'shape' && el.shape === 'line' ? [22, 8, 'wipe(left)', 500] : [10, 0, 'fade', 500];
+    const grouped = el.kind === 'text' || el.kind === 'chart' || (el.kind === 'shape' && el.shape !== 'line');
+    if (el.kind === 'text') builds.push(`<p:bldP spid="${spid}" grpId="0"/>`);
+    else if (el.kind === 'chart') builds.push(`<p:bldGraphic spid="${spid}" grpId="0"><p:bldAsOne/></p:bldGraphic>`);
+    else if (grouped) builds.push(`<p:bldP spid="${spid}" grpId="0" animBg="1"/>`);
+    return `<p:par><p:cTn id="${id()}" presetID="${preset}" presetClass="entr" presetSubtype="${subtype}" fill="hold"${grouped ? ' grpId="0"' : ''} nodeType="${node}">${start(delay)}<p:childTnLst>`
+      + `<p:set><p:cBhvr><p:cTn id="${id()}" dur="1" fill="hold">${start(0)}</p:cTn>${target(spid)}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>`
+      + `<p:animEffect transition="in" filter="${filter}"><p:cBhvr><p:cTn id="${id()}" dur="${dur}"/>${target(spid)}</p:cBhvr></p:animEffect></p:childTnLst></p:cTn></p:par>`;
+  };
+  const group = (delay, inner) => `<p:par><p:cTn id="${id()}" fill="hold">${start(delay)}<p:childTnLst><p:par><p:cTn id="${id()}" fill="hold">${start(0)}<p:childTnLst>${inner()}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+  const parts = [];
+  if (video) {
+    parts.push(group('indefinite" evt="REPLACE', () => `<p:par><p:cTn id="${id()}" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="afterEffect">${start(0)}<p:childTnLst><p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="${id()}" dur="1" fill="hold"/>${target(video)}</p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`)
+      .replace('<p:cond delay="indefinite" evt="REPLACE"/>', '<p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>'));
+  }
+  if (clicks) {
+    const beats = beatsOf(scene).filter((b) => !['title', 'source'].includes(b.kind)).map((b) => b.els.filter((el) => ids.has(el))).filter((els) => els.length);
+    const groups = beats.slice(0, MAX_CLICKS).map((els) => [els]);
+    for (const els of beats.slice(MAX_CLICKS)) groups.at(-1).push(els);
+    for (const steps of groups) parts.push(group('indefinite', () => steps.flatMap((els, k) => els.map((el, i) => effect(el, k || i ? 'withEffect' : 'clickEffect', k * 400))).join('')));
+  }
+  if (!parts.length) return '';
+  const main = `<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${parts.join('')}</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>`;
+  const player = video ? `<p:video><p:cMediaNode mute="1"><p:cTn id="${id()}" repeatCount="indefinite" fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn>${target(video)}</p:cMediaNode></p:video>` : '';
+  return `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>${main}${player}</p:childTnLst></p:cTn></p:par></p:tnLst>${builds.length ? `<p:bldLst>${builds.join('')}</p:bldLst>` : ''}</p:timing>`;
+}
+
+function slideXml(ctx, scene, addChart, addMedia) {
   let id = 1;
   let chart = 0;
   const seen = new Set();
+  const ids = new Map();
   const sub = subtitleOf(scene);
+  const behind = scene.media && addMedia ? mediaXml(ctx, scene, () => { id += 1; return id; }, addMedia(scene.media)) : { xml: '', id: null };
   const shapes = scene.elements.filter((el) => !isBleed(el)).map((el) => {
     id += 1;
+    ids.set(el, id);
     if (el.kind === 'shape') return shapeXml(ctx, el, id);
     if (el.kind === 'table') return tableXml(ctx, el, id);
     if (el.kind === 'chart') { chart += 1; return chartFrameXml(el, id, addChart(el, chart)); }
@@ -376,7 +441,9 @@ function slideXml(ctx, scene, addChart) {
     if (ph) seen.add(ph);
     return textXml(ctx, el, id, ph);
   }).join('');
-  return `${HEAD}<p:sld ${NS}><p:cSld><p:spTree>${TREE_HEAD}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+  const still = ['cover', 'section'].includes(scene.type);
+  return `${HEAD}<p:sld ${NS}><p:cSld><p:spTree>${TREE_HEAD}${behind.xml}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`
+    + `${ctx.motion === 'none' ? '' : TRANSITION}${timingXml(scene, ids, behind.id, ctx.motion === 'clicks' && !still)}</p:sld>`;
 }
 
 function notesXml(ctx, text) {
@@ -406,9 +473,10 @@ export async function buildPptx(scenes, deck, opts = {}) {
   const M = getMode(opts.mode || deck.mode);
   const scheme = colorScheme(theme);
   const lang = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/i.test(deck.lang || '') ? deck.lang : 'pt-BR';
-  const ctx = { theme, M, scheme, clr: scheme.clr, lang, layoutOf: new Map() };
+  const ctx = { theme, M, scheme, clr: scheme.clr, lang, layoutOf: new Map(), motion: ['fade', 'clicks'].includes(opts.motion) ? opts.motion : 'none' };
   const zip = newZip();
   const types = [];
+  const extensions = new Map();
   const add = (path, xml, type) => { zip.file(path, xml); if (type) types.push([`/${path}`, type]); };
   const PML = `${CT}presentationml.`;
 
@@ -437,6 +505,16 @@ export async function buildPptx(scenes, deck, opts = {}) {
       rels.push([rid, 'chart', `../charts/chart${charts}.xml`]);
       pending.push({ el, number: charts });
       return rid;
+    }, (media) => {
+      const file = opts.media?.get(media.id);
+      const link = (type, name) => { const rid = `rId${rels.length + 1}`; rels.push([rid, type, `../media/${name}`]); return rid; };
+      zip.file(`ppt/media/${media.id}.jpg`, file.poster);
+      extensions.set('jpg', 'image/jpeg');
+      const image = link('image', `${media.id}.jpg`);
+      if (!file.native) return { image };
+      zip.file(`ppt/media/${media.id}.mp4`, file.blob);
+      extensions.set('mp4', 'video/mp4');
+      return { image, video: link('video', `${media.id}.mp4`), media: link('http://schemas.microsoft.com/office/2007/relationships/media', `${media.id}.mp4`) };
     });
     for (const { el, number } of pending) {
       const { xml: chart, sheet, dateCode } = chartXml(ctx, el);
@@ -470,7 +548,7 @@ export async function buildPptx(scenes, deck, opts = {}) {
   add('docProps/core.xml', `${HEAD}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(deck.title || 'Apresentação')}</dc:title><dc:subject>${esc(deck.subtitle || '')}</dc:subject><dc:creator>${esc(author)}</dc:creator><cp:keywords>modo: ${M.name} (${M.id}); tema: ${esc(theme.name)}</cp:keywords><cp:lastModifiedBy>${esc(author)}</cp:lastModifiedBy><cp:revision>1</cp:revision><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified><dc:language>${lang}</dc:language></cp:coreProperties>`, 'application/vnd.openxmlformats-package.core-properties+xml');
   add('docProps/app.xml', `${HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Microsoft Office PowerPoint</Application><Slides>${count}</Slides></Properties>`, `${CT}extended-properties+xml`);
   zip.file('_rels/.rels', relsXml([['rId1', 'officeDocument', 'ppt/presentation.xml'], ['rId2', 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties', 'docProps/core.xml'], ['rId3', 'extended-properties', 'docProps/app.xml']]));
-  zip.file('[Content_Types].xml', `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="xlsx" ContentType="${CT}spreadsheetml.sheet"/>${types.map(([part, type]) => `<Override PartName="${part}" ContentType="${type}"/>`).join('')}</Types>`);
+  zip.file('[Content_Types].xml', `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="xlsx" ContentType="${CT}spreadsheetml.sheet"/>${[...extensions].map(([ext, type]) => `<Default Extension="${ext}" ContentType="${type}"/>`).join('')}${types.map(([part, type]) => `<Override PartName="${part}" ContentType="${type}"/>`).join('')}</Types>`);
 
   const bytes = await zip.bytes();
   return new Blob([bytes], { type: MIME });
@@ -563,7 +641,7 @@ export async function auditPptx(blob) {
       ids.add(attrs.Id);
       if (attrs.TargetMode !== 'External' && !has.has(resolvePath(owner, attrs.Target))) problems.push(`${owner || 'pacote'}: referência a peça ausente (${attrs.Target}).`);
     }
-    for (const { attrs } of parsed.get(owner) || []) for (const [key, value] of Object.entries(attrs)) if (/^r:(id|embed|link)$/.test(key) && !ids.has(value)) problems.push(`${owner}: usa a relação ${value}, que não existe.`);
+    for (const { attrs } of parsed.get(owner) || []) for (const [key, value] of Object.entries(attrs)) if (/^r:(id|embed|link)$/.test(key) && value && !ids.has(value)) problems.push(`${owner}: usa a relação ${value}, que não existe.`);
   }
 
   const slideFiles = files.filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort((a, b) => parseInt(a.match(/\d+/)[0], 10) - parseInt(b.match(/\d+/)[0], 10));
@@ -592,6 +670,10 @@ export async function auditPptx(blob) {
         else titles.set(text, index + 1);
       }
     }
+    const shapeIds = new Set(tags.filter((t) => t.name === 'p:cNvPr').map((t) => t.attrs.id));
+    if (tags.some((t) => /^p:(spTgt|bldP|bldGraphic)$/.test(t.name) && !shapeIds.has(t.attrs.spid))) problems.push(`${where}: animação de um objeto que não existe.`);
+    const nodes = tags.filter((t) => t.name === 'p:cTn').map((t) => t.attrs.id);
+    if (new Set(nodes).size !== nodes.length) problems.push(`${where}: passo de animação com identificador repetido.`);
     for (const t of tags) {
       if ((t.name === 'a:r' || t.name === 'a:fld') && !tags.some((q) => q.name === 'a:rPr' && q.parent === t && q.attrs.lang)) problems.push(`${where}: trecho de texto sem idioma.`);
       if (t.name === 'p:graphicFrame' && !tags.some((q) => q.name === 'p:cNvPr' && within(q, 'p:graphicFrame') === t && q.attrs.descr?.trim())) problems.push(`${where}: gráfico ou tabela sem texto alternativo.`);

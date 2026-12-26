@@ -104,11 +104,44 @@ export const THEMES = {
 export const DEFAULT_THEME = 'petroleo';
 export const DEFAULT_MODE = 'read';
 
+// Paletas do filme: a cor de cada tema, acesa sobre fundo escuro. Não aparecem na lista de temas do arquivo.
+const screen = (id, name, bg, panel, muted, rule, accent, soft, neutrals) => ({
+  id, name, dark: true, film: true, cover: 'stage', fonts: { title: 'Filme Título', body: 'Filme Texto' },
+  colors: { bg, panel, ink: 'F7F9F8', text: 'DCE4E2', muted, rule, accent, onAccent: bg, onAccentSoft: soft, neutrals },
+});
+export const FILM_THEMES = {
+  'filme-petroleo': screen('filme-petroleo', 'Petróleo', '061312', '10211F', '9DB0AD', '35504C', '43D9C0', '0B3B34', ['6F8B87', 'A9BDBA', '58736F']),
+  'filme-carmim': screen('filme-carmim', 'Carmim', '14080C', '261218', 'BCA5AB', '5A3A43', 'FF6B86', '471521', ['98787F', 'C7B1B6', '7E5F67']),
+  'filme-grafite': screen('filme-grafite', 'Grafite', '080D16', '141C2A', 'A3AEBF', '36445A', '86B4FF', '14305C', ['728199', 'AEBBCD', '5E6D85']),
+  'filme-palco': screen('filme-palco', 'Palco', '0B0E12', '1A2129', 'A6B1BA', '3D4954', 'FFB71B', '3B2E0C', ['8492A0', 'B4BEC7', '667483']),
+};
+
+/** Campo de cor que encosta na borda da página: capa, divisória, próximo passo. */
+export const isBleed = (el) => el.kind === 'shape' && el.shape === 'rect' && el.y <= 0 && (el.x <= 0 || el.x + el.w >= SLIDE.w - 0.01);
+
 export function getTheme(id) {
-  return THEMES[id] || THEMES[DEFAULT_THEME];
+  return THEMES[id] || FILM_THEMES[id] || THEMES[DEFAULT_THEME];
 }
 
+// Tela de cinema: letra maior que a do documento, sem o limite de palavras do modo Ao vivo.
+const FILM_MODE = {
+  ...MODES.live, id: 'live', name: 'Filme',
+  title: { size: 34, min: 28, maxLines: 2 },
+  body: { size: 28, min: 18, max: 34 },
+  label: { size: 18, min: 15 },
+  table: { size: 20, min: 14, max: 24, maxRows: 10, maxCols: 6 },
+  source: { size: 12, min: 11 },
+  hero: { size: 210, min: 66 },
+  number: { size: 76, min: 40 },
+  callout: { size: 72, min: 36 },
+  cover: { size: 104, min: 54, sub: 28, subMin: 20 },
+  section: { size: 104, min: 54 },
+  maxItems: 6,
+  maxSteps: 6,
+};
+
 export function getMode(id) {
+  if (id === 'filme') return FILM_MODE;
   return MODES[id] || MODES[DEFAULT_MODE];
 }
 
@@ -145,6 +178,8 @@ export const FONTS = {
   Calibri: { line: 1.2207, ascent: 0.952, css: 'Calibri, Carlito, sans-serif' },
   Arial: { line: 1.1494, ascent: 0.905, css: 'Arial, "Liberation Sans", Arimo, sans-serif' },
   Cambria: { line: 1.1719, ascent: 0.95, css: 'Cambria, Caladea, serif' },
+  'Filme Título': { line: 1.12, ascent: 0.96, css: '"Filme Título", "Arial Narrow", Arial, sans-serif' },
+  'Filme Texto': { line: 1.22, ascent: 1, css: '"Filme Texto", Arial, sans-serif' },
 };
 
 // Larguras de avanço em milésimos do corpo, na ordem de METRIC_CHARS. Tê-las aqui

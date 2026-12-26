@@ -26,6 +26,10 @@ const MOCKS = {
     export const THEMES = { claro: { name: 'Claro', colors: { bg: 'FFFFFF', ink: '111111', accent: '00625A' } },
                             palco: { name: 'Palco', colors: { bg: '111111', ink: 'FFFFFF', accent: 'FFB71B' } } };
     export const DEFAULT_THEME = 'claro';`,
+  '/js/media.js': `
+    export const MEDIA_ACCEPT = 'image/png';
+    export const readMedia = async () => null;
+    export const mediaLayer = () => null;`,
   '/js/extract.js': `
     export const ACCEPT = '.txt,.csv';
     export async function extractFiles(files, onProgress) {

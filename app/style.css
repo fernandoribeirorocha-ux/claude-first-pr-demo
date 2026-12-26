@@ -225,6 +225,29 @@ dialog::backdrop { background: rgb(10 10 20 / .55); }
 #dialog-body li { padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; overflow-wrap: anywhere; }
 #dialog-body ul { max-height: 40vh; overflow-y: auto; }
 
+/* Sala de cinema: escura nos dois temas da página. */
+.cinema { color-scheme: dark; --ink: #f2f4f8; --muted: #aab0c0; --line: #2c3045; --control-line: #6d748c; --field: #151727; --plane: #171a2b; --accent: #a3adff; --accent-fill: #3b49ee;
+  width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; padding: 0; background: #000; color: var(--ink); overflow: hidden; }
+.room { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #000; }
+.screen { display: grid; place-items: center; overflow: hidden; }
+.screen canvas { display: block; width: min(100%, calc((100dvh - var(--console, 176px)) * 16 / 9)); aspect-ratio: 16 / 9; cursor: pointer; }
+.console { background: #0b0d17; border-top: 1px solid var(--line); padding: 10px 24px 14px; display: grid; gap: 8px; }
+.track { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; font-variant-numeric: tabular-nums; font-size: 14px; }
+.track input[type=range] { min-height: 28px; width: 100%; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.keys { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.keys label { display: flex; align-items: center; gap: 8px; }
+.keys select { width: auto; margin: 0; }
+.keys #cinema-full { margin-left: auto; }
+.keys p { font-size: 15px; flex: 1 1 260px; }
+#cinema-play { min-width: 112px; }
+/* Rodando em tela cheia, a mesa some e o quadro ocupa tudo. */
+.room:fullscreen { --console: 0px; }
+.room:fullscreen .console { position: absolute; inset: auto 0 0; transition: opacity .3s; }
+.running.hush .room:fullscreen .console { opacity: 0; pointer-events: none; }
+.running.hush .room:fullscreen, .running.hush .room:fullscreen canvas { cursor: none; }
+.media { display: grid; gap: 8px; }
+.media img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; outline: 1px solid var(--line); }
+
 @media (max-width: 1279px) {
   .deck { grid-template-columns: 176px minmax(0, 1fr); }
   /* A lista acompanha a altura da prévia em vez de esticar a linha. */
@@ -266,6 +289,8 @@ dialog::backdrop { background: rgb(10 10 20 / .55); }
   .story .meta { grid-area: 2 / 2; align-self: center; gap: 0 12px; }
   .story .meta select { max-width: 100%; }
   .story textarea { font-size: 18px; }
+  .console { padding: 8px 16px 12px; max-height: 62dvh; overflow-y: auto; }
+  .keys #cinema-full { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .bar::after { animation: none; inset: 0; }

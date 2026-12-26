@@ -1,0 +1,267 @@
+// O filme, a trilha, a gravação e as animações do .pptx. A tabela de tempos é conferida no Node; imagem, som e vídeo, no Chromium.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { readFile, writeFile, mkdtemp } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize } from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { layoutDeck } from '../app/js/layout.js';
+import { beatsOf, textOf } from '../app/js/beats.js';
+import { prepareFilm } from '../app/js/film.js';
+import { veilOf } from '../app/js/media.js';
+import { contrast, FILM_THEMES } from '../app/js/config.js';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const APP = fileURLToPath(new URL('../app/', import.meta.url));
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
+
+const cells = (rows) => rows.map((r) => r.map((value) => ({ text: String(value), value })));
+const sources = [{ id: 'A1', name: 'dados.xlsx', kind: 'xlsx', lang: 'pt-BR', warnings: [], blocks: [{ id: 'A1.b1', type: 'table', loc: 'aba 1', table: { name: 'Setores', columns: [{ name: 'Setor', type: 'text' }, { name: 'Valor', type: 'number' }], rows: cells([['Norte', 30], ['Sul', 22], ['Leste', 12]]) } }] }];
+const deck = {
+  title: 'Prazo e custo', lang: 'pt-BR', mode: 'read', slides: [
+    { type: 'cover', title: 'Prazo e custo em 2025' },
+    { type: 'summary', title: 'O prazo caiu em todas as frentes', kicker: 'Resumo', bullets: ['Primeira ideia do resumo', 'Segunda ideia do resumo', 'Terceira ideia', 'Quarta ideia', 'Quinta ideia', 'Sexta ideia'] },
+    { type: 'chart', title: 'Norte concentra o gasto', chart: { kind: 'bar', tableRef: 'A1.b1', category: 'Setor', series: ['Valor'], highlight: 'Norte' }, takeaway: 'Norte soma 30.' },
+    { type: 'kpi', title: 'O gasto caiu 12,5%', kpis: [{ value: '12,5%', label: 'queda' }, { value: '1.240', label: 'pedidos' }, { value: '3', label: 'frentes' }] },
+    { type: 'table', title: 'Os setores', table: { tableRef: 'A1.b1' } },
+    { type: 'process', title: 'Três etapas bastam', steps: [{ label: 'Ler', text: 'a' }, { label: 'Decidir', text: 'b' }, { label: 'Fazer', text: 'c' }] },
+    { type: 'closing', title: 'Pedimos a aprovação', bullets: ['Prazo menor', 'Custo menor'], nextStep: 'Aprovar até 30/01' },
+  ].map((s, i) => ({ id: `s${i + 1}`, refs: ['A1.b1'], notes: '', ...s })),
+};
+const options = { mode: 'read', theme: 'petroleo' };
+
+test('nenhum elemento do slide fica fora das ideias, e nenhum entra duas vezes', () => {
+  for (const mode of ['read', 'live', 'filme']) for (const theme of ['petroleo', 'carmim', 'grafite', 'palco', 'filme-petroleo']) {
+    for (const scene of layoutDeck(deck, sources, { mode, theme })) {
+      const used = beatsOf(scene).flatMap((b) => b.els);
+      const wanted = scene.elements.filter((e) => !['footer', 'pagenum'].includes(e.role));
+      assert.equal(new Set(used).size, used.length, `${scene.type}/${mode}/${theme}: repetido`);
+      assert.deepEqual(wanted.filter((e) => !used.includes(e)).map((e) => e.role || e.shape), [], `${scene.type}/${mode}/${theme}`);
+      assert.equal(beatsOf(scene)[0].kind, 'title');
+    }
+  }
+});
+
+test('o próximo passo do fecho entra por último, com o painel dele', () => {
+  const scene = layoutDeck(deck, sources, { mode: 'filme', theme: 'filme-petroleo' }).at(-1);
+  const last = beatsOf(scene).filter((b) => b.kind === 'item').at(-1);
+  assert.match(last.els.map(textOf).join(' '), /Aprovar\s+até\s+30\/01/);
+  assert.ok(last.els.some((e) => e.kind === 'shape' && e.shape === 'rect'));
+});
+
+test('tempos: ordem, leitura e paradas', async () => {
+  for (const style of ['cinema', 'sobrio']) for (const cut of ['completo', 'trailer']) for (const still of [false, true]) {
+    const film = await prepareFilm(deck, sources, options, { style, cut, still });
+    const where = `${style}/${cut}/${still}`;
+    let t = -1;
+    for (const shot of film.shots) {
+      assert.ok(shot.enter >= t - 1e-6 && shot.end > shot.start, where);
+      t = shot.end;
+      shot.beats.forEach((b, k) => {
+        assert.ok(b.at + b.dur <= shot.end + 0.01, `${where}: ${b.kind} termina depois do plano`);
+        const next = shot.beats[k + 1]?.at ?? shot.end;
+        if (b.kind !== 'source') assert.ok(next - b.at >= Math.min(1.3, 0.2 * b.words), `${where}: ${b.words} palavras em ${(next - b.at).toFixed(1)} s`);
+      });
+    }
+    assert.ok(film.duration > t);
+    film.stops.forEach((s, i) => assert.ok(!i || s.t > film.stops[i - 1].t, `${where}: parada ${i} fora de ordem`));
+    assert.equal(film.stops.length, film.shots.reduce((n, s) => n + s.beats.filter((b) => b.kind !== 'source').length, 0));
+  }
+  const full = await prepareFilm(deck, sources, options, { cut: 'completo' });
+  const short = await prepareFilm(deck, sources, options, { cut: 'trailer' });
+  assert.ok(short.duration < full.duration * 0.75);
+});
+
+test('cores do filme mantêm contraste de leitura', () => {
+  for (const { colors: c, id } of Object.values(FILM_THEMES)) {
+    for (const k of ['ink', 'text', 'muted', 'accent']) assert.ok(contrast(c[k], c.bg) >= 4.5, `${id}.${k}`);
+    assert.ok(contrast(c.onAccent, c.accent) >= 4.5 && contrast(c.onAccentSoft, c.accent) >= 4.5, id);
+  }
+});
+
+// ---------------------------------------------------------------- navegador
+
+let server;
+let browser;
+let base;
+before(async () => {
+  server = http.createServer(async (request, response) => {
+    const path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+    try {
+      const body = await readFile(join(APP, normalize(path === '/' ? 'index.html' : path)));
+      response.writeHead(200, { 'content-type': MIME[extname(path === '/' ? '.html' : path)] || (path === '/' ? MIME['.html'] : 'application/octet-stream') }).end(body);
+    } catch { response.writeHead(404).end(); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}/`;
+  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+});
+after(async () => { await browser?.close(); server?.close(); });
+
+async function open(t) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.failures = [];
+  page.on('pageerror', (e) => page.failures.push(e.message));
+  t.after(() => page.close());
+  await page.goto(base);
+  return page;
+}
+
+test('som e imagem: volume, silêncio da virada, quadro igual a si mesmo e vídeo íntegro', async (t) => {
+  const page = await open(t);
+  const got = await page.evaluate(async ({ deck, sources, options }) => {
+    const { prepareFilm } = await import('./js/film.js');
+    const { renderScore, loudness } = await import('./js/score.js');
+    const { recordFilm } = await import('./js/video.js');
+    const film = await prepareFilm(deck, sources, options, { cut: 'trailer' });
+    const score = await renderScore(film);
+    const level = (from, to) => { const d = score.getChannelData(0).subarray(from * 48000, to * 48000); return Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length); };
+    const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 360 });
+    const ctx = canvas.getContext('2d');
+    const shot = (at) => { film.draw(ctx, at); return ctx.getImageData(0, 0, 640, 360).data; };
+    const a = shot(6); shot(12); shot(2);
+    const ink = (at) => { film.draw(ctx, at); const d = ctx.getImageData(0, 0, 640, 360).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200) n += 1; return n; };
+    // A leitura do canvas pode trocar placa de vídeo por processador: tolera arredondamento, não diferença de desenho.
+    const again = shot(6);
+    let far = 0;
+    let sum = 0;
+    a.forEach((v, i) => { const d = Math.abs(v - again[i]); far = Math.max(far, d); sum += d; });
+    const bright = film.shots.map((s) => ink(s.end - 0.1));
+    const { blob, audio, video } = await recordFilm(film, { size: 720, score, to: 3 });
+    const base64 = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result.split(',')[1]); r.readAsDataURL(blob); });
+    return { loud: loudness(score), quiet: level(film.recapAt + 0.6, film.recapAt + 2), full: level(6, 10), far, mean: sum / a.length, bright, base64, audio, video, black: ink(0) };
+  }, { deck, sources, options });
+  assert.ok(Math.abs(got.loud.lufs + 16) < 1, `${got.loud.lufs} LUFS`);
+  assert.ok(20 * Math.log10(got.loud.peak) < -1.5, `pico ${got.loud.peak}`);
+  assert.ok(got.quiet < got.full * 0.6, `virada ${got.quiet} contra ${got.full}`);
+  assert.ok(got.mean < 0.5 && got.far < 40, `o mesmo instante tem de dar o mesmo quadro: média ${got.mean}, maior ${got.far}`);
+  assert.equal(got.black, 0, 'o filme abre do preto');
+  got.bright.forEach((n, i) => assert.ok(n > 150, `plano ${i} sem texto visível`));
+  const file = join(await mkdtemp(join(tmpdir(), 'filme-')), 'v.mp4');
+  await writeFile(file, Buffer.from(got.base64, 'base64'));
+  const head = await readFile(file);
+  assert.equal(head.subarray(4, 8).toString(), 'ftyp');
+  try {
+    const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-of', 'json', file]));
+    const v = info.streams.find((s) => s.codec_type === 'video');
+    assert.deepEqual([v.width, v.height, Number(v.nb_read_frames)], [1280, 720, 90]);
+    assert.ok(info.streams.some((s) => s.codec_type === 'audio'));
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  assert.deepEqual(page.failures, []);
+});
+
+async function toSlides(page) {
+  await page.click('#use-example');
+  await page.waitForFunction(() => !document.querySelector('#generate-rules').disabled);
+  await page.click('#generate-rules');
+  await page.waitForSelector('#story li');
+  await page.click('#approve');
+  await page.waitForSelector('#preview svg');
+}
+
+test('sala de cinema: assistir, conduzir por clique, gravar e fechar', async (t) => {
+  const page = await open(t);
+  await toSlides(page);
+  await page.click('#watch');
+  await page.waitForFunction(() => !document.querySelector('#cinema-play').disabled);
+  assert.match(await page.textContent('#cinema-status'), /planos/);
+  await page.uncheck('#cinema-sound');
+  await page.click('#cinema-play');
+  await page.waitForFunction(() => Number(document.querySelector('#cinema-seek').value) > 0.8);
+  await page.click('#cinema-play');
+  const paused = await page.inputValue('#cinema-seek');
+  await page.waitForTimeout(200);
+  assert.equal(await page.inputValue('#cinema-seek'), paused);
+
+  await page.click('#cinema-full');
+  await page.waitForFunction(() => document.fullscreenElement?.id === 'cinema-room');
+  await page.click('#cinema-full');
+  await page.waitForFunction(() => !document.fullscreenElement);
+
+  await page.check('#cinema-conduct');
+  await page.focus('#cinema-play');
+  const title = () => page.getAttribute('#cinema-canvas', 'aria-label');
+  const first = await title();
+  for (let i = 0; i < 12 && await title() === first; i += 1) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(60); }
+  assert.notEqual(await title(), first, 'as setas levam ao slide seguinte');
+  for (let i = 0; i < 14; i += 1) await page.keyboard.press('ArrowLeft');
+  assert.equal(await title(), first);
+
+  await page.click('#cinema-save');
+  await page.waitForFunction(() => /Gravando o vídeo/.test(document.querySelector('#cinema-status').textContent));
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => /interrompida/.test(document.querySelector('#cinema-status').textContent));
+  assert.equal(await page.evaluate(() => document.querySelector('#cinema').open), true, 'Esc parou só a gravação');
+  await page.click('#cinema-close');
+  assert.equal(await page.evaluate(() => document.querySelector('#cinema').open), false);
+  assert.deepEqual(page.failures, []);
+});
+
+test('imagem e vídeo de fundo chegam à prévia, ao .pptx e voltam depois de recarregar', async (t) => {
+  const page = await open(t);
+  await toSlides(page);
+  const media = await page.evaluate(async () => {
+    const { recordFilm } = await import('./js/video.js');
+    const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 300 });
+    canvas.getContext('2d').fillRect(0, 0, 400, 300);
+    const png = await new Promise((r) => { canvas.toBlob(r); });
+    const { blob } = await recordFilm({ shots: [], duration: 1, draw: (ctx, at) => { ctx.fillStyle = at > 0.5 ? 'red' : 'blue'; ctx.fillRect(0, 0, 1280, 720); } }, { size: 720 });
+    const b64 = (b) => new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result.split(',')[1]); r.readAsDataURL(b); });
+    return { png: await b64(png), mp4: await b64(blob) };
+  });
+  const put = (name, mimeType, data) => page.setInputFiles('#panel-edit .media input', { name, mimeType, buffer: Buffer.from(data, 'base64') });
+  await put('fundo.png', 'image/png', media.png);
+  await page.waitForSelector('#preview svg image');
+  await page.click('#thumbs li:nth-child(2) button');
+  await put('obra.mp4', 'video/mp4', media.mp4);
+  await page.waitForFunction(() => document.querySelectorAll('#thumbs svg image').length >= 2);
+
+  await page.selectOption('#deck-motion', 'clicks');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export')]);
+  const data = (await readFile(await download.path())).toString('base64');
+  const file = await page.evaluate(async (b64) => {
+    const { auditPptx } = await import('./js/pptx.js');
+    const blob = await (await fetch(`data:application/zip;base64,${b64}`)).blob();
+    const zip = await window.JSZip.loadAsync(await blob.arrayBuffer());
+    const parser = new DOMParser();
+    const names = Object.keys(zip.files);
+    const slides = await Promise.all(names.filter((n) => /slides\/slide\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.match(/\d+/), 10) - parseInt(b.match(/\d+/), 10)).map((n) => zip.file(n).async('string')));
+    return { problems: await auditPptx(blob), names, slides, broken: slides.filter((x) => parser.parseFromString(x, 'text/xml').querySelector('parsererror')).length };
+  }, data);
+  assert.deepEqual(file.problems, []);
+  assert.equal(file.broken, 0);
+  assert.ok(file.names.some((n) => /media\/.*\.mp4$/.test(n)));
+  assert.match(file.slides[1], /<a:videoFile r:link=/);
+  assert.match(file.slides[1], /playFrom\(0\.0\)/);
+  assert.match(file.slides[0], /<p:pic>/);
+  assert.ok(file.slides.every((x) => x.includes('<p:transition')));
+  assert.ok(file.slides.every((x) => (x.match(/nodeType="clickEffect"/g) || []).length <= 4));
+  assert.ok(file.slides.filter((x) => x.includes('clickEffect')).length >= 5);
+
+  await page.waitForTimeout(500);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('#thumbs svg image').length >= 2);
+  await page.click('#watch');
+  await page.waitForFunction(() => !document.querySelector('#cinema-play').disabled);
+  assert.deepEqual(page.failures, []);
+});
+
+test('quem pede menos movimento recebe o filme sem viagem de câmera', async (t) => {
+  const page = await open(t);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await toSlides(page);
+  await page.click('#watch');
+  await page.waitForFunction(() => /câmera fica parada/.test(document.querySelector('#cinema-status').textContent));
+  assert.deepEqual(page.failures, []);
+});
+
+test('véu: imagem escura pede menos que imagem clara, e o texto segue legível nas duas', () => {
+  for (const [mode, theme] of [['read', 'petroleo'], ['filme', 'filme-petroleo'], ['live', 'palco']]) for (const scene of layoutDeck(deck, sources, { mode, theme })) {
+    const [dark, light, any] = [veilOf(scene, [0, 60]), veilOf(scene, [200, 255]), veilOf(scene)];
+    assert.ok(any.veil >= Math.max(dark.veil, light.veil) - 0.001 && any.veil <= 0.92, `${theme}/${scene.type}`);
+    if (contrast(scene.bg, 'FFFFFF') > 4.5) assert.ok(dark.veil <= light.veil, `${theme}/${scene.type}`);
+  }
+});

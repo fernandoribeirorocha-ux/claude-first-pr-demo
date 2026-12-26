@@ -161,10 +161,13 @@
         <label for="deck-mode">Modo
           <select id="deck-mode"><option value="read">Documento</option><option value="live">Ao vivo</option></select></label>
         <label for="deck-theme">Tema <select id="deck-theme"></select></label>
+        <label for="deck-motion">Animação do .pptx
+          <select id="deck-motion"><option value="none">Nenhuma</option><option value="fade">Entre slides</option><option value="clicks">Por clique</option></select></label>
         <div class="export">
           <p id="export-status" role="status"></p>
           <button type="button" class="quiet" id="export-anyway" hidden>Exportar mesmo assim</button>
           <button type="button" id="save-again" hidden>Salvar arquivo</button>
+          <button type="button" id="watch">Ver o filme</button>
           <button type="button" class="primary" id="export">Exportar .pptx</button>
         </div>
       </div>
@@ -209,6 +212,36 @@
     </div>
   </section>
 </main>
+
+<dialog id="cinema" class="cinema" aria-label="Filme da apresentação">
+  <div id="cinema-room" class="room">
+  <div id="cinema-screen" class="screen"><canvas id="cinema-canvas" role="img" width="1280" height="720"></canvas></div>
+  <div class="console">
+    <div class="track">
+      <input type="range" id="cinema-seek" min="0" max="1" step="0.05" value="0" aria-label="Posição no filme">
+      <span id="cinema-time"></span>
+    </div>
+    <div class="keys">
+      <button type="button" class="primary" id="cinema-play" disabled>Assistir</button>
+      <button type="button" id="cinema-prev">Anterior</button>
+      <button type="button" id="cinema-next">Próximo</button>
+      <label class="check"><input type="checkbox" id="cinema-conduct"> Eu conduzo, a cada clique</label>
+      <label class="check"><input type="checkbox" id="cinema-sound"> Trilha</label>
+      <button type="button" class="quiet" id="cinema-full">Tela cheia</button>
+      <button type="button" class="quiet" id="cinema-close">Fechar</button>
+    </div>
+    <div class="keys">
+      <label for="cinema-style">Estilo <select id="cinema-style"></select></label>
+      <label for="cinema-cut">Corte <select id="cinema-cut"></select></label>
+      <label for="cinema-size">Vídeo <select id="cinema-size"><option value="1080">1080p</option><option value="720">720p, mais leve</option></select></label>
+      <button type="button" id="cinema-save" disabled>Gravar vídeo .mp4</button>
+      <button type="button" id="cinema-cancel" hidden>Interromper</button>
+      <p id="cinema-status" role="status"></p>
+      <p id="cinema-norec" hidden>Este navegador não grava vídeo. Use o Chrome ou o Edge no computador.</p>
+    </div>
+  </div>
+  </div>
+</dialog>
 
 <dialog id="dialog" aria-labelledby="dialog-title">
   <h2 id="dialog-title" class="display"></h2>

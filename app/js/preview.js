@@ -1,13 +1,19 @@
 // Desenha uma Scene como SVG. Usa as mesmas medidas, quebras e área de plotagem gravadas
 // no .pptx, para que a prévia mostre o arquivo e não uma aproximação.
-import { SLIDE, FONTS, contrast } from './config.js';
+import { SLIDE, FONTS, contrast, isBleed } from './config.js';
 import { wrapText, approxMeasure, axisTicks, formatValue } from './layout.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const U = 100; // unidades do viewBox por polegada
 const PT = U / 72;
 
+// Com um pai que não é do DOM, a peça vira um objeto simples: é o que o filme anima no canvas.
 function node(name, attrs = {}, parent = null, text = null) {
+  if (parent && !parent.nodeType) {
+    const piece = { tag: name, a: attrs, text, children: [] };
+    parent.children.push(piece);
+    return piece;
+  }
   const el = document.createElementNS(NS, name);
   for (const [key, value] of Object.entries(attrs)) if (value !== undefined && value !== null) el.setAttribute(key, typeof value === 'number' ? Number(value.toFixed(3)) : value);
   if (text !== null) el.textContent = text;
@@ -17,13 +23,14 @@ function node(name, attrs = {}, parent = null, text = null) {
 
 const hex = (c) => `#${c}`;
 
-function drawRun(parent, text, x, baseline, width, { font, size, bold, color }) {
+function drawRun(parent, text, x, baseline, width, { font, size, bold, color }, part = {}) {
   if (!text.trim()) return;
   node('text', {
     x: x * U, y: baseline * U, 'font-family': FONTS[font]?.css, 'font-size': size * PT, 'font-weight': bold ? 700 : 400,
     fill: hex(color), style: 'white-space:pre',
     // Sem a fonte do Office no aparelho, o texto ocupa mesmo assim a largura medida.
     ...(text.length > 1 ? { textLength: width * U, lengthAdjust: 'spacingAndGlyphs' } : {}),
+    ...part,
   }, parent, text);
 }
 
@@ -37,15 +44,16 @@ function drawText(svg, el, measure) {
   let y = el.y;
   if (el.valign === 'bottom') y = el.y + el.h - total;
   else if (el.valign === 'middle') y = el.y + (el.h - total) / 2;
-  for (const l of lines) {
+  for (const [at, l] of lines.entries()) {
+    const part = { 'data-line': at };
     const para = el.paras[l.para];
     const shift = para.align === 'right' ? el.w - l.w : para.align === 'center' ? (el.w - l.w) / 2 : 0;
     const baseline = y + (ascent * el.size) / 72;
-    if (l.bullet) drawRun(g, '•', el.x, baseline, 0, { font: el.font, size: el.size, color: el.color });
+    if (l.bullet) drawRun(g, '•', el.x, baseline, 0, { font: el.font, size: el.size, color: el.color }, part);
     for (const r of l.runs) {
       drawRun(g, r.text, el.x + shift + r.x, baseline, r.w, {
         font: el.font, size: el.size, bold: r.run.bold ?? el.bold, color: r.run.color || el.color,
-      });
+      }, part);
     }
     y += lh + (l.lastOfPara ? (para.spaceAfter || 0) / 72 : 0);
   }
@@ -66,11 +74,12 @@ function drawTable(svg, el, measure) {
   [el.header, ...el.rows].forEach((row, r) => {
     const h = el.rowH[r];
     const strong = r === 0 || r - 1 === el.highlightRow;
-    if (r && r - 1 === el.highlightRow) node('rect', { x: el.x * U, y: y * U, width: el.w * U, height: h * U, fill: hex(colors.highlightBg) }, g);
+    const line = node('g', { 'data-part': 'row', 'data-i': r }, g);
+    if (r && r - 1 === el.highlightRow) node('rect', { x: el.x * U, y: y * U, width: el.w * U, height: h * U, fill: hex(colors.highlightBg), 'data-part': 'band' }, line);
     let x = el.x;
     row.forEach((text, c) => {
       const w = el.colW[c];
-      drawText(g, {
+      drawText(line, {
         role: 'cell', x: x + el.padL[c], y, w: w - el.padL[c] - 0.1, h, valign: 'middle', font: el.font, size: el.size, bold: strong,
         color: r === 0 ? colors.head : strong ? colors.highlight : colors.text,
         paras: [{ runs: [{ text }], align: el.align[c] }],
@@ -78,7 +87,7 @@ function drawTable(svg, el, measure) {
       x += w;
     });
     y += h;
-    node('line', { x1: el.x * U, x2: (el.x + el.w) * U, y1: y * U, y2: y * U, stroke: hex(r ? colors.rule : colors.headRule), 'stroke-width': (r ? 0.5 : 1) * PT }, g);
+    node('line', { x1: el.x * U, x2: (el.x + el.w) * U, y1: y * U, y2: y * U, stroke: hex(r ? colors.rule : colors.headRule), 'stroke-width': (r ? 0.5 : 1) * PT }, line);
   });
 }
 
@@ -96,14 +105,16 @@ function drawChart(svg, el, measure) {
     const bold = Boolean(style.bold);
     const w = measure(text, { font, size, bold });
     const left = anchor === 'end' ? x - w : anchor === 'middle' ? x - w / 2 : x;
-    drawRun(g, text, left, y - lh / 2 + (ascent * size) / 72, w, { font, size, bold, color: style.color || colors.text });
+    drawRun(g, text, left, y - lh / 2 + (ascent * size) / 72, w, { font, size, bold, color: style.color || colors.text }, style.part);
   };
-  const putWrapped = (text, x, y, width, anchor, centered) => {
+  const putWrapped = (text, x, y, width, anchor, centered, i) => {
     const lines = wrapText({ paras: [{ runs: [{ text }] }], font, size }, measure, width);
     const start = centered ? y - ((lines.length - 1) * lh) / 2 : y;
-    lines.forEach((l, i) => put(l.runs.map((r) => r.text).join(''), x, start + i * lh, anchor, { color: colors.text }));
+    lines.forEach((l, k) => put(l.runs.map((r) => r.text).join(''), x, start + k * lh, anchor, { color: colors.text, part: { 'data-part': 'cat', 'data-i': i } }));
   };
-  const style = (s, i) => el.labelStyle[`${s}:${i}`];
+  // Nome e ordem de cada peça do gráfico, para o filme saber o que cresce, o que se traça e o que aparece depois.
+  const part = (name, i = 0, s = 0) => ({ 'data-part': name, 'data-i': i, 'data-s': s });
+  const style = (s, i) => el.labelStyle[`${s}:${i}`] && { ...el.labelStyle[`${s}:${i}`], part: part('value', i, s) };
 
   if (el.chartKind === 'pie') {
     const values = series[0].values.map((v) => v || 0);
@@ -120,7 +131,7 @@ function drawChart(svg, el, measure) {
       const d = v === total
         ? `M${(cx - r) * U} ${cy * U} a${r * U} ${r * U} 0 1 0 ${2 * r * U} 0 a${r * U} ${r * U} 0 1 0 ${-2 * r * U} 0`
         : `M${cx * U} ${cy * U} L${x1 * U} ${y1 * U} A${r * U} ${r * U} 0 ${b - a > Math.PI ? 1 : 0} 1 ${x2 * U} ${y2 * U} Z`;
-      node('path', { d, fill: hex(el.marks[0][i].fill), stroke: hex(colors.bg), 'stroke-width': 1.5 * PT }, g);
+      node('path', { d, fill: hex(el.marks[0][i].fill), stroke: hex(colors.bg), 'stroke-width': 1.5 * PT, ...part('slice', i), 'data-arc': [cx * U, cy * U, r * U, a, b].join(' ') }, g);
       const mid = (a + b) / 2;
       const [lx, ly] = at(mid, r + 0.12);
       const lines = el.pieLabels[i].text.split('\n');
@@ -138,10 +149,10 @@ function drawChart(svg, el, measure) {
     const X = (i) => px + (plot.w * (i + 0.5)) / n;
     const Y = (v) => py + plot.h * (1 - (v - el.axis.min) / span);
     for (const t of axisTicks(el.axis)) {
-      node('line', { x1: px * U, x2: (px + plot.w) * U, y1: Y(t) * U, y2: Y(t) * U, stroke: hex(colors.grid), 'stroke-width': 0.75 * PT }, g);
-      put(formatValue(t, el.tickFmt), px - 0.08, Y(t), 'end', { color: colors.muted });
+      node('line', { x1: px * U, x2: (px + plot.w) * U, y1: Y(t) * U, y2: Y(t) * U, stroke: hex(colors.grid), 'stroke-width': 0.75 * PT, ...part('grid') }, g);
+      put(formatValue(t, el.tickFmt), px - 0.08, Y(t), 'end', { color: colors.muted, part: part('grid') });
     }
-    for (let i = 0; i < n; i += el.skip) put(categories[i], X(i), py + plot.h + 0.08 + lh / 2, 'middle', { color: colors.muted });
+    for (let i = 0; i < n; i += el.skip) put(categories[i], X(i), py + plot.h + 0.08 + lh / 2, 'middle', { color: colors.muted, part: part('cat', i) });
     series.forEach((serie, s) => {
       const strong = s === el.hl.s;
       // Cada trecho entre dois pontos válidos; um valor ausente interrompe a linha.
@@ -150,13 +161,13 @@ function drawChart(svg, el, measure) {
         if (a === null || b === null) continue;
         node('line', {
           x1: X(i - 1) * U, y1: Y(a) * U, x2: X(i) * U, y2: Y(b) * U, stroke: hex(colors.series[s]), 'stroke-linecap': 'round',
-          'stroke-width': (strong ? 3 : 2) * PT, ...(serie.forecast?.[i] ? { 'stroke-dasharray': `${6 * PT} ${6 * PT}` } : {}),
+          'stroke-width': (strong ? 3 : 2) * PT, ...(serie.forecast?.[i] ? { 'stroke-dasharray': `${6 * PT} ${6 * PT}` } : {}), ...part('segment', i, s),
         }, g);
       }
       serie.values.forEach((v, i) => {
         if (v === null) return;
         const lonely = (serie.values[i - 1] ?? null) === null && (serie.values[i + 1] ?? null) === null;
-        if (style(s, i)?.dot || lonely) node('circle', { cx: X(i) * U, cy: Y(v) * U, r: 3.5 * PT, fill: hex(colors.series[s]) }, g);
+        if (style(s, i)?.dot || lonely) node('circle', { cx: X(i) * U, cy: Y(v) * U, r: 3.5 * PT, fill: hex(colors.series[s]), ...part('dot', i, s) }, g);
       });
     });
     for (const { s, i } of el.labelPoints) {
@@ -175,9 +186,9 @@ function drawChart(svg, el, measure) {
     const line = el.horizontal
       ? { x1: px + plot.w * at, x2: px + plot.w * at, y1: py, y2: py + plot.h }
       : { x1: px, x2: px + plot.w, y1: py + plot.h * (1 - at), y2: py + plot.h * (1 - at) };
-    node('line', { x1: line.x1 * U, x2: line.x2 * U, y1: line.y1 * U, y2: line.y2 * U, stroke: hex(colors.grid), 'stroke-width': 0.75 * PT }, g);
-    if (el.horizontal) put(formatValue(t, el.tickFmt), line.x1, py - 0.06 - lh / 2, 'middle', { color: colors.muted });
-    else put(formatValue(t, el.tickFmt), px - 0.08, line.y1, 'end', { color: colors.muted });
+    node('line', { x1: line.x1 * U, x2: line.x2 * U, y1: line.y1 * U, y2: line.y2 * U, stroke: hex(colors.grid), 'stroke-width': 0.75 * PT, ...part('grid') }, g);
+    if (el.horizontal) put(formatValue(t, el.tickFmt), line.x1, py - 0.06 - lh / 2, 'middle', { color: colors.muted, part: part('grid') });
+    else put(formatValue(t, el.tickFmt), px - 0.08, line.y1, 'end', { color: colors.muted, part: part('grid') });
   }
   const slot = (el.horizontal ? plot.h : plot.w) / n;
   const groups = el.stacked ? 1 : series.length;
@@ -196,7 +207,7 @@ function drawChart(svg, el, measure) {
     const [a, b] = [Math.min(from, to), Math.max(from, to)];
     const r = el.horizontal ? { x: px + a, y: py + along, w: b - a, h: bar } : { x: px + along, y: py + plot.h - b, w: bar, h: b - a };
     node('rect', {
-      x: r.x * U, y: r.y * U, width: r.w * U, height: r.h * U, fill: hex(mark.fill),
+      x: r.x * U, y: r.y * U, width: r.w * U, height: r.h * U, fill: hex(mark.fill), ...part('bar', i, s), 'data-grow': `${el.horizontal ? 'x' : 'y'}${v < 0 ? '-' : '+'}`,
       ...(mark.dash ? { stroke: hex(mark.line), 'stroke-width': 1 * PT, 'stroke-dasharray': `${4 * PT} ${3 * PT}` } : el.stacked ? { stroke: hex(colors.bg), 'stroke-width': 0.75 * PT } : {}),
     }, g);
     const st = style(s, i);
@@ -209,9 +220,21 @@ function drawChart(svg, el, measure) {
   const axis = el.horizontal
     ? { x1: px + zero, x2: px + zero, y1: py, y2: py + plot.h }
     : { x1: px, x2: px + plot.w, y1: py + plot.h - zero, y2: py + plot.h - zero };
-  node('line', { x1: axis.x1 * U, x2: axis.x2 * U, y1: axis.y1 * U, y2: axis.y2 * U, stroke: hex(colors.axis), 'stroke-width': 0.75 * PT }, g);
-  if (el.horizontal) categories.forEach((c, i) => putWrapped(c, px - 0.1, py + (i + 0.5) * slot, el.catW, 'end', true));
-  else for (let i = 0; i < n; i += el.skip) putWrapped(categories[i], px + (i + 0.5) * slot, py + plot.h + 0.08 + lh / 2, el.skip > 1 ? 9 : slot * 0.92, 'middle', false);
+  node('line', { x1: axis.x1 * U, x2: axis.x2 * U, y1: axis.y1 * U, y2: axis.y2 * U, stroke: hex(colors.axis), 'stroke-width': 0.75 * PT, ...part('axis') }, g);
+  if (el.horizontal) categories.forEach((c, i) => putWrapped(c, px - 0.1, py + (i + 0.5) * slot, el.catW, 'end', true, i));
+  else for (let i = 0; i < n; i += el.skip) putWrapped(categories[i], px + (i + 0.5) * slot, py + plot.h + 0.08 + lh / 2, el.skip > 1 ? 9 : slot * 0.92, 'middle', false, i);
+}
+
+/** A mesma cena em peças soltas, uma lista por elemento: [{ el, children }]. Coordenadas em centésimos de polegada. */
+export function scenePieces(scene, measure = approxMeasure()) {
+  return scene.elements.map((el) => {
+    const root = { el, children: [] };
+    if (el.kind === 'text') drawText(root, el, measure);
+    else if (el.kind === 'shape') drawShape(root, el);
+    else if (el.kind === 'table') drawTable(root, el, measure);
+    else if (el.kind === 'chart') drawChart(root, el, measure);
+    return root;
+  });
 }
 
 // opts: { measure, className, title } ; devolve um <svg> que escala por CSS.
@@ -224,8 +247,14 @@ export function renderScene(scene, opts = {}) {
     'data-slide': scene.slideId, 'data-tone': contrast(scene.bg, 'FFFFFF') > 4.5 ? 'dark' : 'light',
   });
   node('rect', { x: 0, y: 0, width: SLIDE.w * U, height: SLIDE.h * U, fill: hex(scene.bg) }, svg);
+  const { media } = scene;
+  if (media) {
+    node('image', { href: media.href, x: 0, y: 0, width: SLIDE.w * U, height: SLIDE.h * U, preserveAspectRatio: 'xMidYMid slice' }, svg);
+    if (media.veil) node('rect', { x: 0, y: 0, width: SLIDE.w * U, height: SLIDE.h * U, fill: hex(scene.bg), opacity: media.veil }, svg);
+  }
   for (const el of scene.elements) {
-    if (el.kind === 'text') drawText(svg, el, measure);
+    if (media && isBleed(el)) node('rect', { x: el.x * U, y: el.y * U, width: el.w * U, height: el.h * U, fill: hex(el.fill), opacity: media.field }, svg);
+    else if (el.kind === 'text') drawText(svg, el, measure);
     else if (el.kind === 'shape') drawShape(svg, el);
     else if (el.kind === 'table') drawTable(svg, el, measure);
     else if (el.kind === 'chart') drawChart(svg, el, measure);

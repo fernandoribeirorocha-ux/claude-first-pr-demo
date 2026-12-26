@@ -10,6 +10,20 @@ O caminho é este:
 4. Ajuste os slides ao lado da prévia, por campos ou pedindo à IA. O painel Qualidade lista o que impede a exportação e o que vale revisar; o painel Origem mostra de que trecho saiu cada slide.
 5. Exporte. Se restar algum bloqueio, "Exportar mesmo assim" lista o que ficou aberto e deixa a decisão com você.
 
+## O filme
+
+O botão **Ver o filme**, na tela dos slides, transforma a apresentação num filme: a câmera viaja entre os slides, cada ideia entra no tempo de ser lida e a luz acompanha o que está sendo dito.
+
+- **Estilo.** *Cinema* tem fundo escuro, feixe de luz, poeira e números que contam até o valor. *Sóbrio* usa o tema dos slides, sem efeito de luz.
+- **Corte.** *Completo* mostra tudo. *Trailer* fica com o título e a prova de cada slide.
+- **Eu conduzo.** Sem trilha e sem relógio: cada clique, espaço ou seta traz a próxima ideia, e a imagem segue viva enquanto você fala. A tecla `f` abre a tela cheia.
+- **Trilha.** Composta na hora a partir dos tempos do filme, com silêncio antes da conclusão. Não há gravação de terceiros.
+- **Gravar vídeo.** Gera um `.mp4` em 1080p ou 720p dentro do navegador, sem enviar nada. Exige Chrome ou Edge recentes. O som sai em AAC quando o navegador oferece; senão sai em Opus, que pode ficar mudo no PowerPoint e no QuickTime, e a tela avisa.
+
+Cada slide aceita uma **imagem ou vídeo de fundo** (painel Editar). Ela aparece no filme e vai dentro do `.pptx`, sob um véu calculado para manter o contraste do texto. Vídeo toca no PowerPoint se for MP4; os outros formatos entram como imagem parada.
+
+O `.pptx` pode sair com **animação**: entre slides (esmaecer) ou por clique, uma ideia de cada vez, com até quatro cliques por slide. Impresso ou em PDF, o slide sai completo.
+
 ## Rodar no computador
 
 É preciso ter Python 3. Não há etapa de build nem dependência para instalar.
@@ -48,6 +62,8 @@ O trabalho fica guardado neste navegador (IndexedDB) e volta ao recarregar. Não
 - Os valores de gráficos e tabelas ligados a um arquivo não são editados na tela. Corrija o arquivo e gere de novo, ou edite no PowerPoint depois de exportar.
 - Um número que você digitar e que não esteja nos arquivos aparece como bloqueio, porque não tem origem. Você pode exportar mesmo assim.
 - O rascunho sem IA não interpreta o texto. Título e corpo são frases do arquivo, inteiras e na ordem dele, ou o título da seção como o autor escreveu; só as tabelas ganham frase nova, e ela é uma conta. Título que é só um assunto sai com aviso para você reescrever. Para títulos escritos a partir do conteúdo, use a IA.
+- O contraste sobre um vídeo de fundo é calculado em quatro instantes dele. Se a luz mudar muito fora desses pontos, confira o texto no filme.
+- Vídeo de fundo tem limite de 80 MB, e o arquivo exportado cresce na mesma medida.
 - O histórico de desfazer não sobrevive à recarga.
 - A conferência automática não substitui abrir o arquivo no PowerPoint antes de usá-lo.
 

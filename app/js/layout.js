@@ -592,6 +592,9 @@ function coverScene(shared, slide) {
     if (subtitle) st.text(subtitle, st.x, 4.85, 8.4, 1.1, { ...sub$, color: C.text });
     st.line(st.x, 6.32, st.w, 0, C.ink, 1);
     if (byline) st.text(byline, st.x, 6.48, 9, 0.42, { ...by$, color: C.muted });
+  } else if (theme.film) {
+    group(st.x, 11.4, 0.9, 6.2, C.ink, C.muted, C.bg);
+    if (byline) st.text(byline, st.x, 6.45, 9, 0.45, { ...by$, color: C.accent, valign: 'bottom' });
   } else {
     st.rect(8.9, 0, SLIDE.w - 8.9, 2.5, C.accent);
     group(st.x, 11, 2.8, 5.9, C.ink, C.text, C.bg);
@@ -602,7 +605,7 @@ function coverScene(shared, slide) {
 
 function sectionScene(shared, slide) {
   const { theme, M, sections } = shared;
-  const C = theme.colors;
+  const C = theme.film ? { ...theme.colors, accent: theme.colors.bg, onAccent: theme.colors.ink, onAccentSoft: theme.colors.muted } : theme.colors;
   const st = new Stage(shared, slide, 'section', C.accent);
   const others = sections.length > 1;
   const titleBox = st.text(slide.title, st.x, 0.75, 10.8, others ? 3.4 : 4.6, {

@@ -1,0 +1,80 @@
+// Ordem em que um slide se explica: título, depois cada ideia, depois a fonte. O filme e as animações do .pptx usam a mesma ordem.
+// Módulo puro: não toca em document nem window.
+
+const FIXED = ['title', 'footer', 'pagenum', 'source'];
+const SIDE_BY_SIDE = ['kpi', 'comparison', 'process'];
+
+export const textOf = (el) => (el.kind === 'text' ? el.paras.map((p) => p.runs.map((r) => r.text).join('')).join(' ')
+  : el.kind === 'table' ? [el.header, ...el.rows].flat().join(' ')
+    : el.kind === 'chart' ? el.data.categories.join(' ') : '');
+export const wordsIn = (text) => String(text).split(/\s+/).filter(Boolean).length;
+
+/** Altura ou largura que o texto ocupa de fato; a caixa costuma ser maior que ele. */
+const span = (el, axis) => {
+  const [from, size] = axis === 'y' ? [el.y, el.h] : [el.x, el.w];
+  if (axis === 'y' && el.kind === 'text') {
+    const need = Math.min(size, ((el.lines || 1) * el.size * 1.2) / 72);
+    const start = el.valign === 'bottom' ? from + size - need : el.valign === 'middle' ? from + (size - need) / 2 : from;
+    return [start, start + need];
+  }
+  return [from, from + size];
+};
+
+/** Junta os elementos cujas faixas se sobrepõem num eixo. */
+function bands(list, axis) {
+  const sorted = [...list].sort((a, b) => span(a, axis)[0] - span(b, axis)[0]);
+  const out = [];
+  for (const el of sorted) {
+    const [from, to] = span(el, axis);
+    const last = out.at(-1);
+    if (last && from < last.to - 0.06) { last.els.push(el); last.to = Math.max(last.to, to); } else out.push({ from, to, els: [el] });
+  }
+  return out;
+}
+
+/**
+ * [{ kind:'title'|'item'|'chart'|'table'|'source', els:[El] }]. Fio e fundo entram com o conteúdo de que estão mais perto.
+ */
+export function beatsOf(scene) {
+  const title = scene.elements.find((e) => e.role === 'title');
+  const loose = scene.elements.filter((e) => !FIXED.includes(e.role));
+  const top = title ? span(title, 'y')[0] : 0;
+  // O chapéu fica acima do título e entra com ele.
+  const kicker = loose.filter((e) => e.kind === 'text' && title && scene.type !== 'cover' && span(e, 'y')[1] <= top + 0.12);
+  // O painel que sangra a página (próximo passo, no fecho) é uma ideia à parte e entra por último.
+  const panel = scene.type === 'cover' ? null : loose.find((e) => e.kind === 'shape' && e.shape === 'rect' && e.y <= 0 && e.x > 1);
+  const aside = panel ? loose.filter((e) => e.kind !== 'shape' && e.x >= panel.x) : [];
+  const body = loose.filter((e) => e.kind !== 'shape' && !kicker.includes(e) && !aside.includes(e));
+  const wide = body.filter((e) => e.w > 7.2);
+  let groups = [];
+  if (SIDE_BY_SIDE.includes(scene.type)) {
+    const cols = bands(body.filter((e) => !wide.includes(e)), 'x');
+    if (cols.length > 1) groups = [...cols, ...bands(wide, 'y')];
+  }
+  if (!groups.length) groups = bands(body, 'y').flatMap((g) => {
+    // Gráfico ou tabela ao lado de um texto: primeiro o dado, depois a leitura dele.
+    const visual = g.els.filter((e) => e.kind !== 'text');
+    if (!visual.length) return [g];
+    const rest = g.els.filter((e) => e.kind === 'text');
+    const before = rest.filter((e) => visual.some((v) => e.x < v.x + v.w - 0.1 && e.x + e.w > v.x + 0.1));
+    const after = rest.filter((e) => !before.includes(e));
+    return [{ els: [...before, ...visual] }, ...(after.length ? [{ els: after }] : [])];
+  });
+  const beats = groups.map((g) => ({ kind: g.els.some((e) => e.kind === 'chart') ? 'chart' : g.els.some((e) => e.kind === 'table') ? 'table' : 'item', els: g.els }));
+  if (aside.length) beats.push({ kind: 'item', els: aside });
+  const far = (shape, el) => {
+    const [cx, cy] = [Math.max(el.x, Math.min(shape.x + shape.w / 2, el.x + el.w)), Math.max(span(el, 'y')[0], Math.min(shape.y + shape.h / 2, span(el, 'y')[1]))];
+    return Math.hypot(cx - shape.x - shape.w / 2, cy - shape.y - shape.h / 2);
+  };
+  const head = { kind: 'title', els: [...(title ? [title] : []), ...kicker] };
+  for (const shape of loose.filter((e) => e.kind === 'shape')) {
+    // Fundo que cobre vários blocos entra com o primeiro deles; fio, com o mais próximo.
+    const inside = beats.find((b) => b.els.some((e) => e.kind !== 'shape' && e.x >= shape.x - 0.05 && e.x < shape.x + shape.w && e.y >= shape.y - 0.05 && e.y < shape.y + shape.h));
+    const nearest = [...beats].sort((a, b) => Math.min(...a.els.filter((e) => e.kind !== 'shape').map((e) => far(shape, e))) - Math.min(...b.els.filter((e) => e.kind !== 'shape').map((e) => far(shape, e))))[0];
+    if (shape === panel && aside.length) { beats.at(-1).els.unshift(shape); continue; }
+    const at = shape.y <= 0 || shape.x <= 0 ? head : (shape.shape !== 'line' && inside) || nearest || head;
+    at.els.unshift(shape);
+  }
+  const source = scene.elements.filter((e) => e.role === 'source');
+  return [...(head.els.length ? [head] : []), ...beats, ...(source.length ? [{ kind: 'source', els: source }] : [])];
+}

@@ -8,6 +8,7 @@ import { THEMES, DEFAULT_THEME } from './config.js';
 import { layoutDeck, browserMeasure } from './layout.js';
 import { renderScene } from './preview.js';
 import { buildPptx, auditPptx } from './pptx.js';
+import { readMedia, mediaLayer, MEDIA_ACCEPT } from './media.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,8 +31,9 @@ const state = {
   sources: [],
   options: {
     mode: 'read', structure: 'auto', audience: '', objective: '', instructions: '',
-    slideCount: null, theme: firstTheme, author: '', date: '', thanks: false,
+    slideCount: null, theme: firstTheme, author: '', date: '', thanks: false, motion: null,
   },
+  film: { style: 'cinema', cut: 'completo', sound: true, conduct: false, size: '1080' },
   deck: null,
   origin: null,     // 'ai' | 'rules' | 'chat': de onde veio o roteiro
   approved: false,
@@ -273,12 +275,57 @@ async function restore(live) {
   }
   const base = live?.options ? live : saved;
   if (base) {
-    Object.assign(state, base, { options: { ...state.options, ...base.options } });
+    Object.assign(state, base, { options: { ...state.options, ...base.options }, film: { ...state.film, ...base.film } });
     if (!THEMES[state.options.theme]) state.options.theme = firstTheme;
   }
   // Se a pessoa já soltou arquivos enquanto a leitura corria, eles valem.
   if (Array.isArray(sources) && !state.sources.length) state.sources = sources;
+  await loadMedia();
   restored = true;
+}
+
+/* ---------- Imagens e vídeos do usuário ---------- */
+
+const mediaFiles = new Map(); // id -> { id, name, kind, blob, poster, url, posterUrl }
+
+function keepMedia(item) {
+  mediaFiles.set(item.id, { ...item, url: URL.createObjectURL(item.blob), posterUrl: URL.createObjectURL(item.poster) });
+}
+
+async function loadMedia() {
+  const ids = [...new Set((state.deck?.slides || []).map((slide) => slide.media?.id).filter(Boolean))];
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const item = await store.get(`midia:${id}`);
+      if (item) keepMedia(item);
+    } catch (error) { console.warn(error); }
+  }));
+}
+
+async function addMedia(file) {
+  const slide = currentSlide();
+  const item = await run(`Lendo ${file.name}`, () => readMedia(file));
+  if (!item) return;
+  keepMedia(item);
+  edit(null, () => { slide.media = { id: item.id, name: item.name, kind: item.kind }; });
+  store.set({ [`midia:${item.id}`]: item }).catch(() => notify('O navegador não guardou a mídia: ela vale até você fechar esta página.'));
+  if (item.note) notify(item.note);
+}
+
+function mediaEditor(slide) {
+  const item = slide.media && mediaFiles.get(slide.media.id);
+  const input = h('input', {
+    type: 'file', accept: MEDIA_ACCEPT, hidden: true,
+    onchange: (event) => { const [file] = event.target.files; event.target.value = ''; if (file) addMedia(file); },
+  });
+  return h('fieldset', { class: 'media' }, h('legend', {}, 'Imagem ou vídeo de fundo'),
+    item ? h('img', { src: item.posterUrl, alt: '' }) : null,
+    h('p', { class: 'hint' }, item ? `${item.name}${item.kind === 'video' ? ', vídeo' : ''}`
+      : slide.media ? `O arquivo ${slide.media.name} não está mais neste navegador. Escolha de novo.`
+        : 'Fica atrás do texto, sob um véu da cor do slide. Vídeo roda no filme e no PowerPoint, sem som.'),
+    h('div', { class: 'row' }, input,
+      h('button', { type: 'button', onclick: () => input.click() }, slide.media ? 'Trocar' : 'Escolher arquivo'),
+      slide.media ? h('button', { type: 'button', class: 'quiet', onclick: () => edit(null, () => { delete slide.media; }) }, 'Retirar') : null));
 }
 
 /* ---------- Desfazer ---------- */
@@ -388,6 +435,10 @@ function computeScenes() {
     measure ||= browserMeasure();
     scenes = layoutDeck(state.deck, state.sources, state.options, measure);
     findings = checkDeck(state.deck, state.sources, scenes, state.options);
+    for (const scene of scenes) {
+      const item = mediaFiles.get(slideById(scene.slideId)?.media?.id);
+      if (item) scene.media = mediaLayer(scene, item);
+    }
   } catch (error) {
     console.error(error);
     layoutError = error;
@@ -1050,6 +1101,7 @@ function renderInspector() {
   if (slide.type === 'closing' || slide.nextStep) {
     parts.push(field('Próximo passo', slide.nextStep, (value) => { slide.nextStep = value; }, { rows: 2 }));
   }
+  parts.push(mediaEditor(slide));
   $('panel-edit').replaceChildren(...parts);
   autosize($('panel-edit'));
   $('notes').value = slide.notes || '';
@@ -1267,7 +1319,8 @@ async function requestRevision(event) {
   if (!revised || index < 0) return;
   $('revise-text').value = '';
   state.slideId = slideId;
-  edit(null, () => { state.deck.slides[index] = { ...revised, id: slideId }; });
+  const { media } = state.deck.slides[index];
+  edit(null, () => { state.deck.slides[index] = { ...revised, id: slideId, ...(media ? { media } : {}) }; });
 }
 
 /* ---------- Exportação ---------- */
@@ -1275,6 +1328,8 @@ async function requestRevision(event) {
 function renderExport() {
   const blocking = blockers().length;
   $('export').disabled = Boolean(busy || layoutError || blocking);
+  $('watch').disabled = Boolean(busy || layoutError);
+  $('deck-motion').value = motionOf();
   $('export-anyway').hidden = !blocking || Boolean(layoutError);
   $('export-anyway').disabled = Boolean(busy);
   $('save-again').hidden = !builtFile;
@@ -1288,12 +1343,40 @@ function fileName() {
   return `${base || 'apresentacao'}.pptx`;
 }
 
+// Ao vivo pede uma ideia por clique; documento é lido, e só a passagem entre slides se anima.
+const motionOf = () => state.options.motion || ((state.options.mode || state.deck?.mode) === 'live' ? 'clicks' : 'fade');
+
+/* ---------- Filme ---------- */
+
+async function watchFilm() {
+  clearTimeout(layoutTimer);
+  renderDeck();
+  if (layoutError) return;
+  const { openCinema } = await import('./cinema.js');
+  const media = new Map();
+  await Promise.all(state.deck.slides.map(async (slide) => {
+    const item = mediaFiles.get(slide.media?.id);
+    if (!item) return;
+    const video = item.kind === 'video';
+    const el = document.createElement(video ? 'video' : 'img');
+    if (video) Object.assign(el, { muted: true, loop: true, playsInline: true, preload: 'auto' });
+    el.src = item.url;
+    await (video ? new Promise((resolve) => { el.onloadeddata = el.onerror = resolve; setTimeout(resolve, 8000); }) : el.decode().catch(() => {}));
+    media.set(slide.id, { kind: item.kind, el, tones: item.tones });
+  }));
+  await openCinema({
+    deck: clone(state.deck), sources: state.sources, options: { ...state.options }, media, prefs: { ...state.film }, fileName: fileName(),
+    setPrefs: (prefs) => { state.film = { ...prefs }; saveSoon(); },
+    save: (blob, filename) => deliver(blob, filename, 'Use "Salvar o vídeo pronto" para tentar de novo.'),
+  });
+}
+
 async function exportDeck() {
   clearTimeout(layoutTimer);
   renderDeck(); // garante que o arquivo saia do que está na tela, inclusive da última tecla
   const result = await run('Montando o arquivo .pptx', async ({ onProgress }) => {
     await document.fonts?.ready;
-    const blob = await buildPptx(scenes, state.deck, state.options);
+    const blob = await buildPptx(scenes, state.deck, { ...state.options, motion: motionOf(), media: mediaFiles });
     onProgress('Conferindo a estrutura do arquivo');
     return { blob, problems: await auditPptx(blob) };
   });
@@ -1332,28 +1415,30 @@ function reportSaved(message) {
   $('export-status').textContent = open ? `${message} ${plural(open, 'ponto ficou aberto', 'pontos ficaram abertos')}.` : message;
 }
 
-async function saveFile() {
-  if (!builtFile) return;
-  const { blob, filename } = builtFile;
+/** Entrega o arquivo à pessoa; devolve a frase que diz o que aconteceu. */
+async function deliver(blob, filename, retry = 'Use "Salvar arquivo" para tentar de novo.') {
   if (!inArtifact) {
     const url = URL.createObjectURL(blob);
     h('a', { href: url, download: filename }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    reportSaved('Arquivo gerado.');
-    return;
+    return 'Arquivo gerado.';
   }
-  const saved = await run('Entregando o arquivo', async () => {
-    const downloads = await downloadsPromise;
-    if (!downloads) throw new Error('esta visualização não permite baixar arquivos. Abra a página na sua conta do claude.ai.');
-    try {
-      await downloads.save({ filename, data: blob });
-    } catch (error) {
-      console.warn(error);
-      throw new Error('o arquivo está pronto, mas o download não foi concluído. Use "Salvar arquivo" para tentar de novo.');
-    }
-    return true;
-  });
-  if (saved) reportSaved('Arquivo salvo.');
+  const downloads = await downloadsPromise;
+  if (!downloads) throw new Error('esta visualização não permite baixar arquivos. Abra a página na sua conta do claude.ai.');
+  try {
+    await downloads.save({ filename, data: blob });
+  } catch (error) {
+    console.warn(error);
+    throw new Error(`o arquivo está pronto, mas o download não foi concluído. ${retry}`);
+  }
+  return 'Arquivo salvo.';
+}
+
+async function saveFile() {
+  if (!builtFile) return;
+  const { blob, filename } = builtFile;
+  const said = inArtifact ? await run('Entregando o arquivo', () => deliver(blob, filename)) : await deliver(blob, filename);
+  if (said) reportSaved(said);
 }
 
 /* ---------- Começar de novo ---------- */
@@ -1458,6 +1543,8 @@ function bind() {
     edit(`notes-${slide.id}`, () => { slide.notes = event.target.value; }, { rebuild: false });
   });
   $('revise').addEventListener('submit', requestRevision);
+  $('deck-motion').addEventListener('change', (event) => setOption('motion', event.target.value));
+  $('watch').addEventListener('click', watchFilm);
   $('export').addEventListener('click', exportDeck);
   $('export-anyway').addEventListener('click', exportAnyway);
   $('save-again').addEventListener('click', saveFile);
