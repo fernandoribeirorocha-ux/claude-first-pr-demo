@@ -281,7 +281,7 @@ def _mensagem(con, cfg, m: dict, nome: str) -> None:
     elif tipo == "reaction":
         return
     else:
-        texto = f"[{tipo} recebido; abra no WhatsApp]"
+        texto = f"[{tipo} recebido; peça ao cliente que escreva]"
         escolha = "humano"
     processar(con, cfg, m["from"], nome, texto, wamid=m["id"], escolha=escolha, arquivo=arquivo)
 

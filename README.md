@@ -76,7 +76,8 @@ Rode um único processo do servidor.
 - O Pix é conferido manualmente.
 - O prazo pula fins de semana, mas não feriados.
 - Itens avulsos não reservam material.
-- Áudio, vídeo e localização vão para o atendente, que precisa abri-los no WhatsApp.
+- Áudio, vídeo e localização acionam o atendente, mas o conteúdo não aparece no painel; é preciso
+  pedir ao cliente que escreva.
 
 ## Testes
 
