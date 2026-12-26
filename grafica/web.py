@@ -60,6 +60,13 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     cfg.validar()
     db.iniciar(cfg.banco)
 
+    def ler_empresa():
+        con = db.conectar(cfg.banco)
+        cfg.aplicar_empresa({r["chave"]: r["valor"] for r in con.execute("SELECT * FROM empresa")})
+        con.close()
+        tpl.env.globals["empresa"] = cfg.nome
+
+
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(SessionMiddleware, secret_key=cfg.chave_sessao(), same_site="lax",
                        https_only=cfg.https, max_age=12 * 3600)
@@ -69,7 +76,19 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
                            num=lambda v: f"{v:.10g}".replace(".", ","))
     tpl.env.globals.update(empresa=cfg.nome, modo=cfg.modo, etapas=pedidos.ETAPAS,
                            departamentos=pedidos.DEPARTAMENTOS, papeis=PAPEIS)
+    ler_empresa()
     falhas: dict[str, list[float]] = {}
+
+    def sem_usuarios() -> bool:
+        con = db.conectar(cfg.banco)
+        vazio = not um(con, "SELECT 1 FROM usuarios")
+        con.close()
+        return vazio
+
+    def primeiro_acesso(req: Request) -> bool:
+        """Só no programa instalado, só neste computador e só enquanto não há usuários."""
+        return (cfg.local and req.client is not None and req.client.host in ("127.0.0.1", "::1")
+                and req.url.hostname in ("127.0.0.1", "localhost") and sem_usuarios())
 
     # ---------- acesso ----------
     def usuario(req: Request, *papeis: str):
@@ -122,6 +141,8 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
 
     @app.get("/entrar")
     def entrar(req: Request):
+        if primeiro_acesso(req):
+            return RedirectResponse("/primeiro-acesso", 303)
         return pagina(req, "entrar.html", None)
 
     @app.post("/entrar")
@@ -149,6 +170,93 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     def sair(req: Request):
         req.session.clear()
         return RedirectResponse("/entrar", 303)
+
+    def gravar_empresa(con, nome: str, pix: str, horario: str) -> None:
+        if not nome.strip():
+            raise ValueError("Informe o nome da gráfica.")
+        for chave, valor in (("nome", nome), ("pix", pix), ("horario", horario)):
+            con.execute("INSERT INTO empresa VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET "
+                        "valor=excluded.valor", (chave, valor.strip()[:120]))
+
+    def gravar_usuario(con, login: str, papel: str, senha: str) -> str:
+        login = login.strip().lower()
+        if not login or len(login) > 40 or papel not in PAPEIS:
+            raise ValueError("Informe usuário e departamento.")
+        if not 10 <= len(senha) <= 200:
+            raise ValueError("A senha precisa ter pelo menos 10 caracteres.")
+        con.execute("INSERT INTO usuarios(login,papel,senha) VALUES(?,?,?) ON CONFLICT(login) "
+                    "DO UPDATE SET papel=excluded.papel, senha=excluded.senha",
+                    (login, papel, cifrar(senha)))
+        if not um(con, "SELECT 1 FROM usuarios WHERE papel='gestor'"):
+            raise ValueError("É preciso manter ao menos um gestor.")
+        return login
+
+    @app.get("/saude")
+    def saude():
+        return PlainTextResponse("grafica-ok")
+
+    @app.get("/primeiro-acesso")
+    def boas_vindas(req: Request):
+        if not primeiro_acesso(req):
+            return RedirectResponse("/entrar", 303)
+        return pagina(req, "primeiro.html", None, horario=cfg.horario)
+
+    @app.post("/primeiro-acesso")
+    def configurar(req: Request, nome: str = Form(...), pix: str = Form(""),
+                   horario: str = Form(...), login: str = Form(...), senha: str = Form(...),
+                   repetir: str = Form(...)):
+        if not primeiro_acesso(req):
+            raise HTTPException(403, "O primeiro acesso já foi concluído.")
+
+        def acao(con):
+            if senha != repetir:
+                raise ValueError("As senhas não coincidem.")
+            if um(con, "SELECT 1 FROM usuarios"):
+                raise ValueError("O primeiro acesso já foi concluído.")
+            gravar_empresa(con, nome, pix, horario)
+            usuario_novo = gravar_usuario(con, login, "gestor", senha)
+            req.session["uid"] = um(con, "SELECT id FROM usuarios WHERE login=?",
+                                    usuario_novo)["id"]
+            return "/precos"
+        r = executar("/primeiro-acesso", None, acao,
+                     "Tudo pronto. Agora troque os preços de exemplo pelos seus.")
+        ler_empresa()
+        return r
+
+    # ---------- configurações (gestor) ----------
+    @app.get("/configuracoes")
+    def configuracoes(req: Request):
+        u, con = usuario(req, "gestor"), leitura()
+        lista = todos(con, "SELECT id, login, papel FROM usuarios ORDER BY login")
+        con.close()
+        return pagina(req, "configuracoes.html", u, cfg=cfg, usuarios=lista)
+
+    @app.post("/configuracoes/empresa")
+    def salvar_empresa(req: Request, nome: str = Form(...), pix: str = Form(""),
+                       horario: str = Form(...)):
+        usuario(req, "gestor")
+        r = executar("/configuracoes", None,
+                     lambda con: gravar_empresa(con, nome, pix, horario), "Dados salvos.")
+        ler_empresa()
+        return r
+
+    @app.post("/configuracoes/usuario")
+    def salvar_usuario(req: Request, login: str = Form(...), papel: str = Form(...),
+                       senha: str = Form(...)):
+        usuario(req, "gestor")
+        return executar("/configuracoes", None,
+                        lambda con: gravar_usuario(con, login, papel, senha) and None,
+                        "Usuário salvo.")
+
+    @app.post("/configuracoes/usuario/{uid}/remover")
+    def remover_usuario(req: Request, uid: int):
+        u = usuario(req, "gestor")
+
+        def acao(con):
+            if uid == u["id"]:
+                raise ValueError("Você não pode remover o próprio usuário.")
+            con.execute("DELETE FROM usuarios WHERE id=?", (uid,))
+        return executar("/configuracoes", None, acao, "Usuário removido.")
 
     # ---------- painel ----------
     @app.get("/")

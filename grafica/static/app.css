@@ -36,3 +36,4 @@ ul{padding-left:18px;margin:.4em 0}summary{cursor:pointer;color:var(--c)}.histor
 .msg{max-width:78%;background:#fff;border:1px solid var(--fio);border-radius:6px;padding:8px 12px;overflow-wrap:anywhere}.msg p{margin:0;white-space:pre-line}.msg small{color:var(--cinza)}.msg.saida{align-self:flex-end;background:#e6f1f6}
 .celular{max-width:480px}.opcao{width:100%;margin-top:6px;background:#fff;color:var(--c);white-space:normal}.opcao small{display:block;font-weight:400}
 @media(max-width:850px){main{padding:14px}.duas,.conversas{grid-template-columns:1fr}.lista{max-height:220px}.quadro{grid-template-columns:repeat(6,78vw)}}
+.centro{margin:5vh auto}.junto{display:inline}

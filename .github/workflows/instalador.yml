@@ -1,0 +1,31 @@
+name: Instalador do Windows
+on:
+  push:
+    paths: ["grafica/**", "instalador/**", "tests/**", "requirements*.txt", ".github/workflows/instalador.yml"]
+permissions:
+  contents: read
+jobs:
+  montar:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Testes
+        run: |
+          python -m pip install -q -r requirements-dev.txt -c instalador/versoes.txt
+          python -m pytest -q
+      - name: Montar
+        shell: pwsh
+        run: ./instalador/montar.ps1
+      - name: Instalar e usar como o cliente
+        shell: pwsh
+        run: ./instalador/testar.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Instalar-Grafica
+          path: |
+            instalador/Output/Instalar-Grafica.exe
+            instalador/GUIA-DO-CLIENTE.txt
+          if-no-files-found: error

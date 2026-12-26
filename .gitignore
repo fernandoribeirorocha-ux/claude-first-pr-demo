@@ -4,3 +4,5 @@ __pycache__/
 .env
 dados/
 .pytest_cache/
+instalador/montagem/
+instalador/Output/

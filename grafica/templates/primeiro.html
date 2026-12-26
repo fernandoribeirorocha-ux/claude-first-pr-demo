@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block titulo %}Primeiro acesso{% endblock %}{% block corpo %}
+<form method="post" class="bloco estreito centro"><h1>Vamos configurar sua gráfica</h1>
+<label>Nome da gráfica <input name="nome" required maxlength="120" autofocus></label>
+<label>Chave Pix, se já quiser informar <input name="pix" maxlength="120"></label>
+<label>Horário de atendimento <input name="horario" value="{{ horario }}" required maxlength="120"></label>
+<h2>Seu acesso de gestor</h2>
+<label>Usuário <input name="login" autocomplete="username" required maxlength="40"></label>
+<label>Senha, com pelo menos 10 caracteres <input name="senha" type="password" minlength="10" autocomplete="new-password" required></label>
+<label>Repita a senha <input name="repetir" type="password" minlength="10" autocomplete="new-password" required></label>
+<button>Concluir</button><p class="nota">Anote a senha: não há recuperação por e-mail.</p></form>{% endblock %}

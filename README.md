@@ -14,6 +14,15 @@ Um pedido entra pelo WhatsApp ou pelo balcão e percorre os departamentos sem re
 Etapas: orçar → enviado → sinal → arte → prova → (falta de material) → impressão →
 acabamento → pronto → entregue.
 
+## Instalar no cliente (Windows)
+
+Entregue `Instalar-Grafica.exe` e `GUIA-DO-CLIENTE.txt`. O cliente não precisa de Python nem de
+senha de administrador. Cada envio de código monta e testa o instalador numa máquina Windows
+(*Actions > Instalador do Windows > Artifacts*). Para montar à mão: `instalador/montar.ps1`.
+
+O programa instalado abre só no próprio computador e usa o WhatsApp simulado. Para a equipe usar
+de vários computadores, ou para ligar o WhatsApp real, hospede o sistema como descrito abaixo.
+
 ## Experimentar
 
 Requer Python 3.11 ou mais novo.

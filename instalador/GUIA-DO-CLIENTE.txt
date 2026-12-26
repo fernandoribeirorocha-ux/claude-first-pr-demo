@@ -1,0 +1,34 @@
+﻿GRÁFICA - GUIA DE INSTALAÇÃO E PRIMEIRO USO
+
+INSTALAR
+1. Dê dois cliques em Instalar-Grafica.exe.
+2. O Windows pode mostrar "O Windows protegeu o computador", porque o programa
+   não tem assinatura digital. Confirme que o arquivo veio de quem lhe entregou
+   o sistema, clique em "Mais informações" e em "Executar assim mesmo".
+3. Clique em Instalar e depois em Concluir. O painel abre no navegador.
+
+PRIMEIRO USO
+1. Preencha o nome da gráfica e crie o usuário do gestor. Anote a senha: não há
+   recuperação por e-mail.
+2. Em Preços, troque os valores de exemplo pelos seus. Não envie orçamento a
+   cliente antes disso.
+3. Em Estoque e compras, ajuste os saldos. Em Configurações, cadastre a equipe.
+4. Em Simulador, converse como se fosse um cliente e acompanhe o pedido no painel.
+
+NO DIA A DIA
+- Abra pelo ícone Gráfica na área de trabalho. O programa inicia com o Windows.
+- Fechar o navegador não encerra o programa.
+- O painel abre somente neste computador.
+- O WhatsApp está em modo de simulação: nada é enviado aos clientes até a ligação
+  com a conta oficial.
+
+SEUS DADOS
+Ficam em %LOCALAPPDATA%\GraficaWhatsApp (cole esse endereço na barra do Explorador
+de Arquivos). A pasta "copias" guarda o banco dos últimos 14 dias de uso. Copie a
+pasta inteira para um pen drive ou nuvem toda semana: se o disco falhar, as cópias
+que estão nele se perdem junto.
+Atualizar ou desinstalar o programa não apaga os dados.
+
+SE ALGO FALHAR
+Envie ao suporte o arquivo programa.log, que está na mesma pasta. Ele pode conter
+endereços e nomes de arquivos; não o publique.

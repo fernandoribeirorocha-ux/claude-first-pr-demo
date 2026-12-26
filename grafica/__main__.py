@@ -1,4 +1,4 @@
-"""Uso: python -m grafica servir | usuario LOGIN PAPEL | rotina"""
+"""Uso: python -m grafica abrir | parar | servir | usuario LOGIN PAPEL | rotina"""
 import argparse
 import getpass
 import sys
@@ -17,7 +17,14 @@ def main() -> None:
     us.add_argument("login")
     us.add_argument("papel")
     sub.add_parser("rotina", help="lembretes, cobrança e reposição; agende uma vez ao dia")
+    ab = sub.add_parser("abrir", help="programa instalado: inicia e abre o navegador")
+    ab.add_argument("--silencioso", action="store_true", help="não abre o navegador")
+    sub.add_parser("parar", help="encerra o programa instalado")
     a = ap.parse_args()
+    if a.cmd in ("abrir", "parar"):
+        from . import local
+        local.parar() if a.cmd == "parar" else local.abrir(not a.silencioso)
+        return
     cfg = carregar()
     cfg.validar()
     if a.cmd == "servir":

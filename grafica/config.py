@@ -8,7 +8,7 @@ from pathlib import Path
 def _ler_env(caminho: Path) -> None:
     if not caminho.exists():
         return
-    for linha in caminho.read_text(encoding="utf-8").splitlines():
+    for linha in caminho.read_text(encoding="utf-8-sig").splitlines():
         linha = linha.strip()
         if linha and not linha.startswith("#") and "=" in linha:
             chave, valor = linha.split("=", 1)
@@ -28,6 +28,7 @@ class Config:
     app_secret: str
     verify_token: str
     versao: str
+    local: bool = False  # aberto pelo programa instalado neste computador
 
     @property
     def banco(self) -> Path:
@@ -36,6 +37,12 @@ class Config:
     @property
     def arquivos(self) -> Path:
         return self.dados / "arquivos"
+
+    def aplicar_empresa(self, valores: dict[str, str]) -> None:
+        """O que foi salvo na tela de configurações prevalece sobre o ambiente."""
+        for campo in ("nome", "pix", "horario"):
+            if campo in valores:
+                setattr(self, campo, valores[campo])
 
     def validar(self) -> None:
         if self.modo not in ("simulado", "cloud"):
@@ -58,8 +65,8 @@ class Config:
         return arq.read_text()
 
 
-def carregar() -> Config:
-    _ler_env(Path(".env"))
+def carregar(env: Path = Path(".env")) -> Config:
+    _ler_env(env)
     e = os.environ.get
     return Config(
         nome=e("GRAFICA_NOME", "Minha Gráfica"), pix=e("GRAFICA_PIX", ""),
