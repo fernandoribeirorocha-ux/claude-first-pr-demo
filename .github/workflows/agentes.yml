@@ -1,0 +1,16 @@
+name: Agentes
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/validar_agentes.py
+      - run: python3 -m unittest discover -s tests -v
+      - name: Procurar dado pessoal
+        run: git ls-files -z | xargs -0 python3 .claude/hooks/guarda_dados.py --arquivos
