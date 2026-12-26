@@ -20,7 +20,7 @@ npm start
 
 Abra `http://localhost:8080`. Os módulos não carregam se o `index.html` for aberto direto do disco.
 
-Nesse modo não há IA embutida. Há duas saídas: **Gerar pelas regras, sem IA**, que aproveita o que já está escrito nos arquivos, ou **Usar outro chat**, que copia o pedido e recebe de volta o JSON da resposta, uma vez para o roteiro e outra para o conteúdo dos slides.
+Nesse modo não há IA embutida. Há duas saídas: **Fazer rascunho sem IA**, que copia trechos dos arquivos, na ordem deles, para você editar, ou **Usar outro chat**, que copia o pedido e recebe de volta o JSON da resposta, uma vez para o roteiro e outra para o conteúdo dos slides.
 
 Os testes usam Node 20 ou mais novo e o Playwright com Chromium instalado na máquina:
 
@@ -47,7 +47,7 @@ O trabalho fica guardado neste navegador (IndexedDB) e volta ao recarregar. Não
 - Imagens dos arquivos de origem não entram nos slides.
 - Os valores de gráficos e tabelas ligados a um arquivo não são editados na tela. Corrija o arquivo e gere de novo, ou edite no PowerPoint depois de exportar.
 - Um número que você digitar e que não esteja nos arquivos aparece como bloqueio, porque não tem origem. Você pode exportar mesmo assim.
-- Pelas regras, sem IA, os títulos dependem de o documento original já trazer frases que afirmam.
+- O rascunho sem IA não interpreta o texto. Título e corpo são frases do arquivo, inteiras e na ordem dele, ou o título da seção como o autor escreveu; só as tabelas ganham frase nova, e ela é uma conta. Título que é só um assunto sai com aviso para você reescrever. Para títulos escritos a partir do conteúdo, use a IA.
 - O histórico de desfazer não sobrevive à recarga.
 - A conferência automática não substitui abrir o arquivo no PowerPoint antes de usá-lo.
 

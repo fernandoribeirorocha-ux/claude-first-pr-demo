@@ -1,0 +1,350 @@
+{
+ "historia": {
+  "title": "Implantação do Infor LN na Alimentos Serra Verde",
+  "subtitle": "Status para o comitê executivo, posição em 13/11/2026",
+  "structure": "report",
+  "gaps": [
+   "O material não explica a causa do atraso em Vendas e Manufatura nem do problema na carga de estoque.",
+   "O material não traz projeção de custo até o fim do projeto; só há o valor aprovado e o consumido.",
+   "O material não traz plano nem data para treinar os usuários que faltam.",
+   "O material não traz plano alternativo se a virada de 04/01/2027 não puder ocorrer.",
+   "A parada de 3 dias na fábrica de Jundiaí não tem data nem responsável no material.",
+   "O relatório cita 37 defeitos abertos em 13/11/2026 e a planilha mostra 44 em out/2026; o material não explica a relação entre os dois números.",
+   "O escopo entregue é 62% no texto, mas a média simples das cinco frentes é 64%; o material não informa o critério de cálculo."
+  ],
+  "slides": [
+   {
+    "id": "s1",
+    "type": "cover",
+    "title": "Implantação do Infor LN na Alimentos Serra Verde",
+    "refs": [
+     "A1.b1",
+     "A1.b2"
+    ],
+    "proof": "nome do projeto, público e data da posição"
+   },
+   {
+    "id": "s2",
+    "type": "summary",
+    "title": "A carga de estoque põe em risco a virada de 04/01/2027",
+    "kicker": "Resposta principal",
+    "refs": [
+     "A1.b4",
+     "A1.b6",
+     "A1.b9",
+     "A1.b11",
+     "A1.b15"
+    ],
+    "proof": "escopo entregue contra o planejado, atraso de Estoque, defeitos críticos, treinamento e fim do contrato de suporte"
+   },
+   {
+    "id": "s3",
+    "type": "kpi",
+    "title": "O projeto consumiu 80% da verba para entregar 62% do escopo",
+    "kicker": "Verba e escopo",
+    "refs": [
+     "A1.b4"
+    ],
+    "proof": "valor consumido sobre o aprovado, escopo entregue e escopo planejado",
+    "calc": [
+     {
+      "text": "80%",
+      "expr": "5412300/6800000*100",
+      "note": "verba consumida sobre a aprovada"
+     }
+    ]
+   },
+   {
+    "id": "s4",
+    "type": "chart",
+    "title": "Estoque é a frente mais atrasada, 19 pontos percentuais abaixo do plano",
+    "kicker": "Progresso por frente",
+    "refs": [
+     "A1.b6",
+     "A1.b7"
+    ],
+    "proof": "barras de planejado e realizado nas cinco frentes, Estoque em destaque"
+   },
+   {
+    "id": "s5",
+    "type": "chart",
+    "title": "Os defeitos abertos subiram de 12 para 44 entre junho e outubro",
+    "kicker": "Defeitos",
+    "refs": [
+     "A2.b1",
+     "A1.b9"
+    ],
+    "proof": "evolução mensal de defeitos abertos e fechados, de jun/2026 a out/2026"
+   },
+   {
+    "id": "s6",
+    "type": "kpi",
+    "title": "Menos da metade dos usuários previstos recebeu treinamento",
+    "kicker": "Treinamento",
+    "refs": [
+     "A1.b11"
+    ],
+    "proof": "118 treinados de 260 previstos e adesão de 28% na fábrica de Jundiaí",
+    "calc": [
+     {
+      "text": "45%",
+      "expr": "118/260*100",
+      "note": "usuários treinados sobre os previstos"
+     }
+    ]
+   },
+   {
+    "id": "s7",
+    "type": "blocks",
+    "title": "O contrato do suporte legado vence quatro dias antes da virada",
+    "kicker": "Riscos",
+    "refs": [
+     "A1.b15",
+     "A1.b4",
+     "A1.b17"
+    ],
+    "proof": "vencimento em 31/12/2026 sem renovação negociada, virada em 04/01/2027 e contagem física que depende de parada de 3 dias em Jundiaí"
+   },
+   {
+    "id": "s8",
+    "type": "closing",
+    "title": "O comitê precisa aprovar a renovação do suporte legado até 20/11/2026",
+    "kicker": "Próximos passos",
+    "refs": [
+     "A1.b17",
+     "A1.b4"
+    ],
+    "proof": "valor da renovação e as três ações com responsável e prazo"
+   }
+  ]
+ },
+ "corpos": {
+  "slides": [
+   {
+    "id": "s2",
+    "type": "summary",
+    "refs": [
+     "A1.b4",
+     "A1.b7",
+     "A1.b9",
+     "A1.b11",
+     "A1.b15",
+     "A1.b17"
+    ],
+    "bullets": [
+     "Estoque realizou 51% contra 70% planejados, e a carga precisa ser refeita até 27/11/2026 para a virada de 04/01/2027.",
+     "O projeto entregou 62% do escopo, contra 71% planejados, e já consumiu 80% da verba.",
+     "Há 37 defeitos abertos, dos quais 9 são críticos, e o tempo médio de correção subiu de 4 para 7 dias em outubro.",
+     "Faltam treinar 142 dos 260 usuários previstos.",
+     "O contrato do suporte legado vence em 31/12/2026 e não há renovação negociada."
+    ],
+    "calc": [
+     {
+      "text": "80%",
+      "expr": "5412300/6800000*100",
+      "note": "verba consumida sobre a aprovada"
+     },
+     {
+      "text": "142",
+      "expr": "260-118",
+      "note": "usuários previstos ainda sem treinamento"
+     }
+    ],
+    "notes": "Posição em 13/11/2026. O material atribui o risco da virada à carga de estoque; os demais pontos são achados do mesmo relatório, não causas declaradas desse risco."
+   },
+   {
+    "id": "s3",
+    "type": "kpi",
+    "refs": [
+     "A1.b4"
+    ],
+    "kpis": [
+     {
+      "value": "80%",
+      "label": "da verba aprovada já consumida",
+      "context": "R$ 5,41 milhões de R$ 6,8 milhões"
+     },
+     {
+      "value": "62%",
+      "label": "do escopo entregue",
+      "context": "O plano previa 71% até 13/11/2026"
+     },
+     {
+      "value": "R$ 1,39 milhão",
+      "label": "de saldo da verba aprovada",
+      "context": "Para entregar os 38% do escopo que faltam"
+     }
+    ],
+    "calc": [
+     {
+      "text": "80%",
+      "expr": "5412300/6800000*100",
+      "note": "verba consumida sobre a aprovada"
+     },
+     {
+      "text": "R$ 1,39 milhão",
+      "expr": "6800000-5412300",
+      "note": "saldo da verba aprovada"
+     },
+     {
+      "text": "38%",
+      "expr": "100-62",
+      "note": "escopo ainda não entregue"
+     }
+    ],
+    "notes": "O material não traz a verba planejada para esta data nem projeção de custo até o fim. Por isso não dá para afirmar que o projeto vai estourar o orçamento. A média simples das cinco frentes é 64%, diferente dos 62% do texto; o material não diz como o escopo foi calculado."
+   },
+   {
+    "id": "s4",
+    "type": "chart",
+    "refs": [
+     "A1.b6",
+     "A1.b7"
+    ],
+    "chart": {
+     "kind": "bar",
+     "tableRef": "A1.b7",
+     "category": "Frente",
+     "series": [
+      "Planejado (%)",
+      "Realizado (%)"
+     ],
+     "sort": "desc",
+     "highlight": "Estoque",
+     "forecastSeries": [
+      "Planejado (%)"
+     ]
+    },
+    "takeaway": "Estoque está 19 pontos percentuais abaixo do plano; Manufatura está 9 e Vendas, 8, enquanto Compras e Contabilidade estão no prazo.",
+    "calc": [
+     {
+      "text": "9",
+      "expr": "58-49",
+      "note": "atraso de Manufatura em pontos percentuais"
+     },
+     {
+      "text": "8",
+      "expr": "74-66",
+      "note": "atraso de Vendas em pontos percentuais"
+     }
+    ],
+    "notes": "Líder da frente de Estoque: Bruno Sá. O material não explica a causa do atraso."
+   },
+   {
+    "id": "s5",
+    "type": "chart",
+    "refs": [
+     "A2.b1",
+     "A1.b9"
+    ],
+    "chart": {
+     "kind": "line",
+     "tableRef": "A2.b1",
+     "category": "Mês",
+     "series": [
+      "Defeitos abertos",
+      "Defeitos fechados"
+     ],
+     "sort": "none",
+     "highlight": "Defeitos abertos"
+    },
+    "takeaway": "Nos cinco meses, o projeto abriu 129 defeitos e fechou 92; a diferença é igual aos 37 que seguem abertos, dos quais 9 são críticos.",
+    "calc": [
+     {
+      "text": "129",
+      "expr": "12+18+24+31+44",
+      "note": "defeitos abertos de jun/2026 a out/2026"
+     },
+     {
+      "text": "92",
+      "expr": "9+15+20+22+26",
+      "note": "defeitos fechados de jun/2026 a out/2026"
+     }
+    ],
+    "notes": "O gráfico mostra defeitos abertos em cada mês, não o estoque acumulado. A soma dos cinco meses menos os fechados dá 37, o mesmo número do relatório de 13/11/2026."
+   },
+   {
+    "id": "s6",
+    "type": "kpi",
+    "refs": [
+     "A1.b11"
+    ],
+    "kpis": [
+     {
+      "value": "45%",
+      "label": "dos usuários previstos foram treinados",
+      "context": "118 de 260 usuários"
+     },
+     {
+      "value": "142",
+      "label": "usuários ainda sem treinamento",
+      "context": "O material não traz data para treiná-los"
+     },
+     {
+      "value": "28%",
+      "label": "de adesão na fábrica de Jundiaí",
+      "context": "A mesma fábrica que precisa parar para a contagem de estoque"
+     }
+    ],
+    "calc": [
+     {
+      "text": "45%",
+      "expr": "118/260*100",
+      "note": "usuários treinados sobre os previstos"
+     },
+     {
+      "text": "142",
+      "expr": "260-118",
+      "note": "usuários previstos ainda sem treinamento"
+     }
+    ],
+    "notes": "O material não define como a adesão de Jundiaí foi medida nem traz a adesão das outras unidades."
+   },
+   {
+    "id": "s7",
+    "type": "blocks",
+    "refs": [
+     "A1.b4",
+     "A1.b15"
+    ],
+    "blocks": [
+     {
+      "label": "Fim do contrato",
+      "text": "O suporte legado tem contrato até 31/12/2026 e não há renovação negociada."
+     },
+     {
+      "label": "Intervalo sem contrato",
+      "text": "A virada está marcada para 04/01/2027, quatro dias depois. Se a virada atrasar, o intervalo cresce."
+     },
+     {
+      "label": "Contagem de estoque",
+      "text": "A contagem física depende de parada de 3 dias na fábrica de Jundiaí. O material não traz a data da parada."
+     }
+    ],
+    "calc": [
+     {
+      "text": "quatro dias",
+      "expr": "31-31+4",
+      "note": "de 31/12/2026 a 04/01/2027; dezembro tem 31 dias"
+     }
+    ],
+    "notes": "O material não diz o que acontece com o sistema legado durante o intervalo sem contrato."
+   },
+   {
+    "id": "s8",
+    "type": "closing",
+    "refs": [
+     "A1.b4",
+     "A1.b17"
+    ],
+    "bullets": [
+     "A virada de 04/01/2027 depende de uma nova carga de estoque, que Bruno Sá refaz até 27/11/2026.",
+     "Rita Moura fecha os 9 defeitos críticos até 04/12/2026.",
+     "A renovação evita que o suporte legado termine antes da virada."
+    ],
+    "nextStep": "O comitê aprova a renovação do suporte legado, de R$ 84.500,00, até 20/11/2026.",
+    "notes": "O material não traz prazo para concluir o treinamento nem para a parada de Jundiaí."
+   }
+  ]
+ }
+}

@@ -34,7 +34,33 @@ test('números sem origem bloqueiam', () => {
 });
 
 test('participação só vale com o nome a que se refere', () => {
-  has(run(body('O risco cresceu 38%.')), 'R20', 'block', /38%/);
+  // O valor existe, calculado da tabela, mas o texto não diz de quem: avisa e diz de quem é. Valor que não existe continua barrado.
+  const found = run(body('O risco cresceu 38%.'));
+  has(found, 'R20', 'warn', /38%.*só existe como .*participação de Alfa/);
+  assert.ok(!found.some((f) => f.level === 'block'));
+  has(run(body('O risco cresceu 47%.')), 'R20', 'block', /47%/);
+});
+
+test('contagem escrita no arquivo e nome no plural não são barrados; valor inventado é', () => {
+  const stops = [{ id: 'A1', name: 'ivai.docx', lang: 'pt-BR', warnings: [], blocks: [
+    { id: 'A1.b1', type: 'heading', level: 1, loc: 'p. 1', text: 'Compras do semestre' },
+    { id: 'A1.b2', type: 'para', loc: 'p. 1', text: 'A nuvem não resolve as paradas causadas por queda de internet, que foram duas das cinco. Em 2026 houve cinco paradas.' },
+    table('A1.b3', 'Paradas', 'linhas 1-6', ['Data', 'Causa', 'Duração (horas)'], [['12/01/2026', 'Queda de internet', '4'], ['14/03/2026', 'Falha de disco', '11'], ['02/06/2026', 'Queda de internet', '3'], ['19/08/2026', 'Falha de disco', '6'], ['23/10/2026', 'Atualização', '7']]),
+  ] }];
+  const said = (text) => checkDeck(deckOf(slide({ title: 'O disco parou o ERP', refs: ['A1.b2', 'A1.b3'], notes: 'Fonte: ivai.docx, p. 1', blocks: [{ label: 'Paradas', text }] })), stops, null, { mode: 'read', date: 'dezembro de 2026' })
+    .filter((f) => f.slideId === 's2' && f.rule === 'R20');
+  for (const text of ['Queda de internet causou duas das cinco paradas de 2026.', 'Duas falhas de disco somaram 17 das 31 horas, 55% do total.', 'Falha de disco somou 55% das horas.']) {
+    assert.deepEqual(said(text).filter((f) => f.level === 'block'), [], text);
+  }
+  for (const text of ['Queda de internet causou três das cinco paradas.', 'As paradas custaram R$ 7,3 milhões.', 'Falha de disco somou 47% das horas.', 'Quatro falhas de disco pararam o ERP.']) has(said(text), 'R20', 'block');
+});
+
+test('a dúvida de leitura da coluna sai uma vez, com o lugar dela', () => {
+  const block = table('A1.b1', 'Paradas', 'aba X!A1:B3', ['Item', 'Peso'], [['A', '1.234'], ['B', '2.345']], 'pt-BR');
+  const doubt = block.table.columns[1].ambiguous;
+  assert.ok(doubt);
+  const found = checkDeck(deckOf(slide({})), [{ ...sources[0], blocks: [...sources[0].blocks, { ...block, id: 'A1.b9' }], warnings: [`Confira a coluna "Peso": ${doubt}`] }], null, { mode: 'read' });
+  assert.equal(found.filter((f) => f.msg.includes('1.234')).length, 1);
 });
 
 test('ordinais, numeração, locais e contagens não são afirmações numéricas', () => {
@@ -265,4 +291,73 @@ test('título que anuncia uma lista do arquivo precisa dos itens dela', () => {
 
 test('palavra comum no começo de um parágrafo das notas não é nome desconhecido', () => {
   none(run({ notes: 'O prazo caiu.\nAlta de 48 dias.\nFonte: relatorio 2.docx, p. 1' }).filter((f) => /nome/.test(f.msg)), 'R20');
+});
+
+// ---------------------------------------------------------------- achados com um modelo de verdade (tests/fixtures/ia-real)
+
+const facts = [{ id: 'A1', name: 'x.docx', lang: 'pt-BR', warnings: [], blocks: [
+  { id: 'A1.b1', type: 'para', loc: 'p. 1', text: 'Os juros somam R$ 310 mil por mês. O galpão custa R$ 42 mil. A multa foi de US$ 42 mil. O frete custa R$ 7 milhões. Foram treinados 118 dos 260 usuários.' },
+  { id: 'A1.b2', type: 'para', loc: 'p. 1', text: 'Marina Prado conduz os retestes do Fiscal. Bruno Lima refaz a carga até 27/11/2026.' },
+  { id: 'A1.b3', type: 'table', loc: 'p. 2', table: { name: 'Riscos', columns: [{ name: 'Risco', type: 'text' }, { name: 'Responsável', type: 'text' }, { name: 'Prazo', type: 'date' }],
+    rows: [['Devolução sem código', 'Marina Prado', '15/01/2027'], ['Cadastro de itens', 'João Teles', '08/01/2027']].map((r) => r.map((text) => ({ text, value: text }))) } },
+  { id: 'A1.b4', type: 'table', loc: 'p. 3', table: { name: 'Defeitos', columns: [{ name: 'Mês', type: 'date' }, { name: 'Defeitos abertos', type: 'number' }],
+    rows: [['jan/2026', 12], ['fev/2026', 31], ['mar/2026', 44]].map(([m, v]) => [{ text: m, value: m }, { text: String(v), value: v }]) } },
+  { id: 'A1.b5', type: 'para', loc: 'p. 4', text: 'Há 37 defeitos abertos.' },
+] }];
+const onFacts = (over, opts = { mode: 'read' }) => checkDeck({ lang: 'pt-BR', title: 'T', gaps: [], moved: [], slides: [{ id: 's1', type: 'blocks', title: 'O custo subiu', refs: ['A1.b1'], notes: 'Fonte: x.docx', ...over }] }, facts, null, opts);
+const texts = (found, rule, level) => found.filter((f) => f.rule === rule && f.level === level).map((f) => f.msg);
+
+test('R20: conta em mil fecha com o resultado em mil, na mesma moeda; fora disso, uma mensagem só', () => {
+  const run = (text, expr) => texts(onFacts({ bullets: [`O custo é de ${text}.`], calc: [{ text, expr }] }), 'R20', 'block');
+  assert.deepEqual(run('R$ 352 mil', '310+42'), []);
+  assert.deepEqual(run('R$ 352 mil', '310000+42000'), []);
+  for (const [text, expr] of [['R$ 353 mil', '310+42'], ['R$ 317 mil', '310+7'], ['R$ 352 milhões', '310+42'], ['R$ 428 mil', '310+118'], ['US$ 352 mil', '310+42'], ['R$ 13.020 mil', '310*42']]) {
+    assert.equal(run(text, expr).length, 1, `${text} = ${expr}: ${run(text, expr).join(' | ')}`);
+  }
+  assert.match(run('R$ 317 mil', '310+7')[0], /falta a escala/);
+  assert.match(run('R$ 353 mil', '310+42')[0], /Corrija a conta/);
+});
+
+test('R20: começo do rótulo de indicador não é nome; nome desconhecido no meio continua avisando', () => {
+  const names = (label) => texts(onFacts({ kpis: [{ value: 'R$ 42 mil', label }] }), 'R20', 'warn').filter((m) => /nome/.test(m));
+  assert.deepEqual(names('Aluguel do galpão'), []);
+  assert.match(names('Aluguel pago à Zenite')[0], /Zenite/);
+});
+
+test('R20: "menos da metade" e "mais da metade" seguem a conta registrada', () => {
+  const calc = [{ text: '45%', expr: '118/260*100', note: 'usuários treinados sobre os previstos' }];
+  const run = (title, c = calc) => texts(onFacts({ title, bullets: ['Foram 45% dos usuários.'], calc: c }), 'R20', 'warn').filter((m) => /proporção/.test(m));
+  assert.deepEqual(run('Menos da metade dos usuários recebeu treinamento'), []);
+  assert.equal(run('Mais da metade dos usuários recebeu treinamento').length, 1);
+  assert.equal(run('Metade dos usuários recebeu treinamento').length, 1);
+  assert.equal(run('Menos da metade dos fornecedores atrasou').length, 1);
+  assert.equal(run('Menos da metade dos usuários recebeu treinamento', []).length, 1);
+});
+
+test('R20: pessoa, tarefa e prazo precisam estar juntos em um trecho', () => {
+  const run = (text) => texts(onFacts({ bullets: [text] }), 'R20', 'warn').filter((m) => /junta/.test(m));
+  assert.match(run('Marina Prado conduz os retestes do Fiscal até 15/01')[0], /ligada a outra tarefa/);
+  assert.match(run('João Teles completa o cadastro dos itens até 27/11/2026')[0], /Nenhum trecho/);
+  for (const ok of ['João Teles completa o cadastro dos itens até 08/01', 'Marina Prado corrige a devolução até 15/01/2027', 'Bruno Lima refaz a carga até 27/11', 'Marina Prado conduz os retestes do Fiscal']) assert.deepEqual(run(ok), [], ok);
+});
+
+test('R9: a tela, e a fala ao vivo, não citam "o material"', () => {
+  const gap = 'O material não traz a data da parada.';
+  assert.equal(texts(onFacts({ bullets: [gap] }), 'R9', 'warn').length, 1);
+  assert.deepEqual(texts(onFacts({ bullets: ['Data da parada a definir.'], notes: `${gap}\nFonte: x.docx` }), 'R9', 'warn'), []);
+  assert.equal(texts(onFacts({ bullets: ['Data da parada a definir.'], notes: `${gap}\nFonte: x.docx` }, { mode: 'live' }), 'R9', 'warn').length, 1);
+  assert.deepEqual(texts(onFacts({ bullets: ['O material chegou à fábrica com atraso.'] }), 'R9', 'warn'), []);
+});
+
+test('R20 e R6: mesmo nome com dois números, e fecho que repete a tabela', () => {
+  const deck = (...slides) => checkDeck({ lang: 'pt-BR', title: 'T', gaps: ['Sem riscos.'], moved: [], slides: slides.map((s, i) => ({ id: `s${i + 1}`, refs: ['A1.b4'], notes: 'Fonte: x.docx', ...s })) }, facts, null, { mode: 'read' });
+  const chart = { type: 'chart', title: 'Os defeitos subiram no trimestre', chart: { kind: 'line', tableRef: 'A1.b4', category: 'Mês', series: ['Defeitos abertos'] } };
+  const same = (n) => texts(deck(chart, { type: 'blocks', title: 'A equipe corrige menos do que recebe', bullets: [`Há ${n} defeitos abertos.`] }), 'R20', 'warn').filter((m) => /medidas diferentes/.test(m));
+  assert.equal(same(37).length, 1);
+  assert.deepEqual(same(44), []);
+  const table = { type: 'table', title: 'Os riscos vencem em janeiro', table: { tableRef: 'A1.b3', columns: ['Risco', 'Responsável', 'Prazo'] } };
+  const close = (...bullets) => texts(deck(table, { type: 'closing', title: 'Os prazos sustentam a data', bullets }), 'R6', 'warn').filter((m) => /repete a tabela/.test(m));
+  assert.equal(close('João Teles completa o cadastro até 08/01', 'Marina Prado corrige a devolução até 15/01').length, 1);
+  assert.deepEqual(close('João Teles completa o cadastro até 08/01', 'A data depende do Fiscal'), []);
+  assert.equal(deck(chart).find((f) => /Sem riscos/.test(f.msg)).kind, 'gap');
 });

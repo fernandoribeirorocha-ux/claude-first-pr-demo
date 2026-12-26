@@ -171,3 +171,11 @@ test('findWordNumbers ignora artigo, palavra composta e o que já está em algar
   for (const text of ['um fornecedor e uma parte', 'dois-pontos', 'R$ 604 mil', '1,2 milhão', 'os dados dos meses']) assert.deepEqual(findWordNumbers(text), [], text);
   assert.equal(findNumbers('custou 3 milhões e meio de reais')[0].value, 3.5e6);
 });
+
+test('R$ com três algarismos depois do ponto não é ambíguo em português; centavos têm duas casas', () => {
+  const column = inferColumn(['R$ 180.000', 'R$ 95.000'], 'pt-BR', 'Orçado');
+  assert.equal(column.ambiguous, undefined);
+  assert.deepEqual(column.values, [180000, 95000]);
+  assert.ok(inferColumn(['180.000', '95.000'], 'pt-BR', 'Peso').ambiguous);
+  assert.equal(formatNumber(22.7, 'pt-BR', { type: 'currency', unit: 'R$', decimals: 1 }).replace(/\s/g, ' '), 'R$ 22,70');
+});

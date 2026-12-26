@@ -20,6 +20,7 @@ const KINDS = { docx: 'Word', pdf: 'PDF', xlsx: 'Excel', csv: 'CSV', pptx: 'Powe
 const CHART_KINDS = { bar: 'Barras horizontais', column: 'Colunas', line: 'Linha', pie: 'Pizza', stacked: 'Empilhado' };
 const BODY_KEYS = ['bullets', 'blocks', 'steps', 'columns', 'kpis', 'chart', 'table', 'takeaway', 'nextStep'];
 const TITLE_WORDS = 15; // alvo da regra R4
+const DRAFT = 'Rascunho sem IA: trechos do arquivo, na ordem do arquivo.';
 const UNDO_LIMIT = 60;
 const UNDO_MERGE_MS = 2500; // digitação contínua no mesmo campo vira um só passo de desfazer
 
@@ -107,16 +108,16 @@ function autosize(container) {
 /* ---------- Tarefas longas ---------- */
 
 const AI_ERRORS = {
-  not_granted: 'O uso da IA não foi autorizado nesta página. Clique de novo para autorizar, ou gere pelas regras, sem IA.',
-  rate_limited: 'O limite de uso da IA foi atingido por enquanto. Espere alguns minutos e tente de novo, ou gere pelas regras.',
-  sampling_disabled: 'A IA está desativada para esta conta ou organização. Gere pelas regras ou use outro chat.',
+  not_granted: 'O uso da IA não foi autorizado nesta página. Clique de novo para autorizar, ou faça o rascunho sem IA.',
+  rate_limited: 'O limite de uso da IA foi atingido por enquanto. Espere alguns minutos e tente de novo, ou faça o rascunho sem IA.',
+  sampling_disabled: 'A IA está desativada para esta conta ou organização. Faça o rascunho sem IA ou use outro chat.',
   invalid_json: 'A resposta da IA veio incompleta ou fora do formato. Tente de novo; reduzir o número de slides ajuda.',
   refused: 'A IA se recusou a responder a este pedido. Revise o material e as instruções.',
   upstream_error: 'O serviço de IA falhou. Tente de novo em instantes.',
   session_expired: 'A sessão do Claude expirou. Recarregue a página; o trabalho está guardado neste navegador.',
   cancelled: 'Interrompido. Nada foi alterado.',
   prompt_too_large: 'O material é grande demais para um pedido só. Retire um arquivo ou divida o documento.',
-  no_ai: 'A IA não está disponível nesta visualização. Gere pelas regras ou use outro chat.',
+  no_ai: 'A IA não está disponível nesta visualização. Faça o rascunho sem IA ou use outro chat.',
 };
 
 function explain(error) {
@@ -581,8 +582,8 @@ function setOption(key, value) {
   if (state.deck && ['mode', 'author', 'date'].includes(key)) {
     remember(`option-${key}`);
     state.deck[key] = value;
-    // As regras repartem o texto entre tela e notas conforme o modo; trocar depois não refaz essa divisão.
-    if (key === 'mode' && state.origin === 'rules') notify('O roteiro foi montado para o outro modo. Para refazer tela e notas neste, volte ao material e use "Gerar pelas regras, sem IA". O roteiro atual será trocado, e Desfazer o recupera.');
+    // O rascunho sem IA reparte o texto entre tela e notas conforme o modo; trocar depois não refaz essa divisão.
+    if (key === 'mode' && state.origin === 'rules') notify('O roteiro foi montado para o outro modo. Para refazer tela e notas neste, volte ao material e use "Fazer rascunho sem IA". O roteiro atual será trocado, e Desfazer o recupera.');
   }
   state.options[key] = value;
   builtFile = null;
@@ -615,13 +616,13 @@ function renderGenerate() {
   const byRules = $('generate-rules');
   withAi.hidden = aiStatus === 'absent';
   withAi.disabled = byRules.disabled = !ready;
-  withAi.textContent = state.deck ? 'Refazer roteiro com IA' : 'Gerar roteiro com IA';
+  withAi.textContent = state.deck ? 'Refazer roteiro com IA (recomendado)' : 'Gerar roteiro com IA (recomendado)';
   byRules.classList.toggle('primary', aiStatus === 'absent');
   $('chat-story').inert = !ready;
   $('generate-hint').textContent = !state.sources.length ? 'Junte pelo menos um arquivo para começar.'
     : !usableSources() ? 'Nenhum dos arquivos trouxe conteúdo aproveitável.'
-      : aiStatus === 'absent' ? 'Sem IA, os títulos e slides saem do que já está escrito nos arquivos, por regras fixas. Nada sai deste navegador.'
-        : 'Com IA, o conteúdo dos arquivos é enviado ao Claude. Pelas regras, nada sai deste navegador.';
+      : aiStatus === 'absent' ? `${DRAFT} É ponto de partida para você editar. Nada sai deste navegador.`
+        : `Com IA, os títulos são escritos a partir do conteúdo, que é enviado ao Claude. ${DRAFT} É para você editar, e nada sai deste navegador.`;
 }
 
 function adoptStory(deck, origin) {
@@ -649,7 +650,7 @@ async function generateWithAi() {
 }
 
 async function generateByRules() {
-  const deck = await run('Montando pelas regras', async () => plan.heuristicDeck(state.sources, state.options));
+  const deck = await run('Montando o rascunho', async () => plan.heuristicDeck(state.sources, state.options));
   if (deck) adoptStory(deck, 'rules');
 }
 
@@ -819,8 +820,8 @@ function renderApprove() {
   $('approve').disabled = Boolean(busy) || untitled > 0;
   $('story-add').disabled = Boolean(busy);
   $('approve-hint').textContent = untitled ? `${plural(untitled, 'slide está', 'slides estão')} sem título.`
-    : state.approved ? 'O que você muda aqui já vale nos slides.'
-      : state.origin === 'rules' ? 'O conteúdo dos slides já foi separado pelas regras.'
+    : state.origin === 'rules' ? `${DRAFT} Edite os títulos antes de apresentar.${aiStatus === 'absent' ? '' : ' Para títulos escritos a partir do conteúdo, volte ao material e gere com IA.'}`
+      : state.approved ? 'O que você muda aqui já vale nos slides.'
         : aiStatus === 'absent' ? 'Sem IA nesta visualização: o conteúdo dos slides vem do outro chat.' : '';
   $('chat-bodies').hidden = ready;
 }
@@ -1148,7 +1149,7 @@ function chartEditor(chart) {
     filterNote(chart),
     choice('Ordem', chart.sort === 'none' ? '' : chart.sort, SORTS, (value) => { chart.sort = value || 'none'; }),
     field('Mostrar só os primeiros', chart.top, (value) => setOrDelete(chart, 'top', value === '' ? '' : Math.max(1, Math.round(Number(value)))), { type: 'number', key: 'chart-top' }),
-    field('Destaque', chart.highlight, (value) => setOrDelete(chart, 'highlight', value), { key: 'chart-highlight', hint: '(nome da categoria ou série)' }),
+    field('Destaque', chart.highlight, (value) => setOrDelete(chart, 'highlight', value), { key: 'chart-highlight', hint: '(nome da categoria ou série; várias, separe por ponto e vírgula)' }),
     field('Anotação', chart.annotation, (value) => setOrDelete(chart, 'annotation', value), { rows: 2, key: 'chart-annotation' }));
 }
 
@@ -1235,7 +1236,7 @@ function renderQuality() {
           selectScene(scenes.findIndex((scene) => scene.slideId === id));
           if (matchMedia('(max-width: 1279px)').matches) $('preview').scrollIntoView({ block: 'center' });
         },
-      }, h('small', {}, `${LEVELS[finding.level]} (${finding.rule})`), finding.msg))))))));
+      }, h('small', {}, finding.kind === 'gap' ? 'O que falta nos arquivos' : `${LEVELS[finding.level]} (${finding.rule})`), finding.msg))))))));
 }
 
 function showTab(name, { focus = false } = {}) {

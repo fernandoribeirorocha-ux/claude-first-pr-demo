@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { THEMES, SLIDE, getMode, contrast } from '../app/js/config.js';
-import { layoutDeck, approxMeasure, wrapText, chooseFormat, formatValue } from '../app/js/layout.js';
+import { layoutDeck, approxMeasure, wrapText, chooseFormat, formatValue, joinPlaces } from '../app/js/layout.js';
 
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const cell = (value, text) => ({ text: text ?? (value === null ? '' : String(value)), value });
@@ -240,4 +240,63 @@ test('barras agrupadas: todo valor tem rótulo, ou o eixo aparece', () => {
   const el = chartOf(scene);
   assert.equal(formatValue(398500.5, el.labelFmt), '398,5');
   assert.match(words(scene), /Em R\$ mil/);
+});
+
+test('indicadores e gráfico: o que está em destaque é o que o título afirma', () => {
+  const spec = { kind: 'bar', category: 'Fornecedor', series: ['Valor'] };
+  const fills = (over, title) => { const el = chartOf(lay([chart({ ...spec, ...over }, { title, takeaway: 'Os dois somam o resto.' })])[0]); return el.marks[0].map((m) => m.fill === el.colors.accent); };
+  assert.deepEqual(fills({ highlight: 'Alfa' }, 'Alfa e Beta concentram o gasto'), [true, true, false]);
+  assert.deepEqual(fills({ highlight: 'Alfa; Gama' }, 'Dois fornecedores concentram o gasto'), [true, false, true]);
+  assert.deepEqual(fills({ highlight: 'Alfa' }, 'Alfa gastou mais que Beta'), [true, false, false]);
+  const [two] = lay([chart({ ...spec, highlight: 'Alfa' }, { title: 'Alfa e Beta somam R$ 7,93 milhões', takeaway: 'Os dois somam R$ 7,93 milhões.' })]);
+  assert.ok(!two.elements.some((e) => e.role === 'number'));
+});
+
+test('destaque duplo aceita o nome encurtado no título; data com ano não gruda na preposição', () => {
+  const src = [{ id: 'A1', name: 'f.csv', lang: 'pt-BR', warnings: [], blocks: [table('A1.b1', 'F', [col('Fornecedor', 'text'), col('No prazo (%)', 'percent', '%')], [['Transportes Rota Clara', 71.2], ['Químicos Lago Norte', 71.6], ['Aços Horizonte', 90.5]])] }];
+  const el = chartOf(layoutDeck(deckOf([chart({ kind: 'bar', tableRef: 'A1.b1', category: 'Fornecedor', series: ['No prazo (%)'], highlight: 'Transportes Rota Clara' }, { title: 'Rota Clara e Lago Norte atrasam mais que o outro' })]), src, {})[0]);
+  assert.deepEqual(el.data.categories.filter((c, i) => el.marks[0][i].fill === el.colors.accent).sort(), ['Químicos Lago Norte', 'Transportes Rota Clara']);
+  const raw = (bullet) => lay([{ type: 'blocks', title: 'O plano tem prazo', bullets: [bullet] }])[0].elements.flatMap((e) => e.paras || []).map((p) => p.runs.map((r) => r.text).join('')).join('\n');
+  assert.match(raw('Aprovar em 29/01/2026'), /em 29\/01\/2026/);
+  assert.match(raw('Fechar até 22/01'), /até\u00a022\/01/);
+});
+
+test('gráfico: coluna em R$ mil acima de dez milhões aparece em milhões, e o primeiro ponto citado ganha rótulo', () => {
+  const src = [{ id: 'A1', name: 's.csv', lang: 'pt-BR', warnings: [], blocks: [table('A1.b1', 'Saldo', [col('Mês', 'date'), col('Saldo (R$ mil)', 'currency', 'R$ mil'), col('Saídas (R$ mil)', 'currency', 'R$ mil')], [['jan/2026', 22620, 8110], ['fev/2026', 25000, 8045], ['mar/2026', 26000, 8050], ['abr/2026', 27600, 8105]])] }];
+  const [scene] = layoutDeck(deckOf([chart({ kind: 'line', tableRef: 'A1.b1', category: 'Mês', series: ['Saldo (R$ mil)', 'Saídas (R$ mil)'], highlight: 'Saldo (R$ mil)' }, { title: 'O saldo subiu de R$ 22,62 milhões para R$ 27,6 milhões', takeaway: 'As saídas variaram -0,1%.' })]), src, {});
+  const el = chartOf(scene);
+  assert.equal(formatValue(27600, el.fmt).replace(/\u00a0/g, ' '), 'R$ 27,6 mi');
+  assert.match(words(scene), /Em R\$ milhões/);
+  assert.equal(formatValue(20000, el.tickFmt), '20');
+  assert.ok(el.labelPoints.some((p) => p.s === 0 && p.i === 0));
+  assert.equal(el.labelStyle['0:0'].pos, 't');
+  assert.match(words(scene), /−0,1%/);
+});
+
+test('capa sem autor nem data usa a cor na largura toda', () => {
+  const field = (over) => lay([{ type: 'cover', title: 'Compras' }], {}, over)[0].elements.find((e) => e.shape === 'rect').w;
+  assert.equal(field({ author: '', date: '' }), SLIDE.w);
+  assert.ok(field({}) < SLIDE.w);
+});
+
+test('fecho: ações com data viram lista no painel, sem repetir o nome, com o título do baralho no rodapé', () => {
+  const close = (nextStep, kicker) => lay([{ type: 'closing', title: 'A revisão começa pelos itens de maior valor', kicker, bullets: ['Traz a maior redução.'], nextStep }])[0];
+  const panel = (scene, start) => scene.elements.find((e) => e.kind === 'text' && textOf(e).startsWith(start));
+  for (const text of ['Listar os itens até 10/01/2027 e recalcular o ponto até 31/01/2027.', 'Listar os itens até 10/01/2027; recalcular o ponto até 31/01/2027']) {
+    const scene = close(text, 'Próximos passos');
+    assert.deepEqual(textOf(panel(scene, 'Listar')).split('\n'), ['Listar os itens até 10/01/2027', 'Recalcular o ponto até 31/01/2027']);
+    assert.equal(scene.elements.filter((e) => e.kind === 'text' && textOf(e) === 'Próximos passos').length, 1);
+    assert.ok(scene.elements.some((e) => e.role === 'footer'));
+  }
+  const one = close('Aprovar o contrato e a verba até 10/01/2027');
+  assert.match(words(one), /Próximo passo\n/);
+  assert.equal(textOf(panel(one, 'Aprovar')), 'Aprovar o contrato e a verba até 10/01/2027');
+});
+
+test('notas trazem a origem uma vez; fonte escrita pela pessoa fica', () => {
+  const [scene] = lay([{ type: 'blocks', title: 'O gasto caiu', bullets: ['Caiu.'], notes: 'Ressalva.\n\nFonte: dados.xlsx, aba Fornecedores\nFonte: entrevista com a diretoria' }]);
+  assert.equal(scene.notes.match(/dados\.xlsx/g).length, 1);
+  assert.match(scene.notes, /entrevista com a diretoria/);
+  assert.equal(joinPlaces(['seção Riscos', 'seção Visão geral', 'seção Defeitos']), 'seções Riscos, Visão geral e Defeitos');
+  assert.equal(joinPlaces(['p. 3', 'p. 5']), 'p. 3, p. 5');
 });

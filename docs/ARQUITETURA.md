@@ -31,7 +31,7 @@ Slide = { id:'s1', type, title, kicker?:string, refs:['A1.b12',...], notes:strin
 type = 'cover'|'summary'|'agenda'|'section'|'chart'|'table'|'kpi'|'comparison'|'process'|'blocks'|'closing'|'appendix'
 ChartSpec = { kind:'bar'|'column'|'line'|'pie'|'stacked', tableRef:'A2.b1', category:'Fornecedor', series:['Valor'],
               filter?:[{column,op:'='|'!='|'>'|'<'|'>='|'<=',value}], agg?:'sum'|'avg'|'count'|'last', sort?:'desc'|'asc'|'none', top?:number,
-              highlight?:string (categoria ou série), forecastFrom?:string (categoria), forecastSeries?:[string], annotation?:string, unit?:string }
+              highlight?:string (categoria ou série; várias separadas por "; "), forecastFrom?:string (categoria), forecastSeries?:[string], annotation?:string, unit?:string }
 TableSpec = { tableRef, columns:[string], filter?, sortBy?, sort?, top?, highlight?:string } | { header:[string], rows:[[string]] , highlight? }
 ```
 
@@ -41,7 +41,7 @@ A IA nunca copia os números de um gráfico: aponta a tabela e as colunas, e `da
 Scene = { slideId, type, layout:string, bg:hex, notes, elements:[El], error?:string (dado que não resolveu) }     // polegadas, slide 13.333 x 7.5; cores hex sem '#'
 El = { kind:'text', role:'title'|'body'|'label'|'source'|'footer'|'number'|'pagenum', x,y,w,h, paras:[{runs:[{text,bold,color}], bullet?:bool, align?, spaceAfter?}], size, font, color, bg (cor efetiva sob o texto), valign, bold?, lines:number, overflow:boolean, alt? }
    | { kind:'shape', shape:'rect'|'line'|'ellipse', x,y,w,h, fill?, line?, lineW?, dash?, decorative:true }
-   | { kind:'chart', x,y,w,h, chartKind, data:{categories:[string],series:[{name,values:[number|null],forecast?:bool[]}]}, colors, highlight (nome da categoria ou série), hl:{s,i} (índices), fmt, labelFmt?, unitNote?, tickFmt?, axis, plot, marks, unit, labelPoints, labelStyle, alt }
+   | { kind:'chart', x,y,w,h, chartKind, data:{categories:[string],series:[{name,values:[number|null],forecast?:bool[]}]}, colors, highlight (nome da categoria ou série), hl:{s,i,also?:[i]} (índices), fmt, labelFmt?, unitNote?, tickFmt?, axis, plot, marks, unit, labelPoints, labelStyle, alt }
    | { kind:'table', x,y,w,h, colW:[n], rowH:[n], header:[string], rows:[[string]], align:['left'|'right'], size, highlightRow?, alt }
 ```
 
@@ -53,55 +53,58 @@ El = { kind:'text', role:'title'|'body'|'label'|'source'|'footer'|'number'|'page
 | `js/extract.js` | `async extractFiles(files, onProgress, {startIndex}) -> Source[]` (erro em um arquivo vira `Source` com `warnings` e `blocks:[]`; `startIndex` continua a numeração), `ACCEPT`, `LIMITS` | leitura |
 | `js/data.js` | `resolveChart(spec, sources, lang) -> {categories,series,unit,...}`, `resolveTable(spec, sources, lang) -> {header,rows,align}`, `evalExpr(expr) -> number` (aritmética sem eval) ; lançam `Error` com mensagem em pt-BR | inteligência |
 | `js/plan.js` | `async storyline(ai, sources, opts, hooks) -> Deck` (slides com type/title/refs e corpo vazio), `async bodies(ai, deck, sources, opts, hooks) -> Deck`, `heuristicDeck(sources, opts) -> Deck`, `async reviseSlide(ai, deck, slideId, request, sources, opts, hooks) -> Slide`, `normalizeDeck(raw, opts, sources) -> Deck` ; prompts exportados como funções `promptStoryline`, `promptBodies` | inteligência |
-| `js/check.js` | `checkDeck(deck, sources, scenes, opts) -> [{rule:'R20', level:'block'\|'warn'\|'report', slideId, msg}]` | inteligência |
+| `js/check.js` | `checkDeck(deck, sources, scenes, opts) -> [{rule:'R20', level:'block'\|'warn'\|'report', slideId, msg, kind?:'gap'}]` | inteligência |
 | `js/config.js` | `MODES`, `THEMES`, `SLIDE`, `contrast(a,b)`, `DEFAULT_THEME`, `DEFAULT_MODE` | motor |
 | `js/layout.js` | `layoutDeck(deck, sources, opts, measure) -> Scene[]`; `measure(text,{font,size,bold}) -> largura em polegadas`; `browserMeasure()` (navegador: a mesma tabela, com canvas para os caracteres que faltam nela), `approxMeasure()` (Node, pela tabela de larguras de `config.js`) | motor |
 | `js/preview.js` | `renderScene(scene, opts) -> SVGElement` (escala por CSS) | motor |
 | `js/pptx.js` | `async buildPptx(scenes, deck, opts) -> Blob`, `async auditPptx(blob) -> [problema]` | motor |
 | `js/app.js`, `index.html`, `style.css` | interface | interface |
 
-`ai = { json(prompt, {onText, signal}) -> Promise<any> }`. No artefato, embrulha `sample.json`. Sem IA, a interface oferece: gerar só com as regras (`heuristicDeck`) ou copiar o prompt para um chat e colar o JSON da resposta.
+`ai = { json(prompt, {onText, signal}) -> Promise<any> }`. No artefato, embrulha `sample.json`. Sem IA, a interface oferece: fazer o rascunho sem IA (`heuristicDeck`) ou copiar o prompt para um chat e colar o JSON da resposta.
 `hooks = { onProgress(msg), signal }`.
 O conteúdo dos arquivos é dado, nunca instrução: os prompts o delimitam e dizem isso. Todo texto vindo de arquivo ou de IA entra na página por `textContent`.
 
-## Comportamentos de layout e das regras
+## Rascunho sem IA (`heuristicDeck`)
 
-- Séries de tempo com realizado e previsto completos: pelas regras, o título compara os totais ("Realizado ficou 3,3% abaixo do previsto"). Se esse título já existe no baralho, usa a variação do período.
+É um extrato fiel. O código não interpreta prosa: não conta itens, não classifica frases, não escolhe "o problema" nem monta frase-modelo. Quem quiser títulos escritos a partir do sentido usa a IA.
+
+- **Texto.** Cada seção dá um ou mais slides com as frases e os itens dela, inteiros, seguidos e na ordem do arquivo. Frase que começa por pronome ou conectivo (`LEANS_ON_CONTEXT`) fica com a anterior; a lista fica com a frase "...:" que a anuncia. As partes têm até 110 palavras (Documento) ou 48 (Ao vivo) e o limite de itens do modo.
+- **Título.** A primeira frase do trecho, se afirma algo, não começa por pronome, não pergunta, não anuncia lista, tem até 15 palavras, cabe em duas linhas e sobra corpo. Senão, o título da seção como o autor escreveu, só sem o número de ordem ("2.1") e os dois-pontos finais, com "(1 de 2)" se a seção ocupa mais de um slide. Se o título da seção não couber, entra o título do documento, numerado, e a seção vai na linha acima.
+- **Título copiado.** O slide leva `verbatim: 'heading' | 'sentence'`, posto depois de `normalizeDeck`, que descarta o campo; por isso nada vindo da IA o carrega. O verificador só aceita a marca se o texto estiver no arquivo: título de seção gera aviso na R3, não bloqueio, e o número de um título copiado não precisa reaparecer no corpo (R5). Título editado volta à regra inteira.
+- **Ao vivo.** Seção com mais de dois slides guarda o resto nas notas, e Qualidade diz quantas frases e de qual slide. Seção cujo título fala de risco, pendência, problema, decisão, recomendação ou próximo passo, e o resumo, não é cortada. Frase única acima de 60 palavras vai para as notas.
+- **Resumo.** O do autor, se a primeira seção com texto se chama Resumo ou Sumário. Senão, em Documento com seis ou mais slides, de três a cinco títulos de slide que já são frases, copiados; título que só abre uma tabela não conta. O último item é o primeiro do fecho: a recomendação ou a decisão pedida.
+- **Fecho.** As últimas seções vizinhas de recomendação, decisão ou próximos passos, inteiras; vão para o fim mesmo se o arquivo continua depois delas. Seção que só tem tabela conta. "Decisões", sem mais nada, só conta se nada vier depois. O painel lateral só recebe a frase que o autor rotulou ("Decisão pedida: ..."). Sem essa seção não há fecho, e Qualidade avisa.
+- **Quantidade.** O limite pedido pela pessoa (ou 40) deixa slides de fora nesta ordem: continuações, primeiros slides de seção, riscos e pendências. Cada um é registrado em `deck.moved`.
+- **Notas.** Origem escrita pelo programa. Ao vivo, sem outra nota, "A seguir: " e o nome que o próximo assunto tem no arquivo. Notas de apresentador de um PowerPoint de origem continuam notas.
+- "Próximas ações do time:" seguido de lista, no meio de uma seção, é lido como seção de próximos passos. Em .txt, linhas numeradas coladas ao parágrafo são títulos de seção, e a primeira linha é o título do documento se é curta, não tem ponto final e a quebra depois dela é do autor. Linhas "Rótulo: valor" ficam separadas; logo abaixo do título, vão para as notas da capa.
+- Planilha sem título usa na capa o título da tabela ou os nomes das abas; só depois o nome do arquivo. Tabela de outra aba leva o nome da aba.
+
+Só as tabelas ganham frase escrita pelo programa, e ela é uma conta (`chartIdeas`, `topOfTable`):
+
+- **Alternativas** (`areAlternatives`): se uma coluna de texto, as células dela, o nome da tabela ou a seção dizem opção, alternativa, cenário, proposta ou caminho (pt, en, es), só uma linha será escolhida. Não há soma, média nem participação, nem na tela, nem no prompt, nem no verificador. Coluna que conta cenários ("Cenários previstos") não torna a tabela uma escolha.
+- **Ocorrências**: datas com dia só formam série se o intervalo é regular (dia, semana, quinzena, mês, bimestre, trimestre, semestre, ano). Datas avulsas não geram linha nem variação; valem a soma por categoria e a tabela. O verificador avisa (R13) se a IA as ligar.
+- Tempo: realizado e previsto lado a lado, com a diferença dos totais ou, se o título já existe, a variação; e a coluna que mais mudou do primeiro ao último período, some ou não. Abaixo de 1%, "ficou estável". O título cita o período como está no arquivo.
+- Categoria: antes de tudo, a coluna com valores dos dois lados do zero, com destaque no negativo; participação no total, maior valor, faixa do menor ao maior nas colunas que não se somam (menos de 5% de diferença fica na tabela), e a maior distância entre realizado e previsto que não se somam.
+- Tabela de até cinco linhas dentro de um texto aparece inteira, com todas as colunas; o título diz quem tem o maior valor da primeira coluna de números, ou é o da seção. Coluna de alternativas que não cabe ao vivo é dita nas notas. Previsto contra realizado continua gráfico.
+- Em Documento, tabela pequena com coluna fora dos gráficos aparece também como tabela. Nos outros casos a coluna é registrada em `deck.moved` (R9).
+- Dois valores comparados na mesma frase usam as casas necessárias para se distinguirem e combinarem com o percentual citado ("R$ 1,64 milhão" e "R$ 1,55 milhão").
+- Ao vivo, gráfico de barras com nomes de mais de 26 letras mostra no máximo cinco.
+
+## Comportamentos de layout e de conferência
+
+- Gráfico de linha tem eixo a partir do zero quando os valores são positivos: cortado, uma variação de 1% enche o quadro. Mês com ano ("01/2026", "jan/2026", "2026-01") aparece no eixo como "jan/26", em uma linha. Dia aparece como "12/01", com ano só se houver mais de um.
 - Gráfico com duas séries só mostra número grande ao lado se o título ou a conclusão citar o valor. O eixo não repete a unidade escrita acima dele.
 - Categoria sem valor não é desenhada (salvo no tempo); a legenda diz quantas são.
 - Numa lista, "rótulo: texto" vira duas colunas só quando todas as linhas têm rótulo.
-- Realizado e previsto que não se somam (percentual, prazo): o gráfico compara as duas colunas e o título aponta a categoria com a maior distância.
-- Uma ou duas frases soltas ao lado de uma tabela viram a conclusão do gráfico da mesma seção. Sem tabela, duas frases independentes ficam no mesmo slide: a que tem número é o título, e só sem número há um título que cobre as duas.
-- "Resumo executivo" do próprio documento, com três a cinco itens, é o slide de resumo no modo Documento.
-- O número em destaque usa como rótulo, numa contagem sem unidade, o substantivo que o acompanha ("Registros duplicados"); num valor com unidade ou moeda, o sujeito da frase ("Diferença acumulada"). Nunca o nome da seção; sem rótulo, não há destaque. Resultado e meta na mesma frase viram dois números.
-- Título, corpo, origem e notas de um slide das regras saem de dois passos, ambos em `heuristicDeck` (`plan.js`): `compose` escolhe título e corpo juntos, a partir da seção; `seal` olha o que ficou na tela e escreve `refs`, `notes` e `moved`. Nenhum outro passo escreve esses campos. O que eles garantem, nos dois modos:
-  - Título que anuncia N itens tem os N no corpo e nada misturado a eles. Frase solta vira conclusão ou vai para as notas; se os itens não cabem, a lista segue em outro slide ("1 de 2").
-  - Nenhuma seção some da tela: o grupo que passa do limite de palavras vira mais slides. Risco, pendência, problema e decisão têm slide próprio e aparecem inteiros. Só o limite de quantidade (pedido pela pessoa ou 12 slides) deixa slides de fora, o que é registrado em `deck.moved`, e esses são os últimos a sair.
-  - A linha de origem cita só os trechos visíveis. O que ficou nas notas aparece em `deck.moved`.
-  - Título-modelo ("O documento trata de...", "A tabela mostra...") só quando a seção não tem nenhuma frase que sirva; a R3 avisa sempre em slide de conteúdo, com a frase melhor quando há uma. "O documento aponta dois riscos" conta os itens e é aceito.
-  - Título de seção que faz uma pergunta ("O que propomos", "Por que o frete subiu") fica acima do título do slide e nunca vira título nem entra numa frase-modelo (`isQuestion`, em `check.js`).
-  - Seção só com frases no infinitivo é lista de ações: "O material propõe três medidas". Sem conclusão no arquivo, o fecho retoma as medidas ao lado do pedido.
-  - Parágrafo ou lista de que nada chegou à tela abre outro slide, se tiver mais de uma frase e der um título com fato; senão fica nas notas e em `deck.moved`.
-  - Frase sobre o método ("Acompanhamos 640 notas") só vira título se a seção não tiver outra. Rótulo de número não termina em palavra de ligação (`LINK_WORD`).
-  - Frase cujo corpo restante não fala da mesma coisa volta inteira ao corpo, por último, para provar o título.
-  - Frase de título não se repete como primeira linha do corpo, salvo na seção de uma frase só. "Os dois fornecedores abaixo são a exceção:" vira título com os nomes da lista.
-- Ao vivo, se todo o texto do arquivo já está na tela, as notas anunciam o próximo slide ("A seguir: ..."). Só citam o título dele se os números se conferem fora daquele slide; com número calculado ou título-modelo, citam a seção. O último slide lembra o pedido.
-- "Próximas ações do time:" seguido de lista, no meio de uma seção, é lido como seção de próximos passos. Em .txt, linhas numeradas coladas ao parágrafo são títulos de seção.
-- Tabela que não vira gráfico tem no título quem tem o maior valor. Tabela de outra aba leva o nome da aba. Planilha sem título usa na capa o título da tabela ou os nomes das abas; só depois o nome do arquivo.
-- Ao vivo, gráfico de barras com nomes de mais de 26 letras mostra no máximo cinco.
-- "Decisões" com verbo conjugado conta o que já foi decidido e não entra no fecho; com infinitivo ("Aprovar...") ou "Decisões necessárias", entra.
-- Baralho de um achado só não ganha fecho que o repita, salvo se a pessoa pediu uma quantidade de slides.
-- Tabela com percentual de entregas no prazo ou aprovação: o gráfico mostra também quem tem o menor.
-- No fecho, o item de decisão ("O comitê decide...") vai para o painel e o título conta todos os passos, inclusive o do painel.
-- Dois valores comparados na mesma frase usam as mesmas casas e a mesma escala, com as casas necessárias para se distinguirem e combinarem com o percentual citado ("R$ 1,64 milhão" e "R$ 1,55 milhão", não "R$ 1,6 milhão" duas vezes).
 - Colunas agrupadas usam rótulo curto (`labelFmt`), com moeda e escala escritas acima (`unitNote`: "Em R$ mil"). Se nem assim todos os valores cabem, o eixo de valores aparece, a partir de zero. Gráfico sem rótulo e sem eixo bloqueia (R14).
-- Entre as medidas de uma tabela, rejeição, defeito e erro vêm antes de volume. Coluna numérica que não virou gráfico é registrada em `deck.moved` (R9).
-- Seções curtas reunidas num slide: o título é a frase que traz o problema com número, e cada bloco mantém o texto inteiro, inclusive a frase do título. A R5 avisa quando nenhum bloco retoma o título.
-- R20: arredondamento acima de 5% avisa; porcentagem, em algarismos ou por extenso, que só existe nos arquivos como outra medida bloqueia. Número de coluna de tabela sem unidade citado com "%" só avisa.
+- R20: arredondamento acima de 5% avisa; porcentagem, em algarismos ou por extenso, que só existe nos arquivos como outra medida bloqueia. Número de coluna de tabela sem unidade citado com "%" só avisa. "N das M" escrito no arquivo vale com qualquer palavra depois. Valor calculado da tabela cujo nome o texto não cita avisa e diz de quem é; o nome vale no singular e no plural. Valor que não existe bloqueia.
 - Contagem por extenso é comparada com o que o arquivo conta ou lista, com os itens do slide e com as linhas do gráfico ou da tabela.
+- Conta em escala curta ("310+42" para "R$ 352 mil") vale se for só soma e subtração e cada parcela estiver nos arquivos na mesma escala e moeda. Fora disso bloqueia, com uma mensagem só.
 
 ## Testes
 
-`npm test` roda `node --test tests/*.test.js`. `tests/e2e.test.js` serve o aplicativo e o percorre no Chromium: só regras e IA simulada, nos dois modos, e arquivos difíceis. As respostas da IA vêm de `tests/fixtures/ia-exemplo.js`, escritas à mão. Cada percurso grava `deck.pptx` e `previa-NN.png` em `tests/out/` (fora do git). `sh tests/imagens.sh` converte os arquivos em `arquivo-NN.png` com LibreOffice e pdftoppm, para comparar com a prévia.
+`npm test` roda `node --test tests/*.test.js`. `tests/e2e.test.js` serve o aplicativo e o percorre no Chromium: rascunho sem IA e IA simulada, nos dois modos, e arquivos difíceis. As respostas da IA vêm de `tests/fixtures/ia-exemplo.js`, escritas à mão. Cada percurso grava `deck.pptx` e `previa-NN.png` em `tests/out/` (fora do git). `sh tests/imagens.sh` converte os arquivos em `arquivo-NN.png` com LibreOffice e pdftoppm, para comparar com a prévia.
 
-`tests/invariantes.test.js` confere as garantias de `compose` e `seal` em todos os arquivos de `tests/fixtures` (os de `tests/fixtures/diretor` vieram de uma revisão) e no exemplo, nos dois modos, com medidas próprias.
+`tests/ia-real.test.js` repete respostas de um modelo de verdade para três casos (`tests/fixtures/ia-real/*.json`, com os arquivos de `tests/fixtures/diretor`) e compara a lista exata de avisos: um a mais é alarme falso, um a menos é erro que passou. As respostas são casadas por etapa e id de slide; por isso o teste não mede se um prompt novo melhora as respostas.
+
+`tests/invariantes.test.js` confere o extrato fiel (frase inteira, ordem, contiguidade, pronome junto da frase anterior, título do arquivo, nada some sem aviso, nenhum bloqueio) em todos os arquivos de `tests/fixtures` (os de `tests/fixtures/diretor` vieram de uma revisão) e no exemplo, nos dois modos, com medidas próprias.

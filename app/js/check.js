@@ -1,7 +1,7 @@
 // Verificação das regras R2-R25 (docs/PADRAO.md) sobre o deck e as cenas já diagramadas.
 import { findNumbers, findWordNumbers, parseNumber } from './numbers.js';
 import {
-  norm, findBlock, resolveChart, resolveTable, evalExpr, exprLiterals, tableFacts, timeKey,
+  norm, root, cites, findBlock, resolveChart, resolveTable, evalExpr, exprLiterals, tableFacts, timeKey,
   cellText, looksForecast, isTimeColumn, isTotalRow, isNumericColumn, MAX_CATEGORIES, MAX_PIE_SLICES,
 } from './data.js';
 
@@ -35,7 +35,7 @@ tem têm teve tiveram tinha tinham terá terão teria há houve havia haverá va
 deve devem devia deverá deverão deveria faz fazem fez fizeram fazia fará farão faria traz trazem trouxe trouxeram trará trarão
 dá dão deu deram dava dará darão diz dizem disse disseram dirá quer querem quis sabe sabem soube vê veem viu viram vem vêm veio vieram virá virão
 põe põem pôs puseram propõe propõem propôs supõe compõe compõem expõe impõe impôs dispõe mantém mantêm manteve mantiveram manterá
-obtém obteve obtiveram contém contêm detém detêm retém sai saem saiu saíram cai caem caiu caíram cairá subtrai atrai atraem atraiu
+reteve retiveram obtém obteve obtiveram contém contêm detém detêm retém sai saem saiu saíram cai caem caiu caíram cairá subtrai atrai atraem atraiu
 constrói construiu construíram destrói possui possuem inclui incluem incluiu contribui contribuem contribuiu distribui distribuiu substitui substituiu
 reduz reduzem reduziu produz produzem produziu conduz traduz introduz existe existem cabe cabem coube vale valem perde perdem lê leem
 segue seguem sobe sobem subiu consome consomem descobre cobre cobrem prefere preferem somos temos estamos vamos podemos devemos fazemos queremos precisamos fomos tivemos basta resta falta sobra convém`;
@@ -221,12 +221,6 @@ const TIME_NOUN = { dia: 'd', semana: 'w', mes: 'm', trimestre: 'q', semestre: '
 // "Doze meses" é um ano e "sete dias" é uma semana: jeito de dizer, não medida.
 const TIME_IDIOM = new Set(['12m', '7d', '24h', '30d', '60n']);
 
-const root = (word) => {
-  const w = norm(word);
-  if (/^(mes|meses)$/.test(w)) return 'mes';
-  return w.replace(/(oes|aes)$/, 'ao').replace(/ais$/, 'al').replace(/eis$/, 'el').replace(/([rz])es$/, '$1').replace(/ies$/, 'y').replace(/ns$/, 'm').replace(/([^s])s$/, '$1');
-};
-
 /** O que está sendo contado: até três palavras depois do número, sem artigos nem adjetivos de ordem. */
 function countedWords(after, lang) {
   const out = [];
@@ -268,6 +262,7 @@ export function sourcePool(sources) {
   const years = new Set();
   const texts = [];
   const names = [];
+  const pairs = new Set(); // "duas das cinco" escrito no arquivo, seja qual for a palavra seguinte
   const counts = []; // quantas coisas o arquivo conta ou lista, e de quê
   const addDate = (d) => {
     dates.set(`${d.y}-${d.m}-${d.d}`, d);
@@ -278,10 +273,12 @@ export function sourcePool(sources) {
     texts.push(text);
     const plain = digitDates(text, lang);
     for (const d of takeDates(plain, lang).dates) addDate(d);
-    for (const n of readNumbers(plain, lang)) {
+    const read = readNumbers(plain, lang);
+    for (const [a, b] of partsOf(plain, read)) pairs.add(`${a.value}/${b.value}`);
+    for (const n of read) {
       if (Number.isInteger(n.value) && !n.percent && !n.currency && !n.points) counts.push({ value: n.value, words: countedWords(`${n.worded ? '' : n.unit || ''} ${plain.slice(n.index + n.token.length)}`, lang) });
       numbers.push({ value: n.value, type: n.percent ? 'percent' : n.points ? 'points' : n.currency ? 'currency' : 'number', currency: n.currency, where });
-      if (n.multiplier !== 1) scaled.push({ value: Math.abs(n.value / n.multiplier), multiplier: n.multiplier });
+      if (n.multiplier !== 1) scaled.push({ value: Math.abs(n.value / n.multiplier), multiplier: n.multiplier, currency: n.currency });
       if (/^\d{4}$/.test(n.digits) && n.value >= 1900 && n.value < 2100) years.add(n.value);
     }
   };
@@ -302,6 +299,12 @@ export function sourcePool(sources) {
           const time = isTimeColumn(block.table, i, lang);
           if (isNumericColumn(c) && !time) return;
           const distinct = new Set(rows.map((r) => norm(cellText(r[i]))).filter(Boolean)).size;
+          // "Duas falhas de disco": duas linhas com a mesma causa.
+          if (distinct > 1 && distinct < rows.length && distinct <= 60) {
+            const groups = new Map();
+            for (const r of rows) { const text = cellText(r[i]); if (text) groups.set(norm(text), [...(groups.get(norm(text)) || []), text]); }
+            for (const [text, same] of groups) if (same.length > 1) counts.push({ value: same.length, words: text.split(/[^\p{L}]+/u).filter(Boolean).map(root), listed: true });
+          }
           if (distinct) counts.push({ value: distinct, words: String(c.name).split(/[^\p{L}]+/u).filter(Boolean).map(root), table: true, time });
         });
       }
@@ -314,9 +317,12 @@ export function sourcePool(sources) {
       texts.push(table.name || '');
       const info = table.columns.map((c) => ({ ...c, currency: currencyOf(c.unit) || currencyOf(c.name), multiplier: unitMultiplier(`${c.unit || ''} ${String(c.name).match(/[([].*[)\]]/)?.[0] || ''}`) }));
       for (const c of table.columns) addText(c.name, lang, block.id);
-      const addValue = (value, type, currency, multiplier, needs, plain = false) => {
-        numbers.push({ value, type, currency, needs, plain, where: block.id });
-        if (multiplier !== 1) numbers.push({ value: value * multiplier, type, currency, needs, where: block.id });
+      const addValue = (value, type, currency, multiplier, needs, plain = false, label = '') => {
+        numbers.push({ value, type, currency, needs, plain, label, where: block.id });
+        if (multiplier !== 1) {
+          numbers.push({ value: value * multiplier, type, currency, needs, label, where: block.id });
+          if (!needs && type !== 'percent') scaled.push({ value: Math.abs(value), multiplier, currency });
+        }
       };
       for (const row of table.rows) {
         row.forEach((cell, i) => {
@@ -334,18 +340,24 @@ export function sourcePool(sources) {
       }
       for (const fact of tableFacts(table, lang)) {
         const c = info.find((x) => fact.unit && (x.unit === fact.unit || String(x.name).includes(fact.unit)));
-        addValue(fact.value, fact.type, currencyOf(fact.unit), fact.type === 'percent' || !c ? 1 : c.multiplier, fact.needs);
+        addValue(fact.value, fact.type, currencyOf(fact.unit), fact.type === 'percent' || !c ? 1 : c.multiplier, fact.needs, false, fact.rank < 8 ? fact.label : '');
       }
     }
   }
   numbers.sort((a, b) => Math.abs(a.value) - Math.abs(b.value));
   const text = norm(texts.join(' \n ')).replace(/[“”«»"]/g, '"');
   const pool = {
-    counts, numbers, scaled, dates: [...dates.values()], years, text, words: new Set(text.match(/[a-z0-9]+/g) || []),
+    counts, pairs, numbers, scaled, dates: [...dates.values()], years, text, words: new Set(text.match(/[a-z0-9]+/g) || []),
     names: [...new Set(names.filter((n) => n && String(n).length > 1))].sort((a, b) => b.length - a.length),
   };
   poolCache.set(key, pool);
   return pool;
+}
+
+/** Os pares "N das M" de um texto. */
+function partsOf(text, numbers) {
+  const sorted = [...numbers].sort((a, b) => a.index - b.index);
+  return sorted.slice(1).map((b, i) => [sorted[i], b]).filter(([a, b]) => /^\s+(?:d[aeo]s?|out of(?: the)?|of(?: the)?|de l[ao]s)\s+$/i.test(text.slice(a.index + a.token.length, b.index)));
 }
 
 function lowerBound(numbers, target) {
@@ -373,15 +385,19 @@ function compatible(n, entry) {
   return true;
 }
 
-/** 'ok' | 'coarse' (só casa por arredondamento grosso) | 'unit' (o valor existe, com outra unidade) | 'other' (porcentagem cujo valor só existe como outra medida) | null */
+/** 'ok' | 'unnamed' (é um valor calculado da tabela, e o texto não cita de quê; `n.near` diz) | 'coarse' (só casa por arredondamento grosso) | 'unit' (o valor existe, com outra unidade) | 'other' (porcentagem cujo valor só existe como outra medida) | null */
 function matchNumber(n, numbers, context) {
   const size = Math.abs(n.value);
   const tol = tolerance(n);
   let weak = null;
+  let near = '';
   let coarse = false;
   for (let i = lowerBound(numbers, size - tol); i < numbers.length && Math.abs(numbers[i].value) <= size + tol; i++) {
     const entry = numbers[i];
-    if (entry.needs && !entry.needs(context)) continue;
+    if (entry.needs && !entry.needs(context)) {
+      if (entry.label && compatible(n, entry)) near = entry.label;
+      continue;
+    }
     if (compatible(n, entry)) {
       // "5 milhões" para 4,7 milhões casa pelo arredondamento, mas muda o tamanho do número.
       if (n.multiplier === 1 || n.approx || Math.abs(Math.abs(entry.value) - size) <= Math.abs(entry.value) * 0.05) return 'ok';
@@ -397,7 +413,8 @@ function matchNumber(n, numbers, context) {
       if (numbers[i].type === 'number' && !numbers[i].needs && size <= 150 && !Number.isInteger(numbers[i].value)) return 'ok';
     }
   }
-  return coarse ? 'coarse' : weak;
+  if (near) n.near = near;
+  return coarse ? 'coarse' : weak === 'unit' ? weak : near ? 'unnamed' : weak;
 }
 
 function matchDate(d, pool) {
@@ -431,13 +448,15 @@ export function slideTexts(slide) {
   const add = (field, text, body = true) => {
     if (text !== undefined && text !== null && String(text).trim()) out.push({ field, text: String(text), body });
   };
+  // Na tela o rótulo do indicador começa linha própria: "Aluguel" ali é começo de frase, não nome.
+  const kpi = (k) => { if (`${k?.value ?? ''}${k?.label ?? ''}`.trim()) out.push({ field: 'indicador', text: `${k?.value ?? ''} ${k?.label ?? ''}`, lines: `${k?.value ?? ''}\n${k?.label ?? ''}`, body: true }); };
   add('título', slide.title, false);
   add('chapéu', slide.kicker, false);
   for (const b of list(slide.bullets)) add('tópico', b);
   for (const b of list(slide.blocks)) { add('bloco', b?.label); add('bloco', b?.text); }
   for (const b of list(slide.steps)) { add('etapa', b?.label); add('etapa', b?.text); }
   for (const c of list(slide.columns)) { add('coluna', c?.title); for (const i of list(c?.items)) add('coluna', i); }
-  for (const k of list(slide.kpis)) { add('indicador', `${k?.value ?? ''} ${k?.label ?? ''}`); add('indicador', k?.context); }
+  for (const k of list(slide.kpis)) { kpi(k); add('indicador', k?.context); }
   add('conclusão do slide', slide.takeaway);
   add('próximo passo', slide.nextStep);
   add('anotação do gráfico', slide.chart?.annotation);
@@ -590,7 +609,7 @@ function coversBlocks(title, cards, { lang, pool }) {
   const numbers = readNumbers(rest, lang);
   if (numbers.length) return true;
   if (pool.text.includes(norm(title).replace(/[.!?]+$/, ''))) {
-    const roots = (t) => [...new Set((norm(t).match(/[a-z]{4,}/g) || []).filter((w) => !EMPTY_WORDS.has(w)).map((w) => root(w).slice(0, 5)))];
+    const roots = (t) => [...new Set((norm(t).match(/[a-z]{4,}/g) || []).filter((w) => !EMPTY_WORDS.has(w)).map((w) => root(w).slice(0, 4)))]; // "sugere" e "sugestões"
     const wanted = roots(title);
     return cards.some((c) => { const found = roots(c); return wanted.filter((w) => found.includes(w)).length * 2 >= wanted.length; });
   }
@@ -607,9 +626,9 @@ const quote = (text, max = 70) => {
 export function checkDeck(deck, sources, scenes, opts = {}) {
   const out = [];
   const seen = new Set();
-  const report = (rule, level, slideId, msg) => {
+  const report = (rule, level, slideId, msg, kind) => {
     const key = `${rule}|${slideId}|${msg}`;
-    if (!seen.has(key)) { seen.add(key); out.push({ rule, level, slideId: slideId ?? null, msg }); }
+    if (!seen.has(key)) { seen.add(key); out.push({ rule, level, slideId: slideId ?? null, msg, ...(kind ? { kind } : {}) }); }
   };
   const slides = list(deck?.slides);
   if (!slides.length) {
@@ -623,6 +642,8 @@ export function checkDeck(deck, sources, scenes, opts = {}) {
   const context = { deck, sources: sources || [], opts, mode, limits, pool, lang, report, echoed: [] };
 
   checkStory(slides, context);
+  checkSameName(slides, context);
+  checkClosingRepeats(slides, context);
   for (const slide of slides) checkSlide(slide, context);
   if (context.echoed.length) {
     // Um aviso só, com todos os slides: a correção é a mesma.
@@ -632,10 +653,12 @@ export function checkDeck(deck, sources, scenes, opts = {}) {
   if (scenes?.length) checkScenes(scenes, slides, context);
 
   if (!deck.lang) report('R25', 'block', null, 'O idioma da apresentação não foi definido. Escolha o idioma para que o leitor de tela leia certo.');
-  for (const gap of list(deck.gaps)) report('R20', 'report', null, `Lacuna: ${gap}`);
+  for (const gap of list(deck.gaps)) report('R20', 'report', null, `Lacuna: ${gap}`, 'gap');
   for (const moved of list(deck.moved)) report('R9', 'report', null, `Fora do fluxo principal: ${moved}`);
   for (const source of sources || []) {
-    for (const warning of list(source.warnings)) report('R23', 'warn', null, `${source.name}: ${warning}`);
+    // A dúvida de leitura da coluna já sai abaixo, com o lugar dela.
+    const doubts = list(source.blocks).flatMap((b) => (b.table?.columns || []).map((c) => c.ambiguous).filter(Boolean));
+    for (const warning of list(source.warnings)) if (!doubts.some((d) => warning.endsWith(d))) report('R23', 'warn', null, `${source.name}: ${warning}`);
     for (const block of list(source.blocks)) {
       for (const column of block.table?.columns || []) {
         if (column.ambiguous) report('R22', 'warn', null, `${source.name}, ${block.loc}: a coluna "${column.name}" admite mais de uma leitura (${String(column.ambiguous).replace(/\.$/, '')}). Confira se os valores foram lidos como você espera.`);
@@ -644,6 +667,21 @@ export function checkDeck(deck, sources, scenes, opts = {}) {
   }
   const order = { block: 0, warn: 1, report: 2 };
   return out.map((f, i) => [f, i]).sort((a, b) => order[a[0].level] - order[b[0].level] || a[1] - b[1]).map(([f]) => f);
+}
+
+/**
+ * O rascunho sem IA marca o título copiado do arquivo (`verbatim`). A marca só vale se o texto estiver mesmo lá: frase dentro de um
+ * trecho citado pelo slide, ou título de seção, de tabela, de arquivo ou do documento. Título editado perde o efeito.
+ */
+function quotesSource(slide, { sources, deck }) {
+  if (!slide.verbatim) return '';
+  const plain = (text) => norm(text).replace(/[.:]+$/, '');
+  const title = plain(slide.title);
+  if (slide.verbatim === 'sentence') return list(slide.refs).some((ref) => plain(findBlock(ref, sources)?.block.text).includes(title)) ? 'sentence' : '';
+  const bare = plain(String(slide.title).replace(/(\s*\([^()]*\))+$/, ''));
+  if (slide.type === 'summary' && /^(resumo|summary|resumen)$/.test(bare)) return 'heading';
+  const names = [deck.title, ...sources.flatMap((s) => [s.name, ...list(s.blocks).flatMap((b) => [b.type === 'heading' || /:\s*$/.test(b.text || '') ? b.text : '', b.table?.name, String(b.loc || '').match(/^aba (.+)![^!]*$/)?.[1]])])];
+  return names.some((n) => n && [plain(n), plain(n).replace(/^(\d+(\.\d+)*[.)]?|[ivx]+[.)]|[a-z]\))\s+/, '')].some((x) => x === title || x === bare)) ? 'heading' : '';
 }
 
 const PART = /\s*\((\d+) (?:de|of) (\d+)\)$/;
@@ -726,7 +764,8 @@ function checkSlide(slide, ctx) {
     if (words > TITLE_WORDS) report('R4', 'warn', id, `O título tem ${words} palavras e o alvo é ${TITLE_WORDS}. Corte o que o corpo já mostra.`);
     if (content) {
       const verb = finiteVerb(title, lang);
-      if (verb === 'no') report('R3', 'block', id, `O título ${quote(title)} é um assunto, não uma afirmação. Escreva uma frase com verbo, dizendo o que se conclui do slide.`);
+      // Título de seção copiado do arquivo é honesto e fraco: avisa. Conferido no arquivo; qualquer outro assunto como título bloqueia.
+      if (verb === 'no') report('R3', quotesSource(slide, ctx) === 'heading' ? 'warn' : 'block', id, `O título ${quote(title)} é um assunto, não uma afirmação. Escreva uma frase com verbo, dizendo o que se conclui do slide.`);
       else if (isQuestion(title, lang)) report('R3', 'warn', id, `O título ${quote(title)} só faz a pergunta. Escreva a resposta que o slide prova.`);
       else if (isTemplateTitle(title)) {
         const [better] = betterTitles(slide, ctx.deck, sources);
@@ -809,8 +848,12 @@ function checkSlide(slide, ctx) {
   // Blocos rotulados: o título precisa ser retomado por algum deles.
   const cards = list(slide.blocks).filter((b) => b?.label && b?.text).map((b) => `${b.label} ${b.text}`);
   if (content && !['summary', 'closing'].includes(slide.type) && cards.length > 1 && cards.length === parts.length && !chart?.value && !table?.value && !list(slide.kpis).length && !slide.takeaway && !coversBlocks(title, cards, ctx)) {
-    report('R5', 'warn', id, 'Nenhum dos blocos retoma o que o título afirma. Traga a prova para um deles ou escreva um título que cubra o que está escrito.');
+    report('R5', 'warn', id, 'Nenhum dos blocos usa as palavras ou a data do título. Confira se um deles traz a prova; se não, acrescente-a ou escreva um título que cubra o que está escrito.');
   }
+
+  if (wordCount(slide.takeaway) && sentenceCount(slide.takeaway) > 2) report('R8', 'warn', id, `A conclusão ao lado tem ${sentenceCount(slide.takeaway)} frases e pesa mais que o gráfico. Deixe uma ou duas e passe o resto para uma tabela, outro slide ou as notas.`);
+  checkVoice(slide, ctx);
+  checkOwners(slide, ctx);
 
   // R20: origem
   checkTrace(slide, ctx, chart?.value, table?.value);
@@ -819,6 +862,113 @@ function checkSlide(slide, ctx) {
   const visibleText = slideTexts(slide).map((t) => t.text).join(' ');
   if (/(lembr|remember|ret[eé]m|retain|aprend|recuerd)/i.test(visibleText) && /\b10\s?%/.test(visibleText) && /\b20\s?%/.test(visibleText) && /\b30\s?%/.test(visibleText)) {
     report('R20', 'warn', id, 'A escala "lembramos 10% do que lemos, 20% do que ouvimos" não tem apoio em pesquisa. Atribua a frase a quem a escreveu ou retire-a.');
+  }
+}
+
+const sentenceCount = (text) => String(text ?? '').split(/(?<=[.!?])\s+(?=\p{Lu})/u).filter((t) => t.trim()).length;
+
+// "O material não traz a data": quem fala é o programa. A plateia nunca viu o material.
+const TOOL_VOICE = /\b(?:(?:o|do|no|pelo) material|(?:os|dos|nos|pelos) arquivos?|the (?:source )?(?:material|files?)|el material|los archivos) (?:(?:nao|does not|do not|doesn't|don't|no) )?(?:traz(?:em)?|diz(?:em)?|informa[m]?|mostra[m]?|cita[m]?|nomeia[m]?|explica[m]?|detalha[m]?|separa[m]?|define[m]?|apresenta[m]?|menciona[m]?|registra[m]?|atribui|permite[m]?|say|says|show|shows|state|states|provide|provides|mention|mentions|name|names|explain|explains|dice[n]?|indica[n]?|muestra[n]?|trae[n]?)\b[^.;]{0,40}/;
+
+function checkVoice(slide, { mode, report, pool }) {
+  for (const { field, text, body } of slideTexts(slide)) {
+    // No modo Documento as notas falam com quem revisa; ao vivo, elas são ditas.
+    if (!body && field !== 'título' && !(field === 'notas' && mode === 'live')) continue;
+    const match = unaccent(text).match(TOOL_VOICE);
+    if (!match || pool.text.includes(norm(match[0]))) continue;
+    const found = String(text).slice(match.index, match.index + match[0].length);
+    report('R9', 'warn', slide.id, `O texto fala do material com a plateia (${field}): ${quote(found.trim(), 60)}. Diga o que falta decidir ou saber ("Data a definir") ou deixe a ressalva só para quem revisa.`);
+  }
+}
+
+const OWNER_COLUMN = /respons|lider|\bdono|owner|\blead\b|gerente|quem|encargad/;
+const FULL_NAME = /^(\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+)(?= \p{Ll})/u;
+
+/** Trechos do arquivo que valem como uma afirmação só (parágrafo, item, linha de tabela), e as pessoas que os arquivos nomeiam. */
+function sourceUnits(sources, lang) {
+  const units = [];
+  const people = new Set();
+  const add = (text) => {
+    if (!text) return;
+    units.push({ text: norm(text), dates: takeDates(digitDates(text, lang), lang).dates });
+    for (const part of String(text).split(/(?<=[.!?])\s+/)) { const name = part.trim().match(FULL_NAME)?.[1]; if (name) people.add(name); }
+  };
+  for (const source of sources) for (const block of list(source.blocks)) {
+    if (block.type !== 'heading') add(block.text);
+    for (const item of list(block.items)) add(typeof item === 'string' ? item : item?.text);
+    if (!block.table) continue;
+    const owners = block.table.columns.map((c, i) => (OWNER_COLUMN.test(norm(c.name)) ? i : -1)).filter((i) => i >= 0);
+    for (const row of block.table.rows) {
+      add(row.map(cellText).join(' | '));
+      for (const i of owners) if (/^\p{Lu}\p{Ll}+( \p{Lu}\p{Ll}+)+$/u.test(cellText(row[i]))) people.add(cellText(row[i]));
+    }
+  }
+  return { units, people: [...people] };
+}
+
+const sameDay = (a, b) => a.d && a.d === b.d && a.m === b.m && (!a.y || !b.y || a.y === b.y);
+
+/** Pessoa, tarefa e prazo na mesma frase precisam estar juntos em um trecho do arquivo. */
+function checkOwners(slide, ctx) {
+  const { sources, lang, report } = ctx;
+  ctx.owners ||= sourceUnits(sources, lang);
+  const { units, people } = ctx.owners;
+  if (!people.length) return;
+  for (const { field, text } of slideTexts(slide)) {
+    for (const sentence of String(text).split(/(?<=[.!?;])\s+/)) {
+      const name = people.find((p) => sentence.includes(p));
+      if (!name) continue;
+      const after = digitDates(sentence.slice(sentence.indexOf(name) + name.length), lang);
+      const { rest, dates } = takeDates(after, lang);
+      const date = dates.filter((d) => d.d)[0];
+      if (!date) continue;
+      // Outra pessoa no meio: a data pode ser dela.
+      if (people.some((p) => p !== name && sentence.includes(p))) continue;
+      const both = units.filter((u) => u.text.includes(norm(name)) && u.dates.some((d) => sameDay(d, date)));
+      const task = rest.replace(/\b(até|em|no dia|by|on|hasta)\b/giu, ' ');
+      if (both.some((u) => !contentRoots(task).size || sharedWords(task, u.text.replaceAll(norm(name), ' ')))) continue;
+      report('R20', 'warn', slide.id, `Nenhum trecho dos arquivos junta ${name}, essa tarefa e a data ${date.text}${both.length ? ': a data está ligada a outra tarefa' : ''} (${field}). Confira o prazo ou retire a data.`);
+    }
+  }
+}
+
+/** "37 defeitos abertos" num slide e "Defeitos abertos: 44" no gráfico de outro: o leitor vê contradição onde há duas medidas. */
+function checkSameName(slides, { sources, lang, report }) {
+  for (const slide of slides) {
+    const chart = slide.chart ? safely(() => resolveChart(slide.chart, sources, lang)).value : null;
+    for (const series of list(chart?.series)) {
+      const name = norm(series.name).replace(/\s*[([].*$/, '');
+      if (!chart.isTime || name.split(' ').length < 2) continue;
+      const known = new Set([...series.values, chart.total?.[chart.series.indexOf(series)]]);
+      const last = series.values.findLast((v) => v !== null);
+      for (const other of slides) for (const { text, body } of slideTexts(other)) {
+        if (!body && text !== other.title) continue;
+        const said = readNumbers(text, lang).find((n) => !n.percent && !known.has(n.value) && norm(text.slice(n.index + n.token.length)).startsWith(name));
+        if (!said) continue;
+        const at = slides.indexOf(other) + 1;
+        report('R20', 'warn', slide.id, `O slide ${at} diz "${said.token.trim()} ${name}", e aqui a série "${series.name}" termina em ${formatShort(last, lang)}. Se são medidas diferentes (saldo e movimento do mês), escreva isso no slide.`);
+        return;
+      }
+    }
+  }
+}
+
+/** O fecho que repete, linha por linha, uma tabela já mostrada não conclui nada. */
+function checkClosingRepeats(slides, { sources, lang, report }) {
+  const closing = slides.find((s) => s.type === 'closing');
+  const bullets = list(closing?.bullets);
+  if (bullets.length < 2) return;
+  for (const slide of slides) {
+    if (slide === closing || slide.type === 'appendix' || !slide.table) continue;
+    const rows = list(safely(() => resolveTable(slide.table, sources, lang)).value?.rows).map((r) => r.join(' | '));
+    const same = (bullet, row) => {
+      const mine = takeDates(bullet, lang).dates;
+      return mine.length > 0 && mine.every((d) => takeDates(row, lang).dates.some((o) => sameDay(d, o))) && sharedWords(bullet, row) >= 2;
+    };
+    if (bullets.every((b) => rows.some((r) => same(b, r)))) {
+      report('R6', 'warn', closing.id, `O fecho repete a tabela do slide ${slides.indexOf(slide) + 1}. Diga o que se conclui dela ou o que precisa ser decidido.`);
+      return;
+    }
   }
 }
 
@@ -833,6 +983,7 @@ function checkChart(slide, chart, { report, deck, opts, sources }) {
   } else if (kind === 'line' && !chart.isTime) {
     report('R13', 'warn', id, `A linha sugere passagem do tempo, e "${slide.chart.category}" não é tempo. Use barras ordenadas.`);
   }
+  if (chart.isTime && !chart.regular) report('R13', 'warn', id, `As datas de "${slide.chart.category}" não têm intervalo regular: são ocorrências, e ligá-las sugere uma evolução que não existe. Use uma tabela ou some por categoria.`);
   if (!chart.isTime && chart.categories.length > MAX_CATEGORIES) report('R13', 'warn', id, `O gráfico tem ${chart.categories.length} categorias; o limite é ${MAX_CATEGORIES}. Junte as menores em "Outros".`);
   if (chart.omitted) report('R13', 'report', id, `O gráfico mostra ${chart.categories.length} de ${chart.categoryCount} categorias. As demais não podem ser somadas e ficaram fora.`);
   if (chart.truncated) report('R20', 'warn', id, `A tabela "${chart.tableName}" foi lida em parte: faltam ${chart.truncated} linhas. O gráfico pode não representar o total.`);
@@ -849,10 +1000,11 @@ function checkChart(slide, chart, { report, deck, opts, sources }) {
   if (chart.isTime && !marked) {
     const lang = findBlock(slide.chart.tableRef, sources)?.source.lang;
     const today = timeKey(opts.date || deck.date, lang) || timeKey(new Date().toISOString().slice(0, 10));
-    const lastKey = timeKey(chart.categories[chart.categories.length - 1], lang) || 0;
+    const last = chart.labels[chart.labels.length - 1];
+    const lastKey = timeKey(last, lang) || 0;
     const limit = today % 10000 === 0 ? today + 1231 : today % 100 === 0 ? today + 31 : today;
     const lastStart = lastKey % 10000 === 0 ? lastKey + 101 : lastKey;
-    if (lastKey >= 19000000 && lastStart > limit) report('R15', 'warn', id, `O gráfico vai até ${chart.categories[chart.categories.length - 1]}, depois da data da apresentação. Diga a partir de quando os valores são previsão.`);
+    if (lastKey >= 19000000 && lastStart > limit) report('R15', 'warn', id, `O gráfico vai até ${last}, depois da data da apresentação. Diga a partir de quando os valores são previsão.`);
   }
 }
 
@@ -862,11 +1014,17 @@ function userPool(slide, { deck, opts }) {
 }
 
 /** Contagem pequena por extenso: null se tem lastro, 'warn' se é possível e não comprovada, 'block' se nada a sustenta. */
-function judgeCount(n, text, { pool, lang, itemCounts, shown, user }) {
+function judgeCount(n, text, { pool, lang, itemCounts, shown, user, partners }) {
   const after = text.slice(n.index + n.token.length);
   const before = norm(text.slice(Math.max(0, n.index - 24), n.index));
   const [noun = ''] = countedWords(after, lang);
   if (itemCounts.has(n.value)) return null;
+  // "Duas das cinco" está no arquivo: a conta é dele. Se o arquivo não diz cinco de quê, só avisa.
+  const partner = partners.get(n);
+  if (partner) {
+    const [whole = ''] = countedWords(text.slice(partner.index + partner.token.length), lang);
+    return !whole || pool.counts.some((c) => c.value === partner.value && sameThing(whole, c.words)) ? null : 'warn';
+  }
   // Nome próprio que contém um número ("Três Lagoas").
   const next = after.match(/^\s+(\p{Lu}[\p{L}'’-]*)/u);
   if (next && pool.text.includes(norm(`${n.token} ${next[1]}`))) return null;
@@ -899,7 +1057,12 @@ function checkRatios(text, field, { pool, local, slide, userText, report, id }) 
     const found = plain.match(find)?.[1];
     if (!found || said.test(pool.text) || said.test(userText)) continue;
     if (list(slide.calc).some((c) => said.test(norm(`${c.text} ${c.note}`)))) continue;
-    if (local.some((x) => x.type === 'percent' && !x.needs && percent.some((p) => Math.abs(Math.abs(x.value) - p) <= 1.5))) continue;
+    // "Menos da metade" e "mais da metade" são comparações: 45% prova a primeira e desmente a segunda.
+    const side = percent[0] === 50 && plain.match(/\b(menos d[ae]|abaixo d[ae]|quase(?: a)?|nem(?: a)?|less than|under|almost|nearly|menos de la|casi la|mais d[ae]|acima d[ae]|more than|over|mas de la) (?:metade|half|mitad)\b/)?.[1];
+    if (side) {
+      const [from, to] = /^(quase|almost|nearly|casi)/.test(side) ? [42, 50] : /^(mais|acima|more|over|mas)/.test(side) ? [50, 100] : [0, 50];
+      if (local.some((x) => x.registered && x.type === 'percent' && Math.abs(x.value) > from && Math.abs(x.value) < to && sharedWords(x.note || '', text))) continue;
+    } else if (local.some((x) => x.type === 'percent' && !x.needs && percent.some((p) => Math.abs(Math.abs(x.value) - p) <= 1.5))) continue;
     report('R20', 'warn', id, `A proporção ${quote(found)} (${field}) não está escrita nos arquivos nem numa conta registrada. Confirme com os números da fonte ou troque pelo valor exato.`);
   }
 }
@@ -916,16 +1079,27 @@ function checkTrace(slide, ctx, chart, table) {
 
   // Contas registradas: só valem depois de refeitas, com cada parcela achada na fonte.
   const local = [];
+  const failed = []; // números já barrados pela própria conta: uma mensagem basta
   for (const calc of list(slide.calc)) {
     const result = safely(() => evalExpr(calc.expr));
     if (result.error) { report('R20', 'block', id, `A conta de ${quote(calc.text)} não fecha: ${result.error} Corrija a conta ou retire o número.`); continue; }
     const written = readNumbers(calc.text, lang)[0];
+    let factor = 1;
     if (written) {
       const tol = Math.max(tolerance(written), written.half * 1.0001);
-      const value = Math.abs(result.value);
-      if (Math.abs(value - Math.abs(written.value)) > tol) {
-        report('R20', 'block', id, `A conta ${quote(calc.expr)} dá ${formatShort(result.value, lang)}, e o slide diz ${quote(calc.text)}. Corrija o número.`);
-        continue;
+      const target = Math.abs(written.value);
+      const closes = (value) => Math.abs(Math.abs(value) - target) <= tol;
+      if (!closes(result.value)) {
+        // "310+42" para "R$ 352 mil": vale se cada parcela estiver escrita nos arquivos em mil, na mesma moeda. Só soma e subtração.
+        if (written.multiplier !== 1 && closes(result.value * written.multiplier) && sameScaleSum(calc.expr, written, pool)) factor = written.multiplier;
+        else {
+          const scale = [1000, 1e6, 1e9].find((k) => closes(result.value * k));
+          report('R20', 'block', id, scale
+            ? `A conta ${quote(calc.expr)} dá ${formatShort(result.value, lang)}, e o slide diz ${quote(calc.text)}: falta a escala. Escreva as parcelas por inteiro, como estão nos arquivos (R$ 310 mil vira 310000).`
+            : `A conta ${quote(calc.expr)} dá ${formatShort(result.value, lang)}, e o slide diz ${quote(calc.text)}. Corrija a conta ou o número.`);
+          failed.push(written);
+          continue;
+        }
       }
     }
     const missing = exprLiterals(calc.expr).filter((n) => !isFormulaConstant(n, calc.expr)
@@ -934,16 +1108,17 @@ function checkTrace(slide, ctx, chart, table) {
     const sameScale = [...new Set(pool.scaled.map((e) => e.multiplier))].some((k) => missing.every((n) => pool.scaled.some((e) => e.multiplier === k && Math.abs(e.value - Math.abs(n)) < 1e-9)));
     if (missing.length && !sameScale) {
       report('R20', 'block', id, `A conta de ${quote(calc.text)} usa ${missing.map((n) => formatShort(n, lang)).join(', ')}, que não ${missing.length > 1 ? 'aparecem' : 'aparece'} nos arquivos. Use só valores da fonte.`);
+      if (written) failed.push(written);
       continue;
     }
-    local.push({ value: result.value, type: written?.percent ? 'percent' : written?.currency ? 'currency' : 'number', currency: written?.currency || '', registered: true });
+    local.push({ value: result.value * factor, note: `${calc.note} ${calc.text}`, type: written?.percent ? 'percent' : written?.currency ? 'currency' : 'number', currency: written?.currency || '', registered: true });
   }
 
   if (chart) {
     const currency = currencyOf(chart.unit);
     const multiplier = unitMultiplier(chart.unit) * 1;
-    const push = (value, type = chart.type, needs) => {
-      local.push({ value, type, currency, needs });
+    const push = (value, type = chart.type, needs, label = '') => {
+      local.push({ value, type, currency, needs, label });
       if (multiplier !== 1 && type !== 'percent') local.push({ value: value * multiplier, type, currency, needs });
     };
     chart.series.forEach((series, s) => {
@@ -952,8 +1127,7 @@ function checkTrace(slide, ctx, chart, table) {
       series.values.forEach((v, i) => {
         if (v === null) return;
         push(v);
-        const name = norm(chart.categories[i]);
-        if (whole && chart.type !== 'percent') push((v / whole) * 100, 'percent', (t) => t.includes(name));
+        if (whole && chart.type !== 'percent') push((v / whole) * 100, 'percent', (t) => cites(t, chart.labels[i]), `participação de ${chart.labels[i]} em ${series.name}`);
       });
     });
   }
@@ -987,7 +1161,7 @@ function checkTrace(slide, ctx, chart, table) {
   const names = new Set();
   const words = new Set([...pool.words, ...(userText.match(/[a-z0-9]+/g) || []), ...pool.names.flatMap((n) => norm(n).match(/[a-z0-9]+/g) || [])]);
 
-  for (const { field, text, body } of texts) {
+  for (const { field, text, body, lines } of texts) {
     const masked = maskNonClaims(digitDates(text, lang), pool);
     const { rest: undated, dates } = takeDates(masked, lang);
     for (const d of dates) {
@@ -1019,12 +1193,14 @@ function checkTrace(slide, ctx, chart, table) {
       if (!pool.text.includes(said) && !userText.includes(said)) report('R20', 'warn', id, `A quantidade vaga ${quote(said)} (${field}) não está nos arquivos. Escreva o número da fonte ou retire.`);
     }
 
-    for (const n of readNumbers(rest, lang)) {
+    const numbers = readNumbers(rest, lang);
+    const partners = new Map(partsOf(rest, numbers).filter(([a, b]) => pool.pairs.has(`${a.value}/${b.value}`)).flatMap(([a, b]) => [[a, b], [b, b]]));
+    for (const n of numbers) {
       const bare = !n.percent && !n.currency && !n.points && n.multiplier === 1 && n.decimals === 0;
       if (n.worded && bare && n.value <= 50) {
         if (body) bodyNumbers.push(n);
         if (matchNumber(n, local.filter((x) => x.registered), context)) continue;
-        const verdict = judgeCount(n, rest, { pool, lang, itemCounts, shown, user: userCounts });
+        const verdict = judgeCount(n, rest, { pool, lang, itemCounts, shown, user: userCounts, partners });
         const claim = quote(`${n.token}${rest.slice(n.index + n.token.length).match(/^(?:\s+[\p{L}'’-]+){0,2}/u)[0]}`);
         if (verdict === 'block') report('R20', 'block', id, `A contagem ${claim} (${field}) não está nos arquivos nem na contagem de itens do slide. Corrija, registre a conta ou retire.`);
         else if (verdict) report('R20', 'warn', id, `Não consegui confirmar nos arquivos a contagem ${claim} (${field}). Confira.`);
@@ -1032,7 +1208,7 @@ function checkTrace(slide, ctx, chart, table) {
       }
       const isYear = bare && (/^\d{4}$/.test(n.digits) || (n.worded && /\b(em|de|ate|desde|ano|in|of|since|by)\s*$/i.test(rest.slice(0, n.index)))) && n.value >= 1900 && n.value < 2100;
       if (isYear) {
-        if (pool.years.has(Math.abs(n.value)) || matchNumber(n, pool.numbers, context) || userDatePool.years.has(Math.abs(n.value))) continue;
+        if (pool.years.has(Math.abs(n.value)) || !['unnamed', null].includes(matchNumber(n, pool.numbers, context)) || userDatePool.years.has(Math.abs(n.value))) continue;
         report('R20', 'block', id, `O ano ${n.digits || n.value} (${field}) não está nos arquivos. Corrija ou retire.`);
         continue;
       }
@@ -1042,6 +1218,7 @@ function checkTrace(slide, ctx, chart, table) {
       const label = shownToken(n);
       const best = [matchNumber(n, local, context), matchNumber(n, pool.numbers, context)];
       if (best.includes('ok')) continue;
+      if (failed.some((f) => Math.abs(f.value - n.value) < 1e-9 && f.percent === n.percent && f.currency === n.currency)) continue;
       if (matchNumber(n, userNumbers, context)) {
         if (slide.userInput) report('R20', 'warn', id, `O número ${label} (${field}) veio do seu pedido, não dos arquivos. Confira se pode ser citado.`);
         continue;
@@ -1059,6 +1236,10 @@ function checkTrace(slide, ctx, chart, table) {
         report('R20', 'warn', id, `O número ${label} (${field}) existe nos arquivos, mas com outra unidade. Confira se é ${n.percent ? 'mesmo uma porcentagem' : 'mesmo esse valor em dinheiro'}.`);
         continue;
       }
+      if (best.includes('unnamed')) {
+        report('R20', 'warn', id, `O número ${label} (${field}) só existe como ${quote(n.near)}, calculado da tabela, e o texto não diz isso. Confira se é dele que o slide fala e escreva o nome.`);
+        continue;
+      }
       report('R20', 'block', id, `O número ${label} (${field}) não está nos arquivos nem numa conta registrada. Corrija, registre a conta ou retire.`);
     }
 
@@ -1068,12 +1249,13 @@ function checkTrace(slide, ctx, chart, table) {
       const pieces = said.split(/\s*(?:\[\.\.\.\]|\[…\]|…|\.\.\.)\s*/).map((p) => norm(p).replace(/^[^a-z0-9]+|[^a-z0-9%]+$/g, '')).filter(Boolean);
       if (!pieces.every((p) => pool.text.includes(p) || userText.includes(p))) report('R20', 'block', id, `A citação ${quote(said, 60)} (${field}) não está escrita assim nos arquivos. Copie o trecho exato ou retire as aspas.`);
     }
-    if (base(lang) !== 'de' && ctx.sources.length) for (const name of unknownNames(maskNonClaims(text, pool), words)) names.add(name);
+    if (base(lang) !== 'de' && ctx.sources.length) for (const name of unknownNames(maskNonClaims(lines ?? text, pool), words)) names.add(name);
   }
   if (names.size) report('R20', 'warn', id, `${names.size > 1 ? 'Estes nomes não aparecem' : 'Este nome não aparece'} nos arquivos: ${[...names].slice(0, 6).join(', ')}. Confira a grafia e a origem.`);
 
   // R5: número do título também no corpo
-  if (isContent(slide) && titleNumbers.length) {
+  // Título copiado do arquivo, palavra por palavra: o texto do autor é a própria prova e o corpo traz a continuação.
+  if (isContent(slide) && titleNumbers.length && !quotesSource(slide, ctx)) {
     const shown = [...bodyNumbers];
     const exact = (value, percent) => shown.push({ value, half: 0, percent });
     if (chart) {
@@ -1116,6 +1298,13 @@ function formatShort(value, lang) {
   try { return new Intl.NumberFormat(lang, { maximumFractionDigits: 4 }).format(value); } catch { return String(value); }
 }
 const decimalHalf = (n) => 0.5 * 10 ** -((String(n).split('.')[1] || '').length);
+
+/** Soma ou subtração em que toda parcela aparece nos arquivos na escala do resultado ("R$ 310 mil" e "R$ 42 mil" para "R$ 352 mil"). */
+function sameScaleSum(expr, written, pool) {
+  if (!/^[\d.,\s+()-]+$/.test(expr)) return false;
+  return exprLiterals(expr).every((n) => pool.scaled.some((e) => e.multiplier === written.multiplier && Math.abs(e.value - n) < 1e-9
+    && (written.currency ? sameCurrency(written.currency, e.currency) : !e.currency)));
+}
 
 /** 1, 100 e potências de escala, e o divisor de uma média escrita por extenso: (a+b+c)/3. */
 function isFormulaConstant(n, expr) {

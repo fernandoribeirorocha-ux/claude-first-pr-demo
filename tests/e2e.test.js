@@ -122,6 +122,7 @@ for (const mode of ['read', 'live']) {
     await choose(page, mode);
     await page.click('#generate-rules');
     await page.waitForSelector('#story li');
+    assert.match(await page.textContent('#approve-hint'), /Rascunho sem IA: trechos do arquivo, na ordem do arquivo/);
     const titles = await page.locator('#story textarea').evaluateAll((all) => all.map((el) => el.value));
     assert.ok(titles.includes('Aços Horizonte concentra 25% do gasto'), titles.join('\n'));
     assert.ok(titles.includes('Realizado ficou 3,3% abaixo do previsto'), titles.join('\n'));

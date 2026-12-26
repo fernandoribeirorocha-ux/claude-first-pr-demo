@@ -1,6 +1,6 @@
 // Leitura dos dados que alimentam gráficos e tabelas. A IA só aponta a tabela e as colunas;
 // os valores saem daqui, direto do arquivo lido.
-import { parseNumber } from './numbers.js';
+import { parseNumber, formatNumber } from './numbers.js';
 
 export const MAX_CATEGORIES = 8;
 export const MAX_PIE_SLICES = 4;
@@ -9,6 +9,23 @@ export function norm(text) {
   return String(text ?? '')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Palavra no singular, sem acento: "Falhas" e "falha" são a mesma coisa. */
+export const root = (word) => {
+  const w = norm(word);
+  if (/^(mes|meses)$/.test(w)) return 'mes';
+  return w.replace(/(oes|aes)$/, 'ao').replace(/ais$/, 'al').replace(/eis$/, 'el').replace(/([rz])es$/, '$1').replace(/ies$/, 'y').replace(/ns$/, 'm').replace(/([^s])s$/, '$1');
+};
+const rootsOf = (text) => ` ${(norm(text).match(/[a-z0-9]+/g) || []).map(root).join(' ')} `;
+let lastText = '';
+let lastRoots = ''; // o mesmo texto é comparado com centenas de nomes
+/** O texto (já em minúsculas, sem acento) cita o nome, no singular ou no plural. */
+export function cites(text, name) {
+  if (text.includes(norm(name))) return true;
+  if (text !== lastText) { lastText = text; lastRoots = rootsOf(text); }
+  const wanted = rootsOf(name);
+  return wanted.trim() !== '' && lastRoots.includes(wanted);
 }
 
 const langBase = (lang) => String(lang || 'pt').slice(0, 2).toLowerCase();
@@ -116,6 +133,24 @@ export function isTimeColumn(table, index, lang) {
   return YEAR_NAME.test(norm(column.name)) || PERIOD_NAME.test(norm(column.name));
 }
 
+const dayNumber = (key) => Date.UTC(Math.floor(key / 10000), Math.floor(key / 100) % 100 - 1, key % 100) / 864e5;
+// Dias entre uma data e a seguinte: dia, semana, quinzena, mês, bimestre, trimestre, semestre, ano.
+const PERIODS = [[1, 1], [7, 7], [14, 16], [28, 31], [59, 62], [89, 92], [181, 184], [365, 366]];
+/**
+ * As datas formam uma série? Mês, trimestre e ano são períodos por natureza. Dias só valem com intervalo regular: ocorrências
+ * avulsas têm primeira e última, não têm evolução.
+ */
+function isRegular(keys) {
+  if (!keys.every((k) => k !== null && k % 100)) return true;
+  const days = [...new Set(keys)].sort((a, b) => a - b).map(dayNumber);
+  const gaps = days.slice(1).map((d, i) => d - days[i]);
+  if (!gaps.length) return false;
+  const typical = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+  const period = PERIODS.find(([low, high]) => typical >= low && typical <= high);
+  // No registro diário, fim de semana e feriado são folga, não falha.
+  return Boolean(period) && gaps.filter((g) => g >= period[0] && g <= (period[1] === 1 ? 5 : period[1])).length >= gaps.length * 0.8;
+}
+
 const SHORT_MONTHS = {
   pt: ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'],
   en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
@@ -126,6 +161,14 @@ function monthLabel(key, lang) {
   const name = (SHORT_MONTHS[base] || SHORT_MONTHS.pt)[Math.floor(key / 100) % 100 - 1];
   const year = String(Math.floor(key / 10000)).slice(-2);
   return base === 'en' ? `${name} ${year}` : `${name}/${year}`;
+}
+
+/** "12/01/2026" quebra em duas linhas sob o ponto; o ano só fica se houver mais de um. */
+function dayLabel(key, withYear, monthFirst) {
+  const two = (n) => String(n).padStart(2, '0');
+  const parts = [two(key % 100), two(Math.floor(key / 100) % 100)];
+  if (monthFirst) parts.reverse();
+  return [...parts, ...(withYear ? [two(Math.floor(key / 10000) % 100)] : [])].join('/');
 }
 
 // ---------------------------------------------------------------- natureza das colunas
@@ -146,6 +189,31 @@ export function isAdditive(column) {
   if (!isNumericColumn(column) || column.type === 'percent' || NOT_ADDITIVE.test(name)) return false;
   return column.type === 'currency' || ADDITIVE_NAME.test(name);
 }
+
+const CHOICE = /^(opcao|opcion|option|alternativa|alternative|cenario|escenario|scenario|proposta|propuesta|proposal|caminho|camino|path)$/;
+const CHOICES = /\b(opcoes|opciones|options|alternativas|alternatives|cenarios|escenarios|scenarios|propostas|propuestas|proposals|caminhos|caminos|paths)\b/;
+const alternativesCache = new WeakMap();
+/**
+ * Linhas que se excluem: opções, alternativas, cenários, propostas. Só uma será escolhida, então o total delas não é de ninguém.
+ * Vale o nome de uma coluna de texto, o começo das células dela, o nome da tabela ou a seção em que ela está.
+ */
+export function areAlternatives(table) {
+  if (alternativesCache.has(table)) return alternativesCache.get(table);
+  const firstWord = (text) => norm(text).match(/[a-z]+/)?.[0] || '';
+  const measured = table.columns.filter(isNumericColumn).map((c) => ` ${norm(c.name)} `);
+  // "Cenários previstos: 104": ali os cenários são contados, não escolhidos.
+  const place = norm([table.name, table.section].filter(Boolean).join(' / ')).match(CHOICES)?.[1];
+  const result = Boolean(place && !measured.some((name) => name.includes(place)))
+    || table.columns.some((c, i) => {
+      if (isNumericColumn(c) || c.type === 'date') return false;
+      const cells = table.rows.map((r) => cellText(r[i])).filter(Boolean);
+      return CHOICE.test(firstWord(c.name)) || (cells.length > 1 && cells.filter((x) => CHOICE.test(firstWord(x))).length > cells.length / 2);
+    });
+  alternativesCache.set(table, result);
+  return result;
+}
+/** Verdadeiro quando o total da coluna, nesta tabela, é uma quantia que existe. */
+export const sumsUp = (table, column) => isAdditive(column) && !areAlternatives(table);
 
 const TOTAL_LABEL = /^(sub-?total|total|total geral|grand total|totais|soma|total general)\b/;
 export const isTotalRow = (table, row) => {
@@ -220,13 +288,14 @@ function aggregate(values, how) {
   return add(present);
 }
 
-function seriesUnit(column) {
+export function seriesUnit(column) {
   if (column.type === 'percent') return column.unit || '%';
   if (column.unit) return column.unit;
   const inName = String(column.name).match(/[([]\s*([^)\]]{1,14})\s*[)\]]/);
   return inName ? inName[1].trim() : '';
 }
 
+const MONTH_AND_YEAR = /^(\d{1,2}[/-]\d{4}|\d{4}-\d{1,2}|[a-z]{3,9}\.?(\s*[/-]\s*|\s+(de |of )?)(\d{4}|\d{2}))$/;
 const OTHERS = { pt: 'Outros', en: 'Others', es: 'Otros' };
 const COUNT_NAME = { pt: 'Quantidade', en: 'Count', es: 'Cantidad' };
 
@@ -258,28 +327,35 @@ export function resolveChart(spec, sources, lang = 'pt-BR') {
   if (!filteredByCategory) rows = rows.filter((r) => !TOTAL_LABEL.test(norm(cellText(r[catIndex]))));
   if (!rows.length) throw new Error(`A coluna "${spec.category}" está vazia na tabela "${table.name || 'sem nome'}".`);
 
-  const additive = spec.agg === 'sum' || spec.agg === 'count' || (!spec.agg && seriesIndex.every((i) => isAdditive(table.columns[i])));
+  const additive = spec.agg === 'count' || (!areAlternatives(table) && (spec.agg === 'sum' || (!spec.agg && seriesIndex.every((i) => isAdditive(table.columns[i])))));
   const canAggregate = Boolean(spec.agg) || additive;
 
   // Datas diárias em excesso são somadas por mês; o resultado informa isso em `granularity`.
   const keyed = rows.map((r) => ({ row: r, label: cellText(r[catIndex]), key: isTime ? cellTimeKey(r[catIndex], sourceLang) : null }));
   let granularity;
   const days = new Set(keyed.map((k) => k.key));
+  let regular = isTime && isRegular(keyed.map((k) => k.key));
   if (isTime && canAggregate && days.size > 12 && keyed.every((k) => k.key && k.key % 100)) {
     granularity = 'month';
     for (const k of keyed) {
       k.key = Math.floor(k.key / 100) * 100;
       k.label = monthLabel(k.key, lang);
     }
-  } else if (isTime && keyed.every((k) => k.key && /^\d{1,2}[/-]\d{4}$/.test(k.label.trim()))) {
-    // "01/2026" em eixo estreito quebra na barra; "jan/26" cabe e é o formato do resto do slide.
-    for (const k of keyed) k.label = monthLabel(k.key, lang);
+    const months = [...new Set(keyed.map((k) => Math.floor(k.key / 10000) * 12 + (Math.floor(k.key / 100) % 100)))];
+    // Poucas ocorrências por mês continuam sendo ocorrências, mesmo somadas.
+    regular = Math.max(...months) - Math.min(...months) === months.length - 1 && (regular || keyed.length >= months.length * 3);
+  } else if (isTime && keyed.every((k) => k.key >= 10000 && k.key % 100)) {
+    const years = new Set(keyed.map((k) => Math.floor(k.key / 10000))).size > 1;
+    for (const k of keyed) { k.written = k.label; k.label = dayLabel(k.key, years, /^en(-us)?$/i.test(lang)); }
+  } else if (isTime && keyed.every((k) => k.key >= 10000 && k.key % 100 === 0 && MONTH_AND_YEAR.test(norm(k.label)))) {
+    // "01/2026" e "jan/2026" em eixo estreito quebram na barra; "jan/26" cabe e é o formato do resto do slide.
+    for (const k of keyed) { k.written = k.label; k.label = monthLabel(k.key, lang); }
   }
 
   const groups = new Map();
   for (const k of keyed) {
     const id = k.key !== null ? `t${k.key}` : norm(k.label);
-    if (!groups.has(id)) groups.set(id, { label: k.label, key: k.key, rows: [] });
+    if (!groups.has(id)) groups.set(id, { label: k.label, written: k.written ?? k.label, key: k.key, rows: [] });
     groups.get(id).rows.push(k.row);
   }
   const repeated = groups.size < rows.length;
@@ -289,6 +365,7 @@ export function resolveChart(spec, sources, lang = 'pt-BR') {
   const how = spec.agg || (repeated ? 'sum' : 'last');
   let points = [...groups.values()].map((g) => ({
     label: g.label,
+    written: g.written,
     key: g.key,
     values: countOnly ? [g.rows.length] : seriesIndex.map((i) => aggregate(g.rows.map((r) => (spec.agg === 'count' ? (cellText(r[i]) ? 1 : null) : numberOf(r[i]))), how)),
   }));
@@ -351,23 +428,30 @@ export function resolveChart(spec, sources, lang = 'pt-BR') {
   });
 
   const categories = points.map((p) => p.label);
-  let highlight;
-  if (spec.highlight) {
-    const wanted = norm(spec.highlight);
-    const wantedKey = timeKey(spec.highlight, sourceLang);
-    highlight = categories.find((c) => norm(c) === wanted)
+  const findHighlight = (text) => {
+    const wanted = norm(text);
+    const wantedKey = timeKey(text, sourceLang);
+    return categories.find((c) => norm(c) === wanted)
       ?? points.find((p) => wantedKey !== null && p.key === wantedKey)?.label
       ?? seriesNames.find((n) => norm(n) === wanted || withoutUnit(n) === wanted);
+  };
+  // Um nome só, ou vários separados por ponto e vírgula ("Fiscal; Estoque").
+  let highlights = [];
+  if (spec.highlight) {
+    const whole = findHighlight(spec.highlight);
+    highlights = whole !== undefined ? [whole] : String(spec.highlight).split(/\s*;\s*/).filter(Boolean).map(findHighlight).filter((h) => h !== undefined);
   }
+  const [highlight] = highlights;
 
   return {
     kind, categories, series,
+    labels: points.map((p) => p.written ?? p.label), // como está no arquivo, para citar no texto
     unit: spec.unit || units.find(Boolean) || '',
     type: types[0],
-    isTime, additive, total: additive ? seriesTotals : null,
+    isTime, regular, additive, total: additive ? seriesTotals : null,
     categoryCount: total, omitted, othersCount, granularity,
     aggregated: repeated || granularity ? how : undefined,
-    highlight, annotation: spec.annotation || '',
+    highlight, highlights, annotation: spec.annotation || '',
     tableRef: block.id, tableName: table.name || '', truncated: table.truncated || 0,
   };
 }
@@ -411,7 +495,9 @@ export function resolveTable(spec, sources, lang = 'pt-BR') {
   }
   const totalRows = rows.length;
   if (Number.isInteger(spec.top) && spec.top > 0) rows = rows.slice(0, spec.top);
-  const texts = rows.map((r) => indexes.map((i) => cellText(r[i])));
+  // Planilha sem formato guarda 2310: na tela, 2.310, como no título.
+  const grouped = new Set(indexes.filter((i) => table.columns[i].type === 'number' && isMeasure(table, i, sourceLang) && table.rows.some((r) => Math.abs(numberOf(r[i])) >= 2100 || (numberOf(r[i]) && Math.abs(numberOf(r[i])) < 1900))));
+  const texts = rows.map((r) => indexes.map((i) => (grouped.has(i) && /^-?\d{4,}$/.test(cellText(r[i])) && numberOf(r[i]) !== null ? formatNumber(r[i].value, sourceLang) : cellText(r[i]))));
   return {
     header: indexes.map((i) => table.columns[i].name),
     rows: texts,
@@ -540,8 +626,8 @@ export function tableFacts(table, lang = 'pt-BR') {
     const values = rows.map((r) => numberOf(r[i])).filter((v) => v !== null);
     if (!values.length) continue;
     const unit = seriesUnit(c);
-    if (isAdditive(c)) push(`soma de ${c.name}`, add(values), c.type, unit);
-    push(`média de ${c.name}`, add(values) / values.length, c.type, unit);
+    if (sumsUp(table, c)) push(`soma de ${c.name}`, add(values), c.type, unit);
+    if (!areAlternatives(table)) push(`média de ${c.name}`, add(values) / values.length, c.type, unit);
     push(`mínimo de ${c.name}`, values.reduce((a, b) => Math.min(a, b)), c.type, unit);
     push(`máximo de ${c.name}`, values.reduce((a, b) => Math.max(a, b)), c.type, unit);
   }
@@ -561,7 +647,7 @@ export function tableFacts(table, lang = 'pt-BR') {
     const list = [...groups.values()];
     if (list.length < rows.length) {
       push(`quantidade de ${columns[d].name} diferentes`, list.length, 'number', '');
-      [...list].sort((a, b) => b.rows.length - a.rows.length).slice(0, 60).forEach((g, rank) => push(`linhas com ${columns[d].name} = ${g.label}`, g.rows.length, 'number', '', (t) => t.includes(g.id), rank));
+      [...list].sort((a, b) => b.rows.length - a.rows.length).slice(0, 60).forEach((g, rank) => push(`linhas com ${columns[d].name} = ${g.label}`, g.rows.length, 'number', '', (t) => cites(t, g.id), rank));
     }
     for (const m of measures.filter((i) => isAdditive(columns[i])).slice(0, 4)) {
       const c = columns[m];
@@ -572,11 +658,12 @@ export function tableFacts(table, lang = 'pt-BR') {
       let running = 0;
       totals.slice(0, 60).forEach((g, position) => {
         running += g.total;
-        push(`${c.name} de ${g.label}`, g.total, c.type, unit, (t) => t.includes(g.id), position);
-        push(`participação de ${g.label} em ${c.name}`, (g.total / whole) * 100, 'percent', '%', (t) => t.includes(g.id), position);
+        push(`${c.name} de ${g.label}`, g.total, c.type, unit, (t) => cites(t, g.id), position);
+        if (!sumsUp(table, c)) return;
+        push(`participação de ${g.label} em ${c.name}`, (g.total / whole) * 100, 'percent', '%', (t) => cites(t, g.id), position);
         if ([2, 3, 4, 5, 10].includes(position + 1) && totals.length > position + 1) {
           const names = totals.slice(0, position + 1).map((x) => x.id);
-          const together = (t) => /maiores|principais|primeir|lideres|\btop\b|largest|biggest|leading|mayores/.test(t) || names.every((n) => t.includes(n));
+          const together = (t) => /maiores|principais|primeir|lideres|\btop\b|largest|biggest|leading|mayores/.test(t) || names.every((n) => cites(t, n));
           push(`${c.name} dos ${position + 1} maiores em ${columns[d].name}`, add([running]), c.type, unit, together);
           push(`participação dos ${position + 1} maiores em ${columns[d].name} (${c.name})`, (running / whole) * 100, 'percent', '%', together);
         }
@@ -605,5 +692,6 @@ export function tableFacts(table, lang = 'pt-BR') {
 function timeSeries(table, timeIndex, measureIndex, lang) {
   const block = { id: 'tmp', type: 'table', table };
   const chart = resolveChart({ kind: 'line', tableRef: 'tmp', category: table.columns[timeIndex].name, series: [table.columns[measureIndex].name] }, [{ lang, blocks: [block] }], lang);
-  return chart.categories.map((label, i) => ({ label, value: chart.series[0].values[i] })).filter((p) => p.value !== null);
+  if (!chart.regular) return [];
+  return chart.labels.map((label, i) => ({ label, value: chart.series[0].values[i] })).filter((p) => p.value !== null);
 }

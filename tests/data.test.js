@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inferColumn } from '../app/js/numbers.js';
-import { resolveChart, resolveTable, evalExpr, exprLiterals, tableFacts, timeKey, looksForecast, isAdditive } from '../app/js/data.js';
+import { resolveChart, resolveTable, evalExpr, exprLiterals, tableFacts, timeKey, looksForecast, isAdditive, areAlternatives, cites } from '../app/js/data.js';
 
 function source(header, rows, { lang = 'pt-BR', name = 'Tabela', truncated } = {}) {
   const cols = header.map((h, i) => inferColumn(rows.map((r) => r[i]), lang, h));
@@ -122,4 +122,38 @@ test('mês em "mm/aaaa" vira rótulo curto no eixo', () => {
   const s = source(['Mês', 'Horas'], [['01/2026', '10'], ['02/2026', '20'], ['03/2026', '30']]);
   const chart = resolveChart({ kind: 'line', tableRef: s[0]?.blocks?.[0]?.id ?? 'A1.b1', category: 'Mês', series: ['Horas'], highlight: '02/2026' }, s);
   assert.deepEqual(chart.categories, ['jan/26', 'fev/26', 'mar/26']);
+});
+
+test('alternativas: nem total, nem média, nem participação', () => {
+  const rows = [['Um', '460.000,00'], ['Dois', '1.200.000,00']];
+  const tables = [source(['Opção', 'Investimento (R$)'], rows), source(['Scenario', 'Investimento (R$)'], rows), source(['Item', 'Investimento (R$)'], rows, { name: 'Propuestas' }), source(['Item', 'Investimento (R$)'], [['Cenário A', '1,00'], ['Cenário B', '2,00']])];
+  for (const s of tables) {
+    const { table } = s[0].blocks[0];
+    assert.ok(areAlternatives(table));
+    assert.deepEqual(tableFacts(table, 'pt-BR').filter((f) => /^(soma|média|participação)/.test(f.label)), []);
+    assert.equal(chart({ kind: 'bar', category: table.columns[0].name, series: ['Investimento (R$)'] }, s).additive, false);
+  }
+  // Cenários contados se somam; seção com o nome vale para a tabela dentro dela.
+  assert.ok(!areAlternatives(source(['Módulo', 'Cenários previstos'], [['Vendas', '104'], ['Fiscal', '90']], { name: 'Cenários' })[0].blocks[0].table));
+  const { table } = source(['Item', 'Valor (R$)'], rows)[0].blocks[0];
+  assert.ok(areAlternatives({ ...table, section: 'Alternativas avaliadas' }));
+});
+
+test('série no tempo só com intervalo regular', () => {
+  const dated = (days) => source(['Data', 'Horas'], days.map((d, i) => [d, String(i + 4)]));
+  const regular = (days) => chart({ kind: 'line', category: 'Data', series: ['Horas'] }, dated(days)).regular;
+  const events = ['12/01/2026', '14/03/2026', '02/06/2026', '19/08/2026', '23/10/2026'];
+  assert.equal(regular(events), false);
+  assert.ok(!tableFacts(dated(events)[0].blocks[0].table, 'pt-BR').some((f) => /variação/.test(f.label)));
+  assert.equal(regular(['05/01/2026', '12/01/2026', '19/01/2026', '26/01/2026']), true);
+  assert.equal(regular(['08/01/2026', '09/01/2026', '12/01/2026', '13/01/2026', '14/01/2026']), true); // fim de semana
+  assert.equal(regular(['31/01/2026', '28/02/2026', '31/03/2026']), true);
+  const week = chart({ kind: 'line', category: 'Data', series: ['Horas'] }, dated(['05/01/2026', '12/01/2026', '19/01/2026']));
+  assert.deepEqual(week.categories, ['05/01', '12/01', '19/01']);
+  assert.deepEqual(week.labels, ['05/01/2026', '12/01/2026', '19/01/2026']);
+});
+
+test('nome citado no singular ou no plural', () => {
+  assert.ok(cites('duas falhas de disco somaram', 'Falha de disco'));
+  assert.ok(!cites('falha de energia', 'Falha de disco'));
 });

@@ -53,6 +53,7 @@ export async function extractFiles(files, onProgress = () => {}, { startIndex = 
 
 function createContext(source, onProgress) {
   let dropped = 0;
+  let headings = [];
   return {
     source,
     onProgress,
@@ -73,6 +74,9 @@ function createContext(source, onProgress) {
       }
       const { type, loc, ...rest } = block;
       const added = { id: `${source.id}.b${source.blocks.length + 1}`, type, loc, ...rest };
+      if (type === 'heading') headings = [...headings.filter((h) => h.level < (rest.level || 1)), { level: rest.level || 1, text: rest.text }];
+      // A tabela sabe sob que títulos está: "Opções" muda o que se pode fazer com os valores dela.
+      else if (rest.table && headings.length) rest.table.section = headings.map((h) => h.text).join(' / ');
       source.blocks.push(added);
       return added;
     },
@@ -497,7 +501,7 @@ async function readDocx(bytes, ctx) {
   if (images) ctx.warn(`${plural(images, 'imagem não foi lida', 'imagens não foram lidas')}: só texto e tabelas são usados.`);
 }
 
-const shorten = (text, max = 60) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+const shorten = (text, max = 90) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 function htmlText(node) {
   const copy = node.cloneNode(true);
@@ -919,9 +923,9 @@ async function readText(bytes, ctx) {
     const start = i;
     while (i < lines.length && lines[i].trim()) i++;
     let chunk = lines.slice(start, i);
-    // A primeira linha, sozinha e sem ponto, dá nome ao arquivo.
-    if (withTitles && start === first && chunk.length === 1 && chunk[0].trim().length <= 90 && !/[.;,:]$/.test(chunk[0].trim())) {
+    if (start === first && namesText(lines, start)) {
       ctx.add({ type: 'heading', level: 1, loc: `linha ${start + 1}`, text: clean(chunk[0]) });
+      i = start + 1;
       continue;
     }
     if (withTitles && glued(start)) {
@@ -946,6 +950,8 @@ async function readText(bytes, ctx) {
     const isNumberedList = chunk.filter((l) => NUMBERED.test(l)).length > 1;
     for (const line of chunk) {
       const marker = BULLET.test(line) ? BULLET : isNumberedList && NUMBERED.test(line) ? NUMBERED : null;
+      // "Data: ..." e "Participantes: ..." são linhas do autor, não a continuação da frase.
+      if (!marker && !items.length && paragraph.length && LABELLED.test(line)) flush();
       if (marker) {
         if (paragraph.length) flush();
         items.push(line.replace(marker, ''));
@@ -954,6 +960,20 @@ async function readText(bytes, ctx) {
     }
     flush();
   }
+}
+
+const LABELLED = /^\s*\p{Lu}[\p{L} ]{1,30}: \S/u;
+/**
+ * A primeira linha dá nome ao texto: curta, sem ponto final, e a quebra depois dela é do autor. Num parágrafo quebrado por largura,
+ * a palavra seguinte não caberia na linha.
+ */
+function namesText(lines, at) {
+  const line = lines[at].trim();
+  if (line.length > 90 || /[.;,:]$/.test(line) || LABELLED.test(line) || BULLET.test(line) || NUMBERED.test(line) || !lines.slice(at + 1).some((l) => l.trim())) return false;
+  const next = lines[at + 1]?.trim();
+  if (!next || LABELLED.test(next) || isPlainTitle(line)) return true;
+  const width = Math.max(...lines.map((l) => l.trimEnd().length));
+  return !/^\p{Ll}/u.test(next) && line.length + 1 + next.split(/\s/)[0].length <= width;
 }
 
 /** Título em texto puro: linha isolada, curta, em maiúsculas ou numerada ("2. Escopo"). */

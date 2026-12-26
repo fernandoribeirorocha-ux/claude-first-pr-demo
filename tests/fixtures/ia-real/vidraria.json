@@ -1,0 +1,259 @@
+{
+ "historia": {
+  "title": "Prontidão para a entrada em produção do ERP na Vidraria Santa Clara",
+  "subtitle": "Comitê executivo, 18/12/2026",
+  "structure": "report",
+  "gaps": [
+   "O material não diz quanto custa adiar a data nem propõe uma data alternativa.",
+   "O material não detalha o que compõe os R$ 86 mil do suporte assistido.",
+   "O material não traz as datas das três sessões de treinamento do turno da noite.",
+   "O material não explica por que o congelamento de customizações vai até março de 2027."
+  ],
+  "slides": [
+   {
+    "id": "s1",
+    "type": "cover",
+    "title": "Prontidão para a entrada em produção do ERP na Vidraria Santa Clara",
+    "refs": [
+     "A1.b1",
+     "A1.b2"
+    ],
+    "proof": "nome do projeto, comitê e data"
+   },
+   {
+    "id": "s2",
+    "type": "kpi",
+    "title": "A entrada em 02/02/2027 se mantém se Fiscal e Estoque fecharem as pendências",
+    "kicker": "Recomendação",
+    "refs": [
+     "A1.b4"
+    ],
+    "proof": "412 de 480 cenários aprovados, data de entrada em produção e prazo de 22/01/2027 para as pendências"
+   },
+   {
+    "id": "s3",
+    "type": "chart",
+    "title": "Fiscal e Estoque concentram 50 dos 68 cenários reprovados",
+    "kicker": "Teste integrado",
+    "refs": [
+     "A2.b1",
+     "A1.b6"
+    ],
+    "proof": "barras de cenários reprovados por módulo, Fiscal e Estoque em destaque",
+    "calc": [
+     {
+      "text": "50",
+      "expr": "31+19",
+      "note": "reprovados de Fiscal e Estoque"
+     },
+     {
+      "text": "68",
+      "expr": "480-412",
+      "note": "total de cenários reprovados"
+     }
+    ]
+   },
+   {
+    "id": "s4",
+    "type": "kpi",
+    "title": "A terceira carga deixou de fora 640 itens sem unidade de medida",
+    "kicker": "Migração de dados",
+    "refs": [
+     "A1.b8"
+    ],
+    "proof": "itens e fornecedores migrados, itens que ficaram de fora e duração da carga contra a janela"
+   },
+   {
+    "id": "s5",
+    "type": "table",
+    "title": "Os três riscos abertos vencem antes da entrada em produção",
+    "kicker": "Riscos",
+    "refs": [
+     "A1.b10",
+     "A1.b4"
+    ],
+    "proof": "tabela com risco, impacto, responsável e prazo, de 08/01 a 22/01/2027"
+   },
+   {
+    "id": "s6",
+    "type": "blocks",
+    "title": "O comitê precisa tomar três decisões hoje",
+    "kicker": "Decisões",
+    "refs": [
+     "A1.b12"
+    ],
+    "proof": "data de entrada, R$ 86 mil de suporte assistido e congelamento de customizações"
+   },
+   {
+    "id": "s7",
+    "type": "closing",
+    "title": "Cumprir os prazos de janeiro sustenta a data de 02/02/2027",
+    "kicker": "Próximos passos",
+    "refs": [
+     "A1.b4",
+     "A1.b10",
+     "A1.b14"
+    ],
+    "proof": "recomendação e ações de Marina Prado, João Teles e Rita Campos com os prazos"
+   }
+  ]
+ },
+ "corpos": {
+  "slides": [
+   {
+    "id": "s2",
+    "type": "kpi",
+    "refs": [
+     "A1.b4"
+    ],
+    "kpis": [
+     {
+      "value": "412 de 480",
+      "label": "cenários aprovados",
+      "context": "teste integrado"
+     },
+     {
+      "value": "22/01/2027",
+      "label": "prazo de Fiscal e Estoque",
+      "context": "condição para manter a data"
+     },
+     {
+      "value": "02/02/2027",
+      "label": "entrada em produção",
+      "context": "data marcada"
+     }
+    ],
+    "notes": "Nossa recomendação é manter a data. Ela tem uma condição: Fiscal e Estoque precisam fechar o que está pendente até 22 de janeiro. O teste integrado já terminou, e a maior parte dos cenários passou. Os próximos slides mostram onde está o que falta."
+   },
+   {
+    "id": "s3",
+    "type": "chart",
+    "refs": [
+     "A2.b1",
+     "A1.b6"
+    ],
+    "chart": {
+     "kind": "bar",
+     "tableRef": "A2.b1",
+     "category": "Módulo",
+     "series": [
+      "Reprovados"
+     ],
+     "sort": "desc",
+     "highlight": "Fiscal"
+    },
+    "takeaway": "Fiscal e Estoque somam 50 de 68; os outros quatro módulos somam 18, sem impacto no faturamento.",
+    "calc": [
+     {
+      "text": "50",
+      "expr": "31+19",
+      "note": "reprovados de Fiscal e Estoque"
+     },
+     {
+      "text": "68",
+      "expr": "480-412",
+      "note": "total de cenários reprovados"
+     },
+     {
+      "text": "18",
+      "expr": "6+5+4+3",
+      "note": "reprovados dos outros quatro módulos"
+     }
+    ],
+    "notes": "Olhem as duas primeiras barras. No Fiscal, quase tudo que falhou está em nota de devolução. No Estoque, as falhas estão ligadas à contagem cíclica. Nos demais módulos as falhas são pontuais."
+   },
+   {
+    "id": "s4",
+    "type": "kpi",
+    "refs": [
+     "A1.b8",
+     "A1.b10"
+    ],
+    "kpis": [
+     {
+      "value": "640",
+      "label": "itens de fora",
+      "context": "sem unidade de medida"
+     },
+     {
+      "value": "18.240",
+      "label": "itens migrados",
+      "context": "terceira carga"
+     },
+     {
+      "value": "3.115",
+      "label": "fornecedores migrados",
+      "context": "terceira carga"
+     },
+     {
+      "value": "9 horas",
+      "label": "duração da carga",
+      "context": "janela de 14 horas"
+     }
+    ],
+    "notes": "A carga coube na janela com folga. O que falta é cadastro: sem unidade de medida, o item não entra e o pedido de compra não abre. João Teles é quem completa esse cadastro."
+   },
+   {
+    "id": "s5",
+    "type": "table",
+    "refs": [
+     "A1.b10",
+     "A1.b4"
+    ],
+    "table": {
+     "tableRef": "A1.b10",
+     "columns": [
+      "Risco",
+      "Impacto",
+      "Responsável",
+      "Prazo"
+     ],
+     "sortBy": "Prazo",
+     "sort": "asc"
+    },
+    "takeaway": "O último prazo é 22/01/2027; a entrada em produção é em 02/02/2027.",
+    "notes": "Cada risco tem um responsável e uma data. O primeiro a vencer é o cadastro dos itens, em 8 de janeiro. Uma semana depois vem o CFOP das devoluções, que hoje faria a SEFAZ rejeitar a nota. O treinamento do turno da noite fecha a lista, no mesmo dia do prazo de Fiscal e Estoque."
+   },
+   {
+    "id": "s6",
+    "type": "blocks",
+    "refs": [
+     "A1.b12"
+    ],
+    "blocks": [
+     {
+      "label": "Data",
+      "text": "Manter ou adiar 02/02/2027"
+     },
+     {
+      "label": "Suporte assistido",
+      "text": "Autorizar R$ 86 mil por seis semanas"
+     },
+     {
+      "label": "Customizações",
+      "text": "Congelar novas até março de 2027"
+     }
+    ],
+    "notes": "Precisamos sair daqui com três respostas. A primeira é a data, e nossa recomendação vocês já viram. A segunda é a verba do suporte assistido. A terceira é não abrir novas customizações até março."
+   },
+   {
+    "id": "s7",
+    "type": "closing",
+    "refs": [
+     "A1.b4",
+     "A1.b10",
+     "A1.b12",
+     "A1.b14"
+    ],
+    "bullets": [
+     "João Teles completa o cadastro dos itens até 08/01",
+     "Marina Prado conduz os retestes do Fiscal até 15/01",
+     "Rita Campos treina o turno da noite até 22/01"
+    ],
+    "nextStep": "Decidir hoje se a data de 02/02/2027 fica mantida",
+    "notes": "O caminho até a entrada em produção passa por três pessoas e três datas. A recomendação de manter a data vale enquanto Fiscal e Estoque fecharem as pendências até 22 de janeiro. O material não nomeia um responsável pelas pendências de Estoque, e convém definir isso nesta reunião.",
+    "issue": "O material não nomeia responsável pelas pendências de Estoque, que são condição para manter a data."
+   }
+  ]
+ }
+}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inferColumn } from '../app/js/numbers.js';
-import { checkDeck, finiteVerb } from '../app/js/check.js';
+import { checkDeck } from '../app/js/check.js';
 import {
   storyline, bodies, reviseSlide, normalizeDeck, heuristicDeck, promptStoryline, promptBodies, selectBlocks, sentences, PROMPT_BYTES,
 } from '../app/js/plan.js';
@@ -56,7 +56,10 @@ for (const mode of ['read', 'live']) {
     assert.ok(titles.some((t) => /^Realizado ficou 5,2% abaixo do orçado$/.test(t)), titles.join('\n'));
     assert.equal(deck.slides[0].type, 'cover');
     assert.equal(deck.slides.at(-1).type, 'closing');
-    assert.match(deck.slides.at(-1).nextStep, /homologar/);
+    assert.equal(deck.slides.at(-1).title, 'Recomendamos homologar um segundo fornecedor até agosto');
+    assert.deepEqual(deck.slides.at(-1).bullets, ['A negociação do contrato da Alfa precisa começar em julho.']);
+    assert.equal(deck.slides.at(-1).kicker, 'Recomendações');
+    assert.equal(deck.slides.at(-1).nextStep, undefined);
     const line = deck.slides.find((s) => s.chart?.kind === 'column' || s.chart?.kind === 'line');
     assert.deepEqual(line.chart.forecastSeries, ['Orçado (R$)']);
     for (const s of deck.slides.slice(1)) assert.match(s.notes, /Fonte: /, s.title);
@@ -66,8 +69,8 @@ for (const mode of ['read', 'live']) {
 test('heuristicDeck usa só frases do documento, sem inventar recomendação', () => {
   const plain = [{ ...doc, blocks: doc.blocks.slice(0, 4) }];
   const deck = heuristicDeck(plain, {});
-  assert.equal(deck.slides.at(-1).nextStep, undefined);
-  assert.ok(deck.gaps.some((g) => /não trazem recomendação/.test(g)));
+  assert.ok(!deck.slides.some((s) => s.type === 'closing' || s.nextStep));
+  assert.ok(deck.gaps.some((g) => /não têm seção de recomendação/.test(g)));
 });
 
 test('heuristicDeck respeita a quantidade pedida e registra o que saiu', () => {
@@ -98,17 +101,19 @@ test('empate e valores negativos não viram afirmação falsa', () => {
   assert.ok(!heuristicDeck(loss, {}).slides.some((s) => /concentra/.test(s.title)));
 });
 
-test('seção com nome de afirmação vira número grande; frase neutra não entra nas conclusões', () => {
+test('PowerPoint de origem: título de slide é mantido, e as notas do apresentador continuam nas notas', () => {
   const slides = [{ id: 'A1', name: 'notas_2025.pptx', lang: 'pt-BR', warnings: [], blocks: [
     { id: 'A1.b1', type: 'heading', level: 1, loc: 'slide 1', text: 'Resultado de março' },
     { id: 'A1.b2', type: 'para', loc: 'slide 1', text: 'Área de compras' },
     { id: 'A1.b3', type: 'heading', level: 2, loc: 'slide 2', text: 'O prazo caiu para 42 dias' },
     { id: 'A1.b4', type: 'list', loc: 'slide 2', items: ['Menos atrasos', 'Mais previsibilidade', 'Mais entregas'] },
+    { id: 'A1.b5', type: 'para', loc: 'slide 2, notas', text: 'Citar o caso do aço.' },
   ] }];
   const deck = heuristicDeck(slides, {});
-  const kpi = deck.slides.find((s) => s.type === 'kpi');
-  assert.deepEqual([kpi.kpis[0].value, kpi.kpis[0].label], ['42 dias', 'Prazo']);
-  assert.deepEqual(deck.slides.at(-1).bullets, ['O prazo caiu para 42 dias.']);
+  const slide = deck.slides.at(-1);
+  assert.equal(slide.title, 'O prazo caiu para 42 dias');
+  assert.deepEqual(slide.bullets, ['Menos atrasos', 'Mais previsibilidade', 'Mais entregas']);
+  assert.match(slide.notes, /Citar o caso do aço/);
   assert.deepEqual(checkDeck(deck, slides, null, {}).filter((f) => f.level === 'block'), []);
 });
 
@@ -190,7 +195,7 @@ test('conteúdo do arquivo não fecha a marca das fontes', () => {
 test('prompt dos corpos pede só os slides indicados', () => {
   const deck = heuristicDeck(sources, {});
   const p = promptBodies(deck, sources, { mode: 'live' }, ['s3']);
-  assert.ok(p.includes('exatamente os 1 slides') && p.includes('"id":"s3"') && !/^\{"id":"s4"/m.test(p));
+  assert.ok(p.includes('com o slide pedido e o mesmo id') && p.includes('"id":"s3"') && !/^\{"id":"s4"/m.test(p));
   assert.ok(p.includes('nunca mais de 40'));
   assert.match(promptBodies(deck, sources, {}), /^\{"id":"s4"/m);
 });
@@ -324,10 +329,6 @@ test('reviseSlide muda só o slide pedido e guarda o pedido', async () => {
   await assert.rejects(reviseSlide(ai, deck, 's3', '  ', sources, {}), /Escreva o que deve mudar/);
 });
 
-test('títulos criados pelas regras têm verbo conjugado', () => {
-  for (const s of heuristicDeck(sources, {}).slides.slice(1)) assert.equal(finiteVerb(s.title), 'yes', s.title);
-});
-
 // ---------------------------------------------------------------- relatório de situação do projeto
 
 const heading = (id, text, level = 1) => ({ id, type: 'heading', level, loc: `seção ${text}`, text });
@@ -346,52 +347,125 @@ const status = [{
     { id: 'A1.b10', type: 'list', loc: 'seção Próximos passos', items: ['Caio Dias corrige os defeitos fiscais até 30/06/2026.', 'Lia Costa treina os usuários-chave de Estoque até 26/06/2026.', 'O comitê decide sobre a contratação de um consultor fiscal adicional, ao custo de R$ 96.000,00, em 12/06/2026.'] },
   ],
 }];
-const closingOf = (items, mode) => heuristicDeck([{ ...status[0], blocks: status[0].blocks.map((b) => (b.type === 'list' ? { ...b, items } : b)) }], { mode }).slides.at(-1);
-const ACTIONS = ['Caio Dias corrige os defeitos.', 'Lia Costa treina a equipe.', 'Ana Reis revisa o plano.', 'Davi Luz publica o manual.', 'Eva Melo valida os testes.', 'Ivo Pires encerra o contrato.'];
+
+const text = (name, ...blocks) => [{ id: 'A1', name, lang: 'pt-BR', warnings: [], blocks: blocks.map((b, i) => ({ ...b, id: `A1.b${i + 1}` })) }];
+const list = (...items) => ({ type: 'list', loc: 'lista', items });
+const contentOf = (deck) => deck.slides.filter((s) => s.type !== 'cover');
+const blocksOf = (deck, src, mode) => checkDeck(deck, src, null, { mode }).filter((f) => f.level === 'block');
+
+// ---------------------------------------------------------------- extrato fiel: o texto do autor, sem interpretação
 
 for (const mode of ['read', 'live']) {
-  test(`fecho (${mode}): o título conta o item do painel e a decisão vai para o painel`, () => {
+  test(`fecho (${mode}): a seção de próximos passos entra inteira, na ordem, com o título do autor`, () => {
     const deck = heuristicDeck(status, { mode });
     const closing = deck.slides.at(-1);
-    assert.equal(closing.title, 'O material propõe três próximos passos');
-    assert.equal(closing.bullets.length, 2);
-    assert.match(closing.nextStep, /^O comitê decide/);
-    assert.deepEqual(checkDeck(deck, status, null, { mode }).filter((f) => f.level === 'block'), []);
+    assert.deepEqual([closing.type, closing.title, closing.nextStep], ['closing', 'Próximos passos', undefined]);
+    assert.deepEqual(closing.bullets, status[0].blocks.at(-1).items);
+    assert.deepEqual(blocksOf(deck, status, mode), []);
   });
 
-  test(`fecho (${mode}): com ou sem decisão, contagem confere com a tela`, () => {
-    for (const [n, word] of [[2, 'dois'], [4, 'quatro']]) {
-      const closing = closingOf(ACTIONS.slice(0, n), mode);
-      assert.equal(closing.title, `O material propõe ${word} próximos passos`);
-      assert.equal(closing.bullets.length + 1, n);
+  test(`fecho (${mode}): decisão em aberto fica como o autor escreveu, mesmo com outra seção depois`, () => {
+    const src = text('a.docx', heading('', 'Prontidão'), heading('', 'O que precisa ser decidido hoje', 2), list('Manter ou adiar a data.', 'Autorizar R$ 86 mil.'), heading('', 'Quem faz o quê', 2), para('', 'Ana Reis conduz os testes. João Teles completa o cadastro.'));
+    const deck = heuristicDeck(src, { mode });
+    assert.deepEqual([deck.slides.at(-1).title, deck.slides.at(-1).bullets], ['O que precisa ser decidido hoje', ['Manter ou adiar a data.', 'Autorizar R$ 86 mil.']]);
+    assert.deepEqual(blocksOf(deck, src, mode), []);
+  });
+
+  test(`fecho (${mode}): só a frase que o autor rotulou como decisão ou próximo passo vai ao painel, inteira`, () => {
+    const src = text('a.docx', heading('', 'Relatório'), heading('', 'Recomendação', 2), para('', 'Trocar o fornecedor. A troca leva dois meses. Decisão pedida: aprovar o contrato até 12/06/2026.'));
+    const closing = heuristicDeck(src, { mode }).slides.at(-1);
+    assert.equal(closing.nextStep, 'Decisão pedida: aprovar o contrato até 12/06/2026.');
+    assert.deepEqual(closing.bullets, ['Trocar o fornecedor.', 'A troca leva dois meses.']);
+  });
+
+  test(`texto (${mode}): frase que começa por pronome não se separa da anterior`, () => {
+    const filler = 'A conferência de preço exige três planilhas, duas aprovações e um telefonema para o fornecedor em cada pedido.';
+    const src = text('a.docx', heading('', 'Relatório'), heading('', 'Nossa recomendação', 2), para('', `${filler} ${filler.replace('preço', 'prazo')} Começar pela revisão dos parâmetros. Ela traz a maior redução em três meses. ${filler.replace('preço', 'saldo')}`));
+    for (const s of contentOf(heuristicDeck(src, { mode }))) {
+      const said = [s.title, ...(s.bullets || [])];
+      const at = said.findIndex((x) => /^Ela traz/.test(x));
+      if (at >= 0) assert.match(said[at - 1], /^Começar pela revisão/);
     }
-    assert.equal(closingOf(ACTIONS, mode).title, 'O material propõe seis próximos passos; quatro aparecem aqui');
-    // A frase que só anuncia a lista não vira item.
-    const intro = [{ ...status[0], blocks: status[0].blocks.flatMap((b) => (b.type === 'list' ? [para('A1.b11', 'Próximas ações do time:'), b] : [b])) }];
-    const closing = heuristicDeck(intro, { mode }).slides.at(-1);
-    assert.ok(![...closing.bullets, closing.nextStep].some((x) => /:$/.test(x)));
-    assert.equal(closing.title, 'O material propõe três próximos passos');
   });
 
-  test(`número em destaque (${mode}): o rótulo é o substantivo do número, nunca o nome da seção`, () => {
-    const only = (text) => heuristicDeck([{ ...status[0], blocks: [heading('A1.b1', 'Resumo executivo'), para('A1.b2', text), ...status[0].blocks.slice(2)] }], { mode });
-    for (const deck of [heuristicDeck(status, { mode }), only('O maior risco é a localização fiscal, que acumula 14 defeitos abertos.'), only('A localização fiscal acumula hoje um total de 14.')]) {
-      for (const s of deck.slides) for (const k of s.kpis || []) assert.notEqual(k.label, 'Resumo executivo');
+  test(`texto (${mode}): título é a primeira frase que se sustenta sozinha, ou o título da seção`, () => {
+    const titleOf = (body, name = 'Migração de dados') => { const s = contentOf(heuristicDeck(text('a.docx', heading('', 'Relatório'), heading('', name, 2), para('', body)), { mode }))[0]; return [s.title, s.bullets]; };
+    assert.deepEqual(titleOf('A carga migrou 18.240 itens. Ficaram de fora 640 itens.'), ['A carga migrou 18.240 itens', ['Ficaram de fora 640 itens.']]);
+    for (const first of ['Ela traz a maior redução.', 'Isso custa R$ 9 mil.', 'Quanto custa parar?', 'A partir de abril ficou abaixo do previsto.', 'Revisão dos parâmetros de compra.']) {
+      assert.deepEqual(titleOf(`${first} O time conferiu os dados.`), ['Migração de dados', [first, 'O time conferiu os dados.']], first);
     }
-    const kpi = only('O maior risco é a localização fiscal, que acumula 14 defeitos abertos.').slides.flatMap((s) => s.kpis || []).find((k) => k.value === '14');
-    assert.equal(kpi?.label, 'Defeitos abertos');
+    // Uma frase só: fica no corpo, sem repetir no título.
+    assert.deepEqual(titleOf('A carga migrou 18.240 itens.'), ['Migração de dados', ['A carga migrou 18.240 itens.']]);
   });
 
-  test(`frase solta (${mode}): vai para o gráfico da seção ou divide o slide em partes iguais`, () => {
-    const deck = heuristicDeck(status, { mode });
-    assert.ok(!deck.slides.some((s) => s.title === 'Compras e Vendas terminaram a configuração'));
-    assert.match(deck.slides.find((s) => s.chart?.series.length === 2).takeaway, /Fiscal está 23 pontos percentuais atrás/);
-    const risks = deck.slides.find((s) => s.kicker === 'Riscos');
-    assert.equal(risks.title, 'O documento aponta dois riscos');
-    assert.equal(risks.bullets.length, 2);
-    assert.ok(!checkDeck(deck, status, null, { mode }).some((f) => f.rule === 'R5'));
+  test(`texto (${mode}): número da prosa nunca vira número gigante, nem frase-modelo`, () => {
+    const src = text('m.docx', heading('', 'Relatório'), heading('', 'Migração', 2), para('', 'O cadastro tem 4.312 registros duplicados. A migração atingiu 81% dos registros, abaixo da meta de 95%.'), heading('', 'Riscos', 2), list('O fornecedor não confirmou a data.', 'O inventário coincide com a virada.', 'Duas customizações seguem sem especificação.'));
+    const deck = heuristicDeck(src, { mode });
+    assert.ok(!deck.slides.some((s) => s.kpis));
+    assert.doesNotMatch(deck.slides.map((s) => s.title).join('\n'), /O documento|O material|aponta|propõe|trata de/);
+    assert.deepEqual(contentOf(deck).map((s) => s.title), ['O cadastro tem 4.312 registros duplicados', 'Riscos']);
   });
 }
+
+test('ao vivo: seção longa mostra as primeiras frases, guarda o resto nas notas e avisa; risco nunca é cortado', () => {
+  const words = (name) => Array.from({ length: 8 }, (_, i) => `A etapa ${i + 1} de ${name} exige duas aprovações, uma planilha e um telefonema para o fornecedor antes de seguir.`);
+  const src = text('a.docx', heading('', 'Relatório'), heading('', 'Fluxo atual', 2), para('', words('compra').join(' ')), heading('', 'Riscos', 2), para('', words('carga').join(' ')));
+  const deck = heuristicDeck(src, { mode: 'live' });
+  const screen = contentOf(deck).flatMap((s) => [`${s.title}.`, ...s.bullets]);
+  const notes = deck.slides.map((s) => s.notes).join(' ');
+  for (const w of words('carga')) assert.ok(screen.includes(w), w);
+  const down = words('compra').filter((w) => !screen.includes(w));
+  assert.ok(down.length && down.every((w) => notes.includes(w)));
+  assert.ok(deck.moved.some((m) => m.includes('Fluxo atual') && m.includes(`${down.length} frases ficaram só nas notas`)), deck.moved.join('\n'));
+  assert.deepEqual(blocksOf(deck, src, 'live'), []);
+});
+
+test('sumário: o do autor, se existir; senão, títulos de slides que já são frases', () => {
+  const own = heuristicDeck(status, {}).slides[1];
+  assert.deepEqual([own.type, own.title], ['summary', 'O projeto está 68% concluído contra 74% planejados']);
+  const parts = Array.from({ length: 8 }, (_, i) => [heading('', `Parte ${'ABCDEFGH'[i]}`, 2), para('', `A área ${'ABCDEFGH'[i]} fechou o mês no prazo. O time conferiu os dados.`)]).flat();
+  const deck = heuristicDeck(text('a.docx', heading('', 'Relatório'), ...parts), {});
+  const summary = deck.slides[1];
+  assert.equal(summary.title, 'Resumo');
+  const titles = deck.slides.slice(2).map((s) => `${s.title}.`);
+  assert.equal(summary.bullets.length, 5);
+  for (const b of summary.bullets) assert.ok(titles.includes(b), b);
+});
+
+test('título copiado do arquivo: avisa que é assunto; editado, volta a valer a regra inteira', () => {
+  const src = text('a.docx', heading('', 'Relatório'), heading('', 'Prazo de entrega', 2), para('', 'O prazo passou de 2 para 5 dias. Clientes reclamaram.'), heading('', 'Riscos da virada', 2), list('O inventário coincide com a virada.', 'Falta um analista fiscal.'));
+  const deck = heuristicDeck(src, {});
+  const [first, second] = contentOf(deck);
+  const levels = () => checkDeck(deck, src, null, {}).filter((f) => ['R3', 'R5'].includes(f.rule) && f.level !== 'report').map((f) => `${f.slideId} ${f.rule} ${f.level}`);
+  assert.deepEqual([first.verbatim, second.verbatim], ['sentence', 'heading']);
+  assert.deepEqual(levels().filter((l) => !/R5 warn/.test(l)), [`${second.id} R3 warn`]);
+  second.title = 'Perigos da virada';
+  first.title = 'O prazo passou de 3 para 5 dias';
+  assert.ok(levels().includes(`${second.id} R3 block`));
+  assert.ok(levels().includes(`${first.id} R5 block`));
+  // A marca não vem de fora: a resposta da IA passa por normalizeDeck, que só conhece os campos dela.
+  assert.equal(normalizeDeck({ slides: [{ type: 'blocks', title: 'Riscos da virada', verbatim: 'heading', bullets: ['x'] }] }, {}, src).slides.at(-1).verbatim, undefined);
+});
+
+test('tabela curta do documento aparece inteira, com título que é uma ordem', () => {
+  const src = text('a.docx', heading('', 'Estoque'), heading('', 'Caminhos possíveis', 2), para('', 'A diretoria pediu três caminhos.'), table('', 'Caminhos', 'tabela 1', ['Alternativa', 'Redução esperada', 'Prazo', 'Custo'], [['Revisar parâmetros', 'R$ 4,1 milhões', '3 meses', 'R$ 60 mil'], ['Vender lotes', 'R$ 1,8 milhão', '2 meses', 'R$ 25 mil'], ['Trocar o sistema', 'R$ 2,5 milhões', '9 meses', 'R$ 900 mil']]));
+  for (const mode of ['read', 'live']) {
+    const slide = heuristicDeck(src, { mode }).slides.find((s) => s.table);
+    assert.deepEqual(slide.table.columns, ['Alternativa', 'Redução esperada', 'Prazo', 'Custo']);
+    assert.equal(slide.title, 'Revisar parâmetros tem o maior valor em Redução esperada: R$ 4,1 milhões');
+  }
+});
+
+test('série no tempo: entra a coluna que mais mudou, some ou não; menos de 1% é estável', () => {
+  const months = Array.from({ length: 11 }, (_, i) => ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov'][i] + '/2026');
+  const series = (header, f) => [{ id: 'A1', name: 'saldo.csv', lang: 'pt-BR', warnings: [], blocks: [table('A1.b1', 'saldo', 'saldo.csv', header, months.map((m, i) => [m, ...f(i)]))] }];
+  const both = heuristicDeck(series(['Mês', 'Saídas (R$ mil)', 'Saldo de estoque (R$ mil)'], (i) => [String(8110 - (i === 10 ? 5 : 0)), String(22620 + i * 498)]), { mode: 'live' });
+  assert.deepEqual(both.slides[1].chart.series, ['Saldo de estoque (R$ mil)']);
+  assert.match(both.slides[1].title, /passou de R\$ 22\.620 mil .*jan\/2026.* R\$ 27\.600 mil .*nov\/2026/);
+  assert.equal(both.slides[1].takeaway, 'Alta de 22% no período.');
+  const flat = heuristicDeck(series(['Mês', 'Saídas (R$ mil)'], (i) => [String(8110 - (i === 10 ? 5 : 0))]), {});
+  assert.match(flat.slides[1].title, /^Saídas ficaram estáveis: R\$ 8\.110 mil em jan\/2026 e R\$ 8\.105 mil em nov\/2026$/);
+});
 
 test('previsto e realizado que não se somam: o gráfico compara as duas colunas', () => {
   const deck = heuristicDeck(status, {});
@@ -415,11 +489,6 @@ test('concordância: coluna no plural pede verbo no plural', () => {
   assert.doesNotMatch(hours + areas, /(Horas \w+|Vendas|Peças) (ficou|soma|passou|registra|concentra|lidera)\b/);
 });
 
-test('título cortado de uma enumeração fecha com "e"', () => {
-  const s = [{ id: 'A1', name: 'p.docx', lang: 'pt-BR', warnings: [], blocks: [heading('A1.b1', 'Processos'), heading('A1.b2', 'Compra direta', 2), para('A1.b3', 'O processo leva 7 dias, consome 113 horas por mês e envolve pessoas de diferentes departamentos que precisam aprovar manualmente cada uma das etapas.'), para('A1.b4', 'A aprovação passa por muitas mesas. O pedido volta quando falta um documento.')] }];
-  assert.ok(heuristicDeck(s, {}).slides.some((x) => x.title === 'O processo leva 7 dias e consome 113 horas por mês'));
-});
-
 // ---------------------------------------------------------------- dois valores na mesma frase
 
 const COSTS = [['Suprimentos', '420.000,00', '398.500,50'], ['Vendas', '310.000,00', '352.780,00'], ['Finanças', '280.000,00', '274.300,00'], ['Fiscal', '190.000,00', '268.940,00'], ['Produção', '350.000,00', '341.000,00']];
@@ -435,28 +504,6 @@ for (const mode of ['read', 'live']) {
     assert.deepEqual(checkDeck(deck, src, null, { mode }).filter((f) => f.level === 'block'), []);
   });
 
-  test(`seções curtas (${mode}): o problema com número vira título e os blocos trazem o texto que o prova`, () => {
-    const src = [{ id: 'A1', name: 'textil.docx', lang: 'pt-BR', warnings: [], blocks: [
-      heading('A1.b0', 'Migração do ERP'), heading('A1.b1', 'Integrações'), para('A1.b2', 'A integração com o WMS falhou em 6 dos 22 cenários porque o código de unidade de medida não é convertido. A integração bancária foi homologada em 11/09/2026.'),
-      heading('A1.b3', 'Equipe'), para('A1.b4', 'Marta Nogueira assume a frente de Suprimentos a partir de 01/10/2026.')] }];
-    const deck = heuristicDeck(src, { mode });
-    const slide = deck.slides.find((s) => s.blocks?.length === 2);
-    assert.equal(slide.title, 'A integração com o WMS falhou em 6 dos 22 cenários');
-    assert.match(slide.blocks[0].text, /falhou em 6 dos 22 cenários/);
-    assert.match(slide.blocks[0].text, /homologada em 11\/09\/2026/);
-    assert.ok(!checkDeck(deck, src, null, { mode }).some((f) => f.rule === 'R5'));
-  });
-
-  test(`número em destaque (${mode}): contagem leva o substantivo; valor com unidade leva o sujeito`, () => {
-    const label = (text) => {
-      const src = [{ id: 'A1', name: 'm.docx', lang: 'pt-BR', warnings: [], blocks: [heading('A1.b1', 'Relatório'), heading('A1.b2', 'Migração de dados'), para('A1.b3', `${text} O time recebeu gente nova.`), heading('A1.b4', 'Outra seção')] }];
-      return heuristicDeck(src, { mode }).slides.flatMap((s) => s.kpis || []).map((k) => [k.value, k.label]);
-    };
-    assert.deepEqual(label('O cadastro de materiais tem 4.312 registros duplicados.'), [['4.312', 'Registros duplicados']]);
-    assert.deepEqual(label('A diferença acumulada é de R$ 604 mil.'), [['R$ 604 mil', 'Diferença acumulada']]);
-    assert.deepEqual(label('O estoque atual é de 18 dias.'), [['18 dias', 'Estoque atual']]);
-    assert.deepEqual(label('A migração de dados atingiu 81% dos registros, abaixo da meta de 95% para setembro.'), [['81%', 'Migração de dados'], ['95%', 'Meta']]);
-  });
 }
 
 test('valores muito próximos ganham casas até se separar', () => {
@@ -465,16 +512,35 @@ test('valores muito próximos ganham casas até se separar', () => {
   assert.match(deck.slides[1].takeaway, /R\$ 4,024 milhões; orçado soma R\$ 4,000 milhões \(0,6% a mais\)/);
 });
 
-test('rejeição vem antes do volume, e a coluna que não virou gráfico é registrada', () => {
+test('categoria: cada coluna vira gráfico ou fica registrada', () => {
   const src = costs([['Clientes', '9.870', '0,6%'], ['Materiais', '48.200', '24,0%'], ['Pedidos', '1.356', '4,1%']], ['Objeto', 'Registros lidos', 'Rejeição']);
-  const deck = heuristicDeck(src, {});
-  assert.match(deck.slides[1].title, /rejeição.*Materiais: 24,0%/);
-  assert.ok(deck.moved.some((m) => /"Registros lidos" não virou gráfico/.test(m)));
+  const live = heuristicDeck(src, { mode: 'live' });
+  assert.ok(live.slides.some((s) => s.title === 'Rejeição vai de 0,6% em Clientes a 24,0% em Materiais'), live.slides.map((s) => s.title).join('\n'));
+  assert.ok(live.moved.some((m) => /"Registros lidos" não virou gráfico/.test(m)));
+  assert.ok(heuristicDeck(src, {}).slides.some((s) => s.table?.columns.includes('Registros lidos')));
 });
 
-test('seção com itens contáveis: o título diz quantos', () => {
-  const src = [{ id: 'A1', name: 'r.docx', lang: 'pt-BR', warnings: [], blocks: [heading('A1.b1', 'Relatório'), heading('A1.b2', 'Riscos e pendências'), { id: 'A1.b3', type: 'list', loc: 'x', items: ['O fornecedor não confirmou a data.', 'O inventário coincide com a virada.', 'Duas customizações seguem sem especificação.'] }] }];
-  const deck = heuristicDeck(src, {});
-  assert.ok(deck.slides.some((s) => s.title === 'O documento aponta três riscos e pendências'));
-  assert.deepEqual(checkDeck(deck, src, null, {}).filter((f) => f.level === 'block'), []);
+test('correção da história pede uma forma só e devolve conta e prova', async () => {
+  const bad = structuredClone(STORY);
+  Object.assign(bad.slides[2], { title: 'Fluxo de aprovação', calc: [{ text: '38%', expr: '380000/1000000*100', note: 'x' }], proof: 'etapas antes e depois' });
+  const ai = fakeAi(bad, { slides: [{ id: 's3', title: STORY.slides[2].title }] });
+  await storyline(ai, sources, {});
+  const p = ai.prompts[1];
+  assert.ok(p.includes('\n\nVocê já respondeu com esta história:\n') && p.includes('etapas antes e depois') && p.includes('380000/1000000*100'));
+  assert.ok(!p.includes('"subtitle":string') && !p.includes('Agora escreva a história'));
+});
+
+test('corpo: número do título vai para a frente, passos em lista, lacuna resolvida sai, fonte só a usada', async () => {
+  const story = normalizeDeck({ ...STORY, gaps: ['Sem dado de qualidade.', 'Falta o prazo.'], slides: STORY.slides.map((s) => (s.id === 's2' ? { ...s, type: 'kpi', refs: ['A1.b6', 'A1.b2'] } : s)) }, {}, sources);
+  const answer = structuredClone(BODIES);
+  answer.slides[0] = { id: 's2', type: 'kpi', refs: ['A1.b6'], kpis: [{ value: 'R$ 380 mil', label: 'Compras da Alfa' }, { value: '38%', label: 'do total' }], notes: '' };
+  answer.slides[2].nextStep = ['Homologar um segundo fornecedor até agosto.', 'Negociar em julho.'];
+  answer.solvedGaps = ['Falta o prazo.'];
+  const ai = fakeAi(answer);
+  const deck = await bodies(ai, story, sources, {});
+  assert.match(ai.prompts[0], /Lacunas já anotadas[^]*- Falta o prazo\./);
+  assert.deepEqual(deck.slides[1].kpis.map((k) => k.value), ['38%', 'R$ 380 mil']);
+  assert.deepEqual(deck.slides[1].refs, ['A1.b6']);
+  assert.equal(deck.slides[3].nextStep, 'Homologar um segundo fornecedor até agosto; Negociar em julho.');
+  assert.deepEqual(deck.gaps, ['Sem dado de qualidade.']);
 });

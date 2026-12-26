@@ -672,7 +672,9 @@ export function inferColumn(cells, lang = 'pt-BR', name = '', { style: provenSty
   const unit = (fromName && fromName.type === column.type && fromName.unit) || marked?.unit || '';
   if (unit) column.unit = unit;
 
-  if (votes.either && !votes.comma && !votes.dot && !provenStyle) {
+  // "R$ 180.000": em português o ponto só pode ser de milhar, porque centavos têm duas casas e vírgula.
+  const inReais = marked?.type === 'currency' && /^R\$/.test(marked.unit) && /^pt/i.test(lang || '') && style === 'comma' && /\.\d{3}\b/.test(example || '');
+  if (votes.either && !votes.comma && !votes.dot && !provenStyle && !inReais) {
     const value = parseCell(example, style).value;
     notes.push(`Valores como "${example}" foram lidos como ${formatNumber(value, lang, { decimals: Number.isInteger(value) ? 0 : 3, grouping: false })} (${/[.]/.test(example) ? 'ponto' : 'vírgula'} como separador ${style === (example.includes('.') ? 'comma' : 'dot') ? 'de milhar' : 'decimal'}), conforme o idioma do documento`);
   } else if (votes.comma && votes.dot) {
@@ -733,6 +735,7 @@ export function formatNumber(v, lang = 'pt-BR', opts = {}) {
   const hasFraction = !compact && Number(value.toFixed(2)) % 1 !== 0;
   let min = decimals ?? (type === 'currency' && hasFraction ? 2 : 0);
   max = decimals ?? Math.max(max, min);
+  if (type === 'currency' && !compact && decimals === 1 && !/\b(mil|mi|bi|k|mm|milh|bilh|thousand|million|billion)/i.test(unit)) min = max = 2; // centavos têm duas casas
   const body = formatter(lang, min, max, grouping).format(value);
   const isZero = !/[1-9]/.test(body);
   const mark = isZero ? '' : v < 0 ? '-' : sign ? '+' : '';

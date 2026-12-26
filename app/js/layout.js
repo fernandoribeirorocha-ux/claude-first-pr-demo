@@ -11,29 +11,29 @@ const EPS = 0.005;
 
 const STRINGS = {
   pt: {
-    source: 'Fonte', sources: 'Fontes', next: 'Próximo passo', cont: 'cont.', actual: 'Realizado', forecast: 'Previsto',
+    source: 'Fonte', sources: 'Fontes', next: 'Próximo passo', nexts: 'Próximos passos', cont: 'cont.', actual: 'Realizado', forecast: 'Previsto',
     inUnit: 'em', perMonth: 'por mês', omitted: (n) => (n === 1 ? '1 item fora do gráfico' : `${n} itens fora do gráfico`), empty: (n) => `${n} sem valor`,
     more: (n) => `e mais ${n}`, of: (a, b) => `${a} de ${b} linhas`, inAppendix: 'tabela completa no anexo',
     annex: 'tabela completa', inFile: 'o restante está no arquivo de origem', calc: 'Cálculos', highlight: 'Destaque', highest: 'Dados',
-    table: (r, c) => `${r} linhas e ${c} colunas`, thanks: 'Obrigado', noData: 'sem dado', million: ' mi', billion: ' bi', thousand: ' mil',
+    table: (r, c) => `${r} linhas e ${c} colunas`, thanks: 'Obrigado', noData: 'sem dado', million: ' mi', billion: ' bi', thousand: ' mil', millions: 'milhões', billions: 'bilhões',
     chart: { bar: 'Gráfico de barras', column: 'Gráfico de colunas', line: 'Gráfico de linhas', pie: 'Gráfico de pizza', stacked: 'Gráfico de barras empilhadas' },
     tableName: 'Tabela', forecastWords: /previs|projet|orçad|orcad|meta|forecast|estimad/i, dash: '–',
   },
   en: {
-    source: 'Source', sources: 'Sources', next: 'Next step', cont: 'cont.', actual: 'Actual', forecast: 'Forecast',
+    source: 'Source', sources: 'Sources', next: 'Next step', nexts: 'Next steps', cont: 'cont.', actual: 'Actual', forecast: 'Forecast',
     inUnit: 'in', perMonth: 'per month', omitted: (n) => `${n} ${n === 1 ? 'item' : 'items'} not shown`, empty: (n) => `${n} without a value`,
     more: (n) => `and ${n} more`, of: (a, b) => `${a} of ${b} rows`, inAppendix: 'full table in the appendix',
     annex: 'full table', inFile: 'the rest is in the source file', calc: 'Calculations', highlight: 'Highlight', highest: 'Data',
-    table: (r, c) => `${r} rows and ${c} columns`, thanks: 'Thank you', noData: 'no data', million: 'M', billion: 'B', thousand: 'K',
+    table: (r, c) => `${r} rows and ${c} columns`, thanks: 'Thank you', noData: 'no data', million: 'M', billion: 'B', thousand: 'K', millions: 'million', billions: 'billion',
     chart: { bar: 'Bar chart', column: 'Column chart', line: 'Line chart', pie: 'Pie chart', stacked: 'Stacked bar chart' },
     tableName: 'Table', forecastWords: /forecast|budget|target|plan|projected|estimate/i, dash: '–',
   },
   es: {
-    source: 'Fuente', sources: 'Fuentes', next: 'Próximo paso', cont: 'cont.', actual: 'Real', forecast: 'Previsto',
+    source: 'Fuente', sources: 'Fuentes', next: 'Próximo paso', nexts: 'Próximos pasos', cont: 'cont.', actual: 'Real', forecast: 'Previsto',
     inUnit: 'en', perMonth: 'por mes', omitted: (n) => `${n} fuera del gráfico`, empty: (n) => `${n} sin valor`,
     more: (n) => `y ${n} más`, of: (a, b) => `${a} de ${b} filas`, inAppendix: 'tabla completa en el anexo',
     annex: 'tabla completa', inFile: 'el resto está en el archivo de origen', calc: 'Cálculos', highlight: 'Destacado', highest: 'Datos',
-    table: (r, c) => `${r} filas y ${c} columnas`, thanks: 'Gracias', noData: 'sin dato', million: ' M', billion: ' mil M', thousand: ' mil',
+    table: (r, c) => `${r} filas y ${c} columnas`, thanks: 'Gracias', noData: 'sin dato', million: ' M', billion: ' mil M', thousand: ' mil', millions: 'millones', billions: 'miles de millones',
     chart: { bar: 'Gráfico de barras', column: 'Gráfico de columnas', line: 'Gráfico de líneas', pie: 'Gráfico circular', stacked: 'Gráfico de barras apiladas' },
     tableName: 'Tabla', forecastWords: /previs|proyec|presup|meta|objetivo|forecast/i, dash: '–',
   },
@@ -140,12 +140,28 @@ const NBSP = '\u00a0';
 const glue = (text) => String(text ?? '').trim()
   .replace(/\s*\n\s*/g, ' ')
   .replace(/(R\$|US\$|€|£|n[ºo]|§) (?=\d)/g, `$1${NBSP}`)
+  // O hífen permite quebra: "-" ficaria numa linha e "0,1%" na outra. O sinal de menos não.
+  .replace(/(^|[\s(])-(?=\d)/g, '$1−')
+  // "até" no fim de uma linha e "22/01" sozinho na outra. Data com ano fica solta: colada, não caberia no painel e quebraria no meio.
+  .replace(/(?<![\p{L}\d])(até|em|by|on|hasta|en) (?=\d{1,2}\/\d{1,2}(?![\d/]))/giu, `$1${NBSP}`)
   .replace(/(\d) (?=(?:%|mil|mi|bi|milhões|milhão|bilhões|bilhão|p\.p\.|pp|pontos|dias|horas|meses|anos|kg|km|h)(?![\p{L}\d]))/gu, `$1${NBSP}`);
 
 const plain = (text) => String(text ?? '')
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 const words = (text) => String(text ?? '').split(/\s+/).filter(Boolean).length;
+
+/** "seção Riscos, seção Defeitos" vira "seções Riscos e Defeitos". */
+export function joinPlaces(locs) {
+  if (locs.length < 2 || !locs.every((l) => /^seção /.test(l))) return locs.join(', ');
+  const names = locs.map((l) => l.slice(6));
+  return `seções ${names.slice(0, -1).join(', ')} e ${names.at(-1)}`;
+}
+
+/** "Listar os itens até 10/01; recalcular até 31/01" são dois passos. Sem ponto e vírgula, separa só "data e verbo no infinitivo". */
+function stepsOf(text) {
+  return String(text || '').split(/;\s+|\n+|(?<=\d{1,2}\/\d{1,2}(?:\/\d{2,4})?) e (?=\p{Ll}+[aei]r )/u).map((t) => t.trim().replace(/[.;]$/, '')).filter(Boolean).map((t) => t[0].toUpperCase() + t.slice(1));
+}
 
 // ---------------------------------------------------------------- números dos gráficos
 
@@ -164,14 +180,18 @@ export function chooseFormat(values, unit, lang, type) {
     else if (top >= 1e6) scale = 2;
     else if (top >= 1e5) scale = 1;
   }
+  // Coluna em "R$ mil" com 27.600: na tela, "R$ 27,6 mi", como no texto.
+  const own = /^(mil|thousand|k)$/i.test(money?.[2] || '') ? 1 : 0;
+  if (own && top >= 1e4) scale = top >= 1e7 ? 2 : 1;
   const scaled = real.map((v) => v / 1000 ** scale);
   const max = top / 1000 ** scale;
   const cap = max >= 100 ? (scale ? 1 : 0) : max >= 10 ? 1 : max >= 1 ? 2 : 3;
   let decimals = 0;
   while (decimals < cap && scaled.some((v) => Math.abs(v - Number(v.toFixed(decimals))) > 1e-9)) decimals += 1;
-  const word = ['', S.thousand, S.million, S.billion][scale];
-  const rest = money?.[2] ? ` ${money[2]}` : '';
-  return { decimals, scale, prefix: money ? `${money[1]} ` : '', suffix: isPercent ? '%' : `${word}${rest}`, lang };
+  if (money && !scale && !alreadyScaled && decimals === 1) decimals = 2; // R$ 22,70, nunca R$ 22,7
+  const word = ['', S.thousand, S.million, S.billion][scale ? scale + own : 0];
+  const rest = money?.[2] && !(own && scale) ? ` ${money[2]}` : '';
+  return { decimals, scale, prefix: money ? `${money[1]} ` : '', suffix: isPercent ? '%' : `${word}${rest}`, lang, ...(own && scale ? { rescaled: `${money[1]} ${scale === 1 ? S.millions : S.billions}` } : {}) };
 }
 
 export function formatValue(value, fmt) {
@@ -286,7 +306,11 @@ class Stage {
     const total = this.measure(glue(title), opts);
     // Cabe em uma linha com folga real, ou já enche boa parte da segunda: fica como está.
     if (total < w * 0.94 || total > w * 1.4) return w;
-    for (const share of [0.62, 0.68, 0.74, 0.8, 0.86]) if (this.need(title, w * share, opts).lines === 2) return w * share;
+    // A caixa mais larga que ainda deixa a segunda linha com corpo: corta o título o mais tarde possível.
+    for (const share of [0.92, 0.86, 0.8, 0.74, 0.68, 0.62]) {
+      const real = wrapText(this.draft(title, w * share, opts), this.measure);
+      if (real.length === 2 && this.need(title, w * share, opts).lines === 2 && real[1].w >= real[0].w * 0.45) return w * share;
+    }
     return w;
   }
 
@@ -310,9 +334,9 @@ class Stage {
     this.scene.elements.push({ ...this.draft('0', 0.5, { role: 'pagenum', size, color, bg }), x: this.right - 0.5, y, h });
     this.scene.elements.at(-1).paras[0].align = 'right';
     const title = this.deck.title || '';
-    const room = 2.9;
-    if (title && !onRight && this.measure(title, { font: this.theme.fonts.body, size }) < room * SLACK) {
-      this.text(title, this.right - 0.6 - room, y, room, h, { role: 'footer', size, color: C.muted, align: 'right', maxLines: 1 });
+    const room = onRight ? this.right - 0.6 - onRight.x : 2.9;
+    if (title && this.measure(title, { font: this.theme.fonts.body, size }) < room * SLACK) {
+      this.text(title, this.right - 0.6 - room, y, room, h, { role: 'footer', size, color, bg, align: 'right', maxLines: 1 });
     }
   }
 
@@ -323,7 +347,7 @@ class Stage {
     const size = this.M.source.size;
     const fits = (t) => this.measure(t, { font, size }) <= 8.2 * SLACK;
     const head = `${this.S[groups.length > 1 ? 'sources' : 'source']}: `;
-    const full = head + groups.map((g) => (g.locs.length ? `${g.name} (${g.locs.join(', ')})` : g.name)).join('; ');
+    const full = head + groups.map((g) => (g.locs.length ? `${g.name} (${joinPlaces(g.locs)})` : g.name)).join('; ');
     if (fits(full)) return full;
     // Sem espaço para todos os locais: ficam os nomes, e o detalhe vai para as notas.
     for (let n = groups.length; n > 0; n -= 1) {
@@ -339,6 +363,7 @@ class Stage {
   // Frase de fecho em faixa clara no pé do conteúdo; reduz a área disponível acima.
   strip(text, { label = '' } = {}) {
     if (!text) return;
+    if (label === this.S.next && stepsOf(text).length > 1) label = this.S.nexts;
     const { M, C } = this;
     const pad = 0.28;
     const runs = label
@@ -375,12 +400,15 @@ class Stage {
 
   finish() {
     const { slide, S } = this;
-    const parts = [slide.notes].filter(Boolean);
-    if (slide.calc?.length) {
-      parts.push(`${S.calc}:\n${slide.calc.map((c) => `- ${c.text} = ${c.expr}${c.note ? ` (${c.note})` : ''}`).join('\n')}`);
-    }
     const groups = this.refGroups(slide.refs);
-    if (groups.length) parts.push(`${S.sources}:\n${groups.map((g) => `- ${g.name}${g.locs.length ? `, ${g.locs.join(', ')}` : ''}`).join('\n')}`);
+    // A linha "Fonte:" escrita pelo programa sai daqui: a lista do fim diz o mesmo, atualizada. Fonte escrita pela pessoa fica.
+    const own = (line) => /^\s*(fontes?|sources?|fuentes?)\s*:/i.test(line) && groups.some((g) => line.includes(g.name));
+    const notes = String(slide.notes || '').split('\n').filter((line) => !own(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const parts = [notes].filter(Boolean);
+    if (slide.calc?.length) {
+      parts.push(`${S.calc}:\n${slide.calc.filter((c, i, all) => all.findIndex((o) => plain(o.text) === plain(c.text)) === i).map((c) => `- ${c.text} = ${c.expr}${c.note ? ` (${c.note})` : ''}`).join('\n')}`);
+    }
+    if (groups.length) parts.push(`${S.sources}:\n${groups.map((g) => `- ${g.name}${g.locs.length ? `, ${joinPlaces(g.locs)}` : ''}`).join('\n')}`);
     this.scene.notes = parts.join('\n\n');
     return this.scene;
   }
@@ -424,7 +452,9 @@ function drawRows(st, items, box, { size, labelShare = 0.29, lead = false, numbe
     return Math.max(st.need(i.label, labelW, { size: s, ...bold }).h, st.need(i.text, textW, { size: s }).h);
   });
   const total = (s) => needs(s).reduce((a, b) => a + b, 0) + pad * 2 * (items.length - 1) + 0.05;
-  const chosen = size || st.bodySize((s) => total(s) <= box.h, max ? { max } : {});
+  // Trechos copiados do arquivo (rascunho sem IA) costumam ser poucos e curtos: letra maior e linhas juntas, em vez de espalhadas no vazio.
+  const few = Boolean(st.slide.verbatim) && !hasLabel && items.length <= 3;
+  const chosen = size || st.bodySize((s) => total(s) <= box.h, few ? { max: Math.max(M.body.max, M.title.size - 2) } : max ? { max } : {});
   const need = needs(chosen);
   // Linhas iguais; a que pede mais fica com o que precisa e as outras dividem o resto por igual.
   const inner = box.h - pad * 2 * (items.length - 1);
@@ -434,6 +464,8 @@ function drawRows(st, items, box, { size, labelShare = 0.29, lead = false, numbe
     if (big.length === items.length) break;
     equal = Math.max(0, inner - big.reduce((a, b) => a + b, 0)) / (items.length - big.length);
   }
+  // Linha curta não se estica para encher o slide: a sobra fica junta, embaixo.
+  equal = Math.min(equal, Math.max(...need) + (few ? 0.5 : M.id === 'live' ? 0.6 : 0.45));
   const heights = need.map((n) => Math.max(n, equal));
   let y = box.y;
   items.forEach((item, i) => {
@@ -544,9 +576,10 @@ function coverScene(shared, slide) {
     if (subtitle) st.text(subtitle, x, base - subH, w, subH, { ...sub$, color: soft, bg });
   };
   if (theme.cover === 'split') {
-    const field = 9.1;
+    // Sem autor nem data, o campo claro da direita pareceria uma imagem que faltou.
+    const field = byline ? 9.1 : SLIDE.w;
     st.rect(0, 0, field, SLIDE.h, C.accent);
-    group(st.x, field - st.x - 0.7, 0.9, 6.9, C.onAccent, C.onAccentSoft, C.accent);
+    group(st.x, 9.1 - st.x - 0.7 + (byline ? 0 : 1.6), 0.9, 6.9, C.onAccent, C.onAccentSoft, C.accent);
     if (byline) st.text(byline, field + 0.4, 6.9 - byH, SLIDE.w - field - 1, byH, { ...by$, color: C.text, valign: 'bottom' });
   } else if (theme.cover === 'band') {
     const field = 5.35;
@@ -607,7 +640,9 @@ function agendaScene(shared, slide) {
   return st.finish();
 }
 
-function closingScene(shared, slide) {
+function closingScene(shared, given) {
+  // O painel já diz "Próximos passos": o chapéu igual sobra.
+  const slide = given.nextStep && /^(proximos? pas+os?|next steps?)$/.test(plain(given.kicker)) ? { ...given, kicker: '' } : given;
   const st = new Stage(shared, slide, 'closing');
   const { M, C, S } = st;
   const next = slide.nextStep;
@@ -622,9 +657,11 @@ function closingScene(shared, slide) {
     const pad = 0.5;
     const tw = SLIDE.w - field - pad - SLIDE.margin;
     st.rect(field, 0, SLIDE.w - field, SLIDE.h, C.accent);
-    st.text(S.next, field + pad, st.titleY, tw, lineHeight(st.theme.fonts.body, M.body.size) * 2, { size: M.body.size, min: M.body.min, color: C.onAccentSoft, bg: C.accent });
-    st.text(next, field + pad, st.top, tw, st.bottom - st.top, { size: M.title.size + 8, min: M.body.min, bold: true, color: C.onAccent, bg: C.accent, valign: 'top' });
-    st.footer({ onRight: { color: C.onAccentSoft, bg: C.accent } });
+    const steps = stepsOf(next);
+    const many = steps.length > 1;
+    st.text(many ? S.nexts : S.next, field + pad, st.titleY, tw, lineHeight(st.theme.fonts.body, M.body.size) * 2, { size: M.body.size, min: M.body.min, color: C.onAccentSoft, bg: C.accent });
+    st.text(many ? steps.map((t, i) => ({ runs: [{ text: t }], ...(i < steps.length - 1 ? { spaceAfter: 16 } : {}) })) : next, field + pad, st.top, tw, st.bottom - st.top, { size: M.title.size + (many ? 0 : 8), min: M.body.min, bold: true, color: C.onAccent, bg: C.accent, valign: 'top' });
+    st.footer({ onRight: { color: C.onAccentSoft, bg: C.accent, x: field + pad } });
   } else st.footer();
   return st.finish();
 }
@@ -688,8 +725,11 @@ function kpiScene(shared, slide) {
     let heroSize = st.oneLine(kpis[0].value, lw, M.hero);
     const captionSize = M.id === 'live' ? M.body.size : M.body.max;
     while (heroSize > M.hero.min && lineHeight(st.theme.fonts.title, heroSize) + captionH(captionSize) > h) heroSize -= 2;
-    if (kpis.length === 2) settle(lineHeight(st.theme.fonts.title, heroSize) + captionH(captionSize));
-    const n = number(kpis[0].value, st.x, top, lw, { size: heroSize, min: M.hero.min }, C.accent);
+    const heroH = lineHeight(st.theme.fonts.title, heroSize) + captionH(captionSize);
+    if (kpis.length === 2) settle(heroH);
+    // Com a coluna ao lado, o número principal desce para perto do meio da altura dela.
+    const heroTop = kpis.length === 2 ? top : top + Math.max(0, st.bottom - top - heroH) * 0.4;
+    const n = number(kpis[0].value, st.x, heroTop, lw, { size: heroSize, min: M.hero.min }, C.accent);
     const rest = kpis.slice(1);
     const x = st.x + lw + 0.7;
     const w = st.right - x;
@@ -993,7 +1033,7 @@ function pickHighlight(data, title, kind) {
   const { categories, series } = data;
   if (data.highlight) {
     const i = categories.indexOf(data.highlight);
-    if (i >= 0) return { i, s: accentSeries(data, title) };
+    if (i >= 0) return { i, s: accentSeries(data, title), also: kind === 'line' || kind === 'pie' ? [] : together(data, i, title) };
     const s = series.findIndex((q) => q.name === data.highlight);
     if (s >= 0 && series.length > 1) return { i: null, s };
   }
@@ -1024,6 +1064,20 @@ function saidInTitle(title, values) {
   if (number.length < 2) return -1;
   const hits = values.map((v, i) => (v !== null && digits(v) === number ? i : -1)).filter((i) => i >= 0);
   return hits.length === 1 ? hits[0] : -1;
+}
+
+// Categorias que provam o título junto com a principal: as que o gráfico pede e as ligadas a ela no título ("Fiscal e Estoque concentram").
+function together(data, i, title) {
+  const { categories } = data;
+  const t = plain(title);
+  // O título costuma encurtar o nome: "Rota Clara" por "Transportes Rota Clara". Vale se só uma categoria termina assim.
+  const forms = (c) => {
+    const tail = plain(c).split(' ').slice(-2).join(' ');
+    return categories.filter((o) => plain(o).endsWith(tail)).length === 1 && tail.includes(' ') ? [plain(c), tail] : [plain(c)];
+  };
+  const joined = (a, b) => [' e ', ' and ', ' y ', ', '].some((j) => ` ${t} `.includes(` ${a}${j}${b} `));
+  const pair = (a, b) => forms(a).some((x) => forms(b).some((y) => joined(x, y) || joined(y, x)));
+  return categories.map((c, k) => (k !== i && (data.highlights?.includes(c) || pair(categories[i], c)) ? k : -1)).filter((k) => k >= 0);
 }
 
 function accentSeries(data, title) {
@@ -1075,7 +1129,7 @@ function buildChart(st, data, title, box) {
   const marks = data.series.map((serie, s) => serie.values.map((v, i) => {
     let color = base[s];
     if (isPie) color = i === hl.i ? C.accent : C.neutrals[(i - (i > hl.i ? 1 : 0)) % 3];
-    else if (!isLine && hl.i === i && s === hl.s) color = C.accent;
+    else if (!isLine && (hl.i === i || hl.also?.includes(i)) && s === hl.s) color = C.accent;
     const forecast = Boolean(serie.forecast?.[i]);
     return forecast && !isLine ? { fill: mix(color, C.bg, 0.25), line: color, dash: true, color } : { fill: color, color };
   }));
@@ -1084,7 +1138,7 @@ function buildChart(st, data, title, box) {
     kind: 'chart', x: box.x, y: box.y, w: box.w, h: box.h, chartKind: kind, horizontal, stacked,
     data: { categories: data.categories.map(String), series: data.series.map((s, i) => ({ name: names[i], values: s.values, ...(s.forecast ? { forecast: s.forecast } : {}) })) },
     colors: { accent: C.accent, series: base, text: C.text, ink: C.ink, muted: C.muted, grid: mix(C.rule, C.bg, 0.65), axis: C.neutrals[0], bg: C.bg },
-    highlight: hl.i !== null ? String(data.categories[hl.i]) : names[hl.s], hl, fmt, unit: data.unit, font, size, marks, labelPoints: [], labelStyle: {},
+    highlight: hl.i !== null ? [hl.i, ...(hl.also || [])].map((k) => data.categories[k]).join(', ') : names[hl.s], hl, fmt, unit: data.unit, font, size, marks, labelPoints: [], labelStyle: {},
   };
   const label = (s, i, style) => { el.labelPoints.push({ s, i }); el.labelStyle[`${s}:${i}`] = style; };
   const accentLabel = { color: C.accent, bold: true };
@@ -1106,7 +1160,7 @@ function buildChart(st, data, title, box) {
   const tickFormat = (ticks) => {
     const f = { ...chooseFormat(ticks, data.unit, lang, data.type), scale: fmt.scale, suffix: fmt.suffix, decimals: Math.min(2, decimalsFor(ticks, fmt.scale)) };
     // A unidade já está escrita acima do gráfico: os números do eixo não a repetem.
-    return f.prefix ? { ...f, prefix: '', suffix: fmt.scale ? fmt.suffix : '' } : f;
+    return f.prefix ? { ...f, prefix: '', suffix: fmt.scale && !fmt.rescaled ? fmt.suffix : '' } : f;
   };
   const numeric = all.filter((v) => v !== null);
   const sums = data.categories.map((_, i) => data.series.reduce((a, s) => a + Math.max(0, s.values[i] || 0), 0));
@@ -1114,7 +1168,8 @@ function buildChart(st, data, title, box) {
   const low = Math.min(...numeric, isLine ? Infinity : 0);
 
   if (isLine) {
-    el.axis = { ...niceAxis(low, top, false), visible: true };
+    // Eixo a partir do zero: cortado, uma variação de 1% enche o gráfico e engana.
+    el.axis = { ...niceAxis(low, top, true), visible: true };
     const ticks = axisTicks(el.axis);
     el.tickFmt = tickFormat(ticks);
     const left = Math.max(...ticks.map((t) => width(formatValue(t, el.tickFmt), false, small))) / SLACK + 0.12;
@@ -1147,7 +1202,7 @@ function buildChart(st, data, title, box) {
     const candidates = [hl.i, values.indexOf(Math.max(...values.filter((v) => v !== null))), values.indexOf(Math.min(...values.filter((v) => v !== null))), values.findIndex((v) => v !== null)];
     candidates.forEach((i, k) => {
       if (i === null || i < 0 || values[i] === null || taken.includes(i)) return;
-      if (multi && k > 0) return;
+      if (multi && k > 0 && !(k === 3 && cites(title, values[i]))) return;
       if (taken.some((t) => Math.abs(t - i) * step < span * (t === last ? 0.75 : 1))) return;
       const around = [values[i - 1], values[i + 1]].filter((v) => v !== null && v !== undefined);
       const below = around.length && around.every((v) => v >= values[i]);
@@ -1155,7 +1210,10 @@ function buildChart(st, data, title, box) {
       taken.push(i);
       // No começo da linha o rótulo centrado invadiria os números do eixo.
       const dx = width(fv(values[i]), k === 0) / 2 + 0.04 - (i + 0.5) * step;
-      label(hl.s, i, { ...(k === 0 ? accentLabel : plainLabel), pos: below && under(values[i]) >= lh + 0.1 ? 'b' : 't', dot: true, ...(dx > 0 ? { dx } : {}) });
+      // Com outra linha logo abaixo, o rótulo vai para cima; com outra logo acima, para baixo.
+      const rivals = data.series.map((q, j) => (j === hl.s ? null : q.values[i])).filter((v) => v !== null && v !== undefined);
+      const down = rivals.length ? rivals.some((v) => v >= values[i]) && rivals.every((v) => v >= values[i]) : below;
+      label(hl.s, i, { ...(k === 0 ? accentLabel : plainLabel), pos: down && under(values[i]) >= lh + 0.1 ? 'b' : 't', dot: true, ...(dx > 0 ? { dx } : {}) });
     });
     if (last >= 0) el.labelStyle[`${hl.s}:${last}`].dot = true;
     return el;
@@ -1212,7 +1270,7 @@ function buildChart(st, data, title, box) {
   const fitsAbove = horizontal ? bar >= lh * 0.85 || groups === 1 : widestValue <= (groups === 1 ? slot * 0.98 : bar * 1.05);
   data.series.forEach((serie, s) => serie.values.forEach((v, i) => {
     if (v === null) return;
-    const isHl = s === hl.s && (hl.i === null || hl.i === i);
+    const isHl = s === hl.s && (hl.i === null || hl.i === i || Boolean(hl.also?.includes(i)));
     if (stacked) {
       const length = (Math.abs(v) / (el.axis.max - el.axis.min)) * (horizontal ? el.plot.w : el.plot.h);
       const roomy = horizontal ? length > widestValue + 0.1 && bar > lh : length > lh * 1.15 && bar > widestValue;
@@ -1330,13 +1388,14 @@ function chartScene(shared, slide) {
   const w = silent ? st.w : st.w - asideW - 0.55;
 
   // Legenda do que se mede: nome, unidade e recorte.
-  const unit = data.unit ? (data.unit === '%' ? '%' : data.unit) : '';
+  const unit = chooseFormat(data.series.flatMap((s) => s.values), data.unit, deck.lang || 'pt-BR', data.type).rescaled || data.unit || '';
   const caption = [];
   caption.push(data.series.length === 1 ? cleanName(data.series[0].name, data.unit) : '');
   let line = caption[0];
   const note = buildChart(st, data, slide.title, { x: st.x, y: st.top, w, h: st.bottom - st.top }).unitNote;
   if (note) line = `${S.inUnit[0].toUpperCase()}${S.inUnit.slice(1)} ${[unit, note].filter(Boolean).join(' ')}`;
-  else if (unit && plain(unit) !== plain(line)) line += line ? `, ${S.inUnit} ${unit}` : `${S.inUnit[0].toUpperCase()}${S.inUnit.slice(1)} ${unit}`;
+  // "% com divergência" já diz a unidade.
+  else if (unit && plain(unit) !== plain(line) && !(unit === '%' && line.includes('%'))) line += line ? `, ${S.inUnit} ${unit}` : `${S.inUnit[0].toUpperCase()}${S.inUnit.slice(1)} ${unit}`;
   if (data.granularity === 'month') line += `${line ? ', ' : ''}${S.perMonth}`;
   if (data.omitted) line += `${line ? ' ' : ''}(${S.omitted(data.omitted)})`;
   if (data.empty) line += `${line ? ' ' : ''}(${S.empty(data.empty)})`;
@@ -1432,6 +1491,9 @@ function stackNames(st, el, size, lh) {
   });
 }
 
+const cites = (text, value) => (String(text || '').match(/\d[\d.,]*/g) || []).some((n) => sameDigits(n, value));
+const withoutTime = (text) => String(text || '').replace(/\d{1,2}\/\d{1,2}(\/\d{2,4})?|\b(19|20)\d{2}\b/g, '');
+
 // O ponto que vai em número grande ao lado do gráfico.
 function calloutPoint(el, data, slide) {
   const { s } = el.hl;
@@ -1445,7 +1507,10 @@ function calloutPoint(el, data, slide) {
   let value = i === null || i < 0 ? null : el.data.series[s].values[i];
   // Numa comparação de séries, o último ponto de uma delas não prova a diferença: só entra se o texto o cita.
   if (el.hl.i === null && data.series.length > 1 && value !== null
-    && ![slide.title, slide.takeaway].some((t) => (String(t || '').match(/\d[\d.,]*/g) || []).some((n) => sameDigits(n, value)))) value = null;
+    && ![slide.title, slide.takeaway].some((t) => cites(t, value))) value = null;
+  // O número grande é o do título, ou nenhum: "51%" ao lado de "19 pontos abaixo do plano" faz procurar a conta.
+  if (value !== null && slide.takeaway && (el.hl.also?.length || (data.series.length > 1 && /\d/.test(withoutTime(slide.title))))
+    && !cites(slide.title, value)) value = null;
   return { s, i, value: value ?? null };
 }
 
@@ -1456,7 +1521,12 @@ function drawAside(st, el, data, box) {
   const takeaway = slide.takeaway || extra.shift() || '';
   const notes = [data.annotation || slide.chart?.annotation, ...extra].filter(Boolean);
   const paras = [];
-  if (takeaway) paras.push({ runs: [{ text: takeaway, bold: true, color: C.ink }], spaceAfter: 12 });
+  if (takeaway) {
+    // Só a primeira frase em negrito: um parágrafo inteiro em destaque não destaca nada.
+    const [lead, ...others] = String(takeaway).split(/(?<=[.!?])\s+(?=\p{Lu})/u);
+    paras.push({ runs: [{ text: lead, bold: true, color: C.ink }], spaceAfter: others.length ? 8 : 12 });
+    if (others.length) paras.push({ runs: [{ text: others.join(' '), color: C.text }], spaceAfter: 12 });
+  }
   for (const n of notes) paras.push({ runs: [{ text: n, color: C.text }], spaceAfter: 8 });
   const { s, i, value } = calloutPoint(el, data, slide);
   let y = box.y;

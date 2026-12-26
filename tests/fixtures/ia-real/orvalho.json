@@ -1,0 +1,255 @@
+{
+ "historia": {
+  "title": "Estoque parado na Farmacêutica Orvalho",
+  "subtitle": "Janeiro a novembro de 2026",
+  "structure": "report",
+  "gaps": [
+   "O material não traz os riscos de executar a recomendação.",
+   "O material não informa o valor dos lotes vencidos que a qualidade descarta toda semana.",
+   "O material não diz se as reduções das três alternativas podem ser somadas.",
+   "O material não nomeia responsáveis pelos próximos passos."
+  ],
+  "slides": [
+   {
+    "id": "s1",
+    "type": "cover",
+    "title": "Estoque parado na Farmacêutica Orvalho",
+    "refs": [
+     "A1.b1"
+    ],
+    "proof": ""
+   },
+   {
+    "id": "s2",
+    "type": "kpi",
+    "title": "Revisar os parâmetros do MRP reduz o estoque em R$ 4,1 milhões",
+    "kicker": "Resposta",
+    "refs": [
+     "A1.b9",
+     "A1.b11"
+    ],
+    "proof": "redução esperada, prazo e custo da revisão dos parâmetros"
+   },
+   {
+    "id": "s3",
+    "type": "chart",
+    "title": "O estoque subiu 22% em 2026 com as vendas estáveis",
+    "kicker": "Situação",
+    "refs": [
+     "A2.b1",
+     "A1.b3"
+    ],
+    "proof": "linha do saldo mensal de estoque e das saídas, de janeiro a novembro de 2026"
+   },
+   {
+    "id": "s4",
+    "type": "kpi",
+    "title": "O estoque parado custa R$ 352 mil por mês em juros e galpão",
+    "kicker": "Custo mensal",
+    "refs": [
+     "A1.b3",
+     "A1.b7"
+    ],
+    "proof": "juros mensais do capital parado, aluguel mensal do galpão externo e total",
+    "calc": [
+     {
+      "text": "R$ 352 mil",
+      "expr": "310+42",
+      "note": "juros mais aluguel do galpão externo, em R$ mil por mês"
+     }
+    ]
+   },
+   {
+    "id": "s5",
+    "type": "blocks",
+    "title": "O sistema ainda sugere compras com base na demanda da pandemia",
+    "kicker": "Origem do excesso",
+    "refs": [
+     "A1.b5"
+    ],
+    "proof": "parâmetros sem revisão desde 2023, sugestão baseada na pandemia e 38% dos pedidos digitados sem consultar o MRP"
+   },
+   {
+    "id": "s6",
+    "type": "chart",
+    "title": "Nenhuma das alternativas reduz mais estoque que a revisão do MRP",
+    "kicker": "Alternativas",
+    "refs": [
+     "A1.b9"
+    ],
+    "proof": "barras da redução esperada por alternativa, revisão do MRP em destaque, com prazo e custo de cada uma"
+   },
+   {
+    "id": "s7",
+    "type": "closing",
+    "title": "A revisão do MRP deve começar pelos 200 itens de maior valor",
+    "kicker": "Próximos passos",
+    "refs": [
+     "A1.b11",
+     "A1.b13"
+    ],
+    "proof": "recomendação, venda de lotes de baixo giro em paralelo e as três ações com data"
+   }
+  ]
+ },
+ "corpos": {
+  "slides": [
+   {
+    "id": "s2",
+    "type": "kpi",
+    "refs": [
+     "A1.b9",
+     "A1.b11",
+     "A1.b3"
+    ],
+    "kpis": [
+     {
+      "value": "R$ 4,1 milhões",
+      "label": "Redução esperada no estoque",
+      "context": "O saldo era de R$ 27,6 milhões em novembro de 2026."
+     },
+     {
+      "value": "3 meses",
+      "label": "Prazo da revisão",
+      "context": "A consignação com fornecedores leva 8 meses."
+     },
+     {
+      "value": "R$ 95 mil",
+      "label": "Custo da revisão",
+      "context": "A consignação com fornecedores custa R$ 140 mil."
+     }
+    ],
+    "notes": "A redução é uma estimativa. O material não mostra como ela foi calculada."
+   },
+   {
+    "id": "s3",
+    "type": "chart",
+    "refs": [
+     "A2.b1",
+     "A1.b3"
+    ],
+    "chart": {
+     "kind": "line",
+     "tableRef": "A2.b1",
+     "category": "Mês",
+     "series": [
+      "Saldo de estoque (R$ mil)",
+      "Saídas (R$ mil)"
+     ],
+     "highlight": "Saldo de estoque (R$ mil)"
+    },
+    "takeaway": "De janeiro a novembro, o saldo cresceu 22%, de R$ 22,6 milhões para R$ 27,6 milhões. As saídas mensais variaram -0,1%.",
+    "notes": "O texto fala em vendas estáveis. A planilha registra saídas, usadas aqui como medida das vendas."
+   },
+   {
+    "id": "s4",
+    "type": "kpi",
+    "refs": [
+     "A1.b3",
+     "A1.b7"
+    ],
+    "kpis": [
+     {
+      "value": "R$ 310 mil",
+      "label": "Juros do capital parado",
+      "context": "Por mês, sobre o estoque."
+     },
+     {
+      "value": "R$ 42 mil",
+      "label": "Aluguel do galpão externo",
+      "context": "Por mês, contratado pelo almoxarifado."
+     },
+     {
+      "value": "R$ 352 mil",
+      "label": "Juros mais aluguel",
+      "context": "Por mês, sem contar os lotes vencidos que a qualidade descarta toda semana."
+     }
+    ],
+    "calc": [
+     {
+      "text": "R$ 352 mil",
+      "expr": "310000+42000",
+      "note": "juros mensais mais aluguel mensal do galpão externo"
+     }
+    ],
+    "notes": "O material não informa o valor dos lotes vencidos."
+   },
+   {
+    "id": "s5",
+    "type": "blocks",
+    "refs": [
+     "A1.b5"
+    ],
+    "blocks": [
+     {
+      "label": "Parâmetros antigos",
+      "text": "A empresa não revê os parâmetros de reposição desde 2023."
+     },
+     {
+      "label": "Demanda desatualizada",
+      "text": "As sugestões de compra do MRP seguem o consumo daquele período, e não o atual."
+     },
+     {
+      "label": "Pedidos sem consulta",
+      "text": "Os compradores digitam 38% dos pedidos sem consultar a sugestão do MRP."
+     }
+    ],
+    "notes": "O material não separa quanto do excesso vem dos parâmetros e quanto vem dos pedidos digitados sem consulta."
+   },
+   {
+    "id": "s6",
+    "type": "chart",
+    "refs": [
+     "A1.b9"
+    ],
+    "chart": {
+     "kind": "bar",
+     "tableRef": "A1.b9",
+     "category": "Alternativa",
+     "series": [
+      "Redução esperada"
+     ],
+     "sort": "desc",
+     "highlight": "Revisar parâmetros do MRP"
+    },
+    "takeaway": "A revisão reduz R$ 4,1 milhões em 3 meses. A consignação reduz R$ 3,2 milhões em 8 meses. A venda de lotes de baixo giro é a mais rápida, com 2 meses, e a mais barata, com R$ 20 mil.",
+    "notes": "O material não diz se as reduções das três alternativas podem ser somadas."
+   },
+   {
+    "id": "s7",
+    "type": "closing",
+    "refs": [
+     "A1.b11",
+     "A1.b13",
+     "A1.b9"
+    ],
+    "bullets": [
+     "A revisão dos parâmetros do MRP vem primeiro porque traz a maior redução de estoque em três meses.",
+     "A venda de lotes de baixo giro corre em paralelo, porque usa outra equipe.",
+     "Em fevereiro, a empresa bloqueia a digitação de pedido sem sugestão do MRP."
+    ],
+    "nextStep": "Listar os 200 itens de maior valor até 10/01/2027 e recalcular o ponto de pedido desses itens até 31/01/2027.",
+    "notes": "O material não nomeia responsáveis pelas ações."
+   }
+  ]
+ },
+ "correcao": {
+  "slides": [
+   {
+    "id": "s4",
+    "title": "O estoque parado custa R$ 352 mil por mês em juros e galpão",
+    "refs": [
+     "A1.b3",
+     "A1.b7"
+    ],
+    "calc": [
+     {
+      "text": "R$ 352 mil",
+      "expr": "310000+42000",
+      "note": "juros mensais de R$ 310 mil mais aluguel mensal de R$ 42 mil do galpão externo"
+     }
+    ]
+   }
+  ]
+ }
+}
