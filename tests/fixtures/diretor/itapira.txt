@@ -1,0 +1,18 @@
+Relatório de recebimento em Itapira
+
+Situação
+O projeto de recebimento começou em agosto na unidade de
+Itapira, com apoio da equipe de Logística e da consultoria.
+O módulo entrou em produção em outubro, depois de duas
+rodadas de teste conduzidas por Joana Prestes e Ivo Sampaio
+na matriz.
+
+Resultados
+A divergência entre nota e pedido caiu de 18% para 7% em
+dois meses. A equipe de Compras corrigiu o cadastro de
+fornecedores e a Controladoria passou a conferir as notas de
+serviço todos os dias.
+
+Referências
+- https://exemplo.com.br/projetos/2026/recebimento/itapira/relatorio-final-de-encerramento-versao-aprovada.pdf
+- Planilha de indicadores

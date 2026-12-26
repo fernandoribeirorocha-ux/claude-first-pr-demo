@@ -1,0 +1,36 @@
+Diagnóstico fiscal da Metalúrgica Lapa
+Preparado por Otávio Nunes
+Curitiba, 18 de dezembro de 2026
+
+Este documento resume a visita de dois dias à matriz. O
+Fiscal participou das duas reuniões e a
+Diretoria Industrial enviou um representante. O objetivo
+era decidir se a virada de janeiro continua de pé.
+
+Pontos fortes
+Equipe fiscal conhece o ERP
+Cadastro de clientes está completo
+Notas de saída são emitidas sem retrabalho
+
+Falhas encontradas
+Em novembro, 212 notas de entrada ficaram sem escrituração
+porque o CFOP de devolução não estava parametrizado. O
+custo do retrabalho foi de R$ 38 mil no mês.
+A apuração do ICMS é refeita em planilha.
+
+Riscos
+- multa por entrega em atraso do SPED
+- dependência de uma única analista
+  que sai de férias em janeiro
+
+Recomendação
+Adiar a virada fiscal para 01/03/2027
+Contratar um segundo analista até 20/01/2027
+
+Obrigado pela confiança
+
+A parametrização do CFOP de devolução leva cinco dias úteis.
+
+Otávio Nunes
+Consultor Fiscal
+otavio@exemplo.com.br

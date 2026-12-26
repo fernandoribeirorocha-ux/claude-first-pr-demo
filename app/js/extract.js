@@ -917,10 +917,17 @@ async function readText(bytes, ctx) {
   const glued = (n) => !lines[n - 1]?.trim() && /^\s*\d+(?:\.\d+)*[.)]\s+\p{Lu}/u.test(lines[n]) && isPlainTitle(lines[n].trim()) && lines[n].trim().split(/\s+/).length <= 9
     && Boolean(lines[n + 1]?.trim()) && !NUMBERED.test(lines[n + 1]) && /^\s*(?:\p{Lu}|[-*•])/u.test(lines[n + 1]);
   const withTitles = lines.filter((_, n) => glued(n)).length > 1;
-  const width = Math.max(...lines.map((l) => l.trimEnd().length));
-  // Quebra feita pelo autor: a palavra seguinte caberia na linha, e a linha de baixo começa como item novo.
-  const ownBreak = (n) => /^\s*["“(]?[\p{Lu}\d]/u.test(lines[n + 1] || '') && lines[n].trimEnd().length + 1 + lines[n + 1].trim().split(/\s/)[0].length <= width;
+  const width = proseWidth(lines);
+  // Quebra feita pelo autor: a palavra seguinte caberia na linha, a linha de baixo começa como item novo e a de cima não para no meio da frase.
+  const ownBreak = (n) => /^\s*["“(]?[\p{Lu}\d]/u.test(lines[n + 1] || '') && !UNFINISHED.test(lines[n]) && lines[n].trimEnd().length + 1 + lines[n + 1].trim().split(/\s/)[0].length <= width;
+  /** Linhas soltas: todas as quebras são do autor. Uma só no meio de frase mostra que o trecho é um parágrafo quebrado. */
+  const separate = (from, to) => {
+    for (let n = from; n < to; n++) if (!ownBreak(n)) return false;
+    const open = lines.slice(from, to + 1).map((l) => !/[.!?;:,]["”)]?$/.test(l.trim()));
+    return to > from && open.slice(0, -1).some(Boolean) && (open.at(-1) || to - from > 1);
+  };
   let signed = false;
+  const leftOut = [];
   // "Situação" em linha própria, depois de uma linha em branco e antes do texto que ela nomeia.
   const subtitle = (n) => {
     const line = lines[n].trim();
@@ -935,7 +942,12 @@ async function readText(bytes, ctx) {
     while (end + 1 < lines.length && lines[end + 1].trim()) end++;
     if (!/^[\p{Lu}\d"“]/u.test(below)) return false;
     // Linhas soltas, uma embaixo da outra, também são o conteúdo do subtítulo; nome de pessoa sobre cargo é assinatura.
-    if (!/[.!?;:]["”)]?$/.test(lines[end].trim()) && (PERSON.test(line) || lines.slice(next, end).some((_, k) => !ownBreak(next + k)))) return false;
+    if (!/[.!?;:]["”)]?$/.test(lines[end].trim())) {
+      if ((PERSON.test(line) && ROLE.test(below)) || lines.slice(next, end + 1).some((l) => ADDRESS.test(l.trim()))) return false;
+      if (end > next && !separate(next, end)) return false;
+      // "Frete sobe para R$ 850 em fevereiro" sobre outras linhas iguais é o primeiro item, não o nome delas.
+      if (next === n + 1 && (/\d/.test(line) || line.split(/\s+/).length > 5)) return false;
+    }
     // Num parágrafo quebrado por largura, a palavra seguinte não caberia na linha.
     return next > n + 1 || line.length + 1 + below.split(/\s/)[0].length <= width;
   };
@@ -945,12 +957,19 @@ async function readText(bytes, ctx) {
     const start = i;
     while (i < lines.length && lines[i].trim()) i++;
     let chunk = lines.slice(start, i);
-    // Despedida e assinatura não são conteúdo de slide.
-    const loose = chunk.every((l) => !/[.!?;:]$/.test(l.trim()) && !BULLET.test(l) && !NUMBERED.test(l));
-    const farewell = FAREWELL.test(chunk[0].trim()) || (PLACE_AND_DATE.test(chunk[0].trim()) && start !== first && lines.slice(i).filter((l) => l.trim()).length <= 6);
-    if (farewell || (loose && PERSON.test(chunk[0].trim()) && chunk.length <= 6 && (signed || (chunk.length > 1 && !lines.slice(i).some((l) => l.trim()))))) {
-      if (!signed) ctx.warn('A despedida e a assinatura do texto não entram nos slides.');
+    // Saudação, despedida e assinatura não são conteúdo de slide. Só saem quando o texto as identifica, e o aviso repete o que saiu.
+    if (chunk.length === 1 && GREETING.test(chunk[0].trim())) { leftOut.push(chunk[0].trim()); continue; }
+    const last = !lines.slice(i).some((l) => l.trim());
+    const cue = FAREWELL.test(chunk[0].trim()) || (PLACE_AND_DATE.test(chunk[0].trim()) && start !== first && lines.slice(i).filter((l) => l.trim()).length <= 6) ? 1 : 0;
+    const name = chunk.slice(cue).map((l) => l.trim());
+    const roles = name.slice(1).filter((l) => ROLE.test(l)).length;
+    const signature = name.length > 0 && name.length <= 6 && PERSON.test(name[0]) && !name.some((l) => /[!?;:]$/.test(l) || BULLET.test(l) || NUMBERED.test(l))
+      && (name.length === 1 ? cue || (signed && last) : roles === 1 && ROLE.test(name[1]) && (cue || signed || last));
+    if (cue || signature) {
+      const out = signature ? chunk.length : cue;
+      leftOut.push(...chunk.slice(0, out).map((l) => l.trim()));
       signed = true;
+      i = start + out;
       continue;
     }
     signed = false;
@@ -993,23 +1012,31 @@ async function readText(bytes, ctx) {
     // "Joana Prestes", "Ivo Sampaio", cada um na sua linha e sem ponto final: são itens, não uma frase só.
     if (paragraph.length > 1 && !items.length) {
       const from = start + (i - start - paragraph.length);
-      const own = paragraph.reduce((all, line, k) => {
-        if (k && ownBreak(from + k - 1)) all.push(line.trim()); else all[all.length - 1] = `${all.at(-1) || ''} ${line.trim()}`.trim();
-        return all;
-      }, ['']);
-      if (own.length > 1 && own.slice(0, -1).some((l) => !/[.!?;:,]$/.test(l))) { paragraph = []; items = own; }
+      if (separate(from, i - 1)) { items = paragraph; paragraph = []; }
     }
     flush();
   }
-  // Subtítulo, endereço, data e autor entre o título e a primeira seção identificam o documento; quem monta os slides os leva à capa.
+  if (leftOut.length) ctx.warn(`Ficou fora dos slides, por ser saudação, despedida ou assinatura: "${leftOut.join(' / ')}".`);
+  // Subtítulo, endereço, data e autor logo abaixo do título identificam o documento; quem monta os slides os leva à capa.
   const { blocks } = ctx.source;
-  const section1 = blocks.findIndex((b, k) => k && b.type === 'heading');
-  const opening = blocks.slice(1, Math.max(1, section1));
-  if (blocks[0]?.type === 'heading' && opening.every((b) => (b.items || [b.text]).every((t) => !/[.!?;:]$/.test(t)))) for (const b of opening) b.front = true;
+  if (blocks[0]?.type === 'heading') for (const b of blocks.slice(1)) {
+    if (b.type === 'heading' || !(b.items || [b.text]).every(namesOnly)) break;
+    b.front = true;
+  }
 }
 
 const PERSON = /^\p{Lu}\p{Ll}+(?: (?:d[aeo]s? |e )?\p{Lu}\p{Ll}+)+$/u;
-const FAREWELL = /^(?:atenciosamente|cordialmente|respeitosamente|obrigad[oa]|grat[oa]|abraços?|att|saudações|(?:best |kind )?regards|sincerely|thank you|thanks|saludos|gracias)[,.!]*$/i;
+const ROLE = /^(?:vice-)?(?:diretora?|gerente|coordenadora?|supervisora?|consultora?|analista|presidente|sóci[oa]|chefe|líder|engenheir[oa]|contadora?|advogad[oa]|assistente|secretári[oa]|especialista|director|manager|head|lead|analyst|consultant|partner|ceo|cfo|cio|coo)(?:(?: d[aeo]s?| e| of| and) \p{L}+| \p{Lu}\p{L}*)*(?:, .+)?$/iu;
+const FAREWELL = /^(?:atenciosamente|cordialmente|respeitosamente|obrigad[oa](?: (?:a tod[oa]s|pela (?:atenção|confiança|parceria|presença)))?|grat[oa]|(?:um )?abraços?|att|saudações|(?:best |kind )?regards|sincerely|thank you|thanks|saludos|gracias)[,.!]*$/i;
+const GREETING = /^(?:prezad[oa]s?|car[oa]s?|bom dia|boa tarde|boa noite|olá|dear|hello|hi|estimad[oa]s?)(?: [\p{L}. ]{1,40})?[,:!]$/iu;
+/** A linha para no meio da frase: preposição, artigo, conjunção ou vírgula. */
+const UNFINISHED = /(?:,|(?:^|\s)(?:[aeo]|as|os|ao|aos|à|às|d[aeo]s?|n[ao]s?|em|por|pel[ao]s?|para|com|sem|sob|sobre|entre|até|que|se|ou|um|uma|como|mas|seu|sua|the|of|and|to|in|for|with|or|an|el|la|los|las|del|y|con|para))\s*$/i;
+const ADDRESS = /^(?:rua|av\.|avenida|rodovia|alameda|travessa|praça|estrada|cep)\s.*\d/i;
+const FRONT = /^(?:data|autora?|cliente|local|projeto|versão|elaborado por|preparado por|responsável|participantes|date|author|prepared by)\b/i;
+/** Linha que só nomeia: pessoa, empresa, endereço, data. "Frete mínimo sobe em fevereiro" não é. */
+const namesOnly = (text) => !/[.!?;:]$/.test(text) && (FRONT.test(text) || PLACE_AND_DATE.test(text) || text.split(/\s+/).every((w) => /^(?:[\p{Lu}\d(–-]|d[aeo]s?$|n[ao]$|e$|em$|por$|of$|and$|the$)/u.test(w)));
+/** Largura em que o texto foi quebrado. Link e item de lista não contam: não seguem a margem do parágrafo. */
+const proseWidth = (lines) => Math.max(0, ...lines.filter((l) => !BULLET.test(l) && !/\S{40,}|https?:/.test(l)).map((l) => l.trimEnd().length));
 const PLACE_AND_DATE = /^\p{Lu}[\p{L} ]+(?:[-/] ?\p{Lu}{2})?, \d{1,2}º? de \p{L}+ de \d{4}\.?$/u;
 const LABELLED = /^\s*\p{Lu}[\p{L} ]{1,30}: \S/u;
 /**
@@ -1021,8 +1048,8 @@ function namesText(lines, at) {
   if (line.length > 90 || /[.;,:]$/.test(line) || LABELLED.test(line) || BULLET.test(line) || NUMBERED.test(line) || !lines.slice(at + 1).some((l) => l.trim())) return false;
   const next = lines[at + 1]?.trim();
   if (!next || LABELLED.test(next) || isPlainTitle(line)) return true;
-  const width = Math.max(...lines.map((l) => l.trimEnd().length));
-  return !/^\p{Ll}/u.test(next) && line.length + 1 + next.split(/\s/)[0].length <= width;
+  const width = proseWidth(lines);
+  return !/^\p{Ll}/u.test(next) && !UNFINISHED.test(line) && line.length + 1 + next.split(/\s/)[0].length <= width;
 }
 
 /** Título em texto puro: linha isolada, curta, em maiúsculas ou numerada ("2. Escopo"). */

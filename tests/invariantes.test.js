@@ -23,10 +23,11 @@ const VIDRARIA = ['diretor/vidraria.docx', 'diretor/cenarios.xlsx'];
 const IVAI = ['diretor/ivai.docx', 'diretor/paradas.csv'];
 const IBIRA = ['diretor/ibira.docx', 'diretor/ibira.xlsx'];
 const REUNIAO = ['diretor/reuniao.txt', 'diretor/rotas.csv'];
-const TEXTS = [...['status', 'textil', 'serra', 'longo', 'ipe', 'boavista', 'orvalho', 'vidraria', 'araucaria', 'ivai', 'ibira'].map((f) => `diretor/${f}.docx`), 'diretor/ata.md', 'diretor/fechamento.txt', 'diretor/visita.txt', 'diretor/kickoff.txt', 'diretor/piraju.txt', 'diretor/t_linhas.txt', 'ata.txt', 'nota.md', 'sem-titulos.docx',
+const TEXTS = [...['status', 'textil', 'serra', 'longo', 'ipe', 'boavista', 'orvalho', 'vidraria', 'araucaria', 'ivai', 'ibira'].map((f) => `diretor/${f}.docx`), 'diretor/ata.md', 'diretor/fechamento.txt', 'diretor/visita.txt', 'diretor/kickoff.txt', 'diretor/piraju.txt', 'diretor/t_linhas.txt', ...['cambui', 'cambui2', 'itapira', 'lapa', 'semtit'].map((f) => `diretor/${f}.txt`), 'ata.txt', 'nota.md', 'sem-titulos.docx',
   ...['clinica.md', 'hotel.md', 'mina.md', 'obra.txt', 'pricing.md', 'prosa.txt', 'rh.md', 'school.md'].map((f) => `textos/${f}`), EXAMPLE[0]];
 const TABLES = [...['horas.csv', 'plural.csv', 'chamados.csv', 'defeitos.csv', 'fretes.csv', 'custos.xlsx', 'forn.xlsx', 'notas.xlsx', 'saldo.csv', 'faturas.csv', 'cenarios.xlsx', 'paradas.csv', 'rotas.csv', 'ibira.xlsx', 'fechamento.csv', 'filiais.csv', 'filiais2.csv', 'sistemas.csv', 'incidentes.csv'].map((f) => `diretor/${f}`), 'textos/lojas.csv', 'sales-us.csv', 'dificil.xlsx', 'vendas-1252.csv', 'ambiguo.csv', EXAMPLE[1]];
 const INPUTS = [
+  ...['cambui', 'cambui2', 'itapira', 'lapa', 'semtit', 't_quebrado', 't_quebrado2'].map((f) => [`diretor/${f}.txt`]),
   ['diretor/kickoff.txt'], ['diretor/kickoff2.txt'], ['diretor/piraju.txt', 'diretor/piraju.csv'], ['diretor/t_linhas.txt'], ['diretor/t_email.txt'], ['diretor/bi.csv'], ['diretor/d_br1.xlsx'],
   ['diretor/fechamento.txt', 'diretor/fechamento.csv'], ['diretor/visita.txt'], ['diretor/filiais.csv'], ['diretor/filiais2.csv'], ['diretor/sistemas.csv', 'diretor/incidentes.csv'],
   IPE, BOAVISTA, ORVALHO, VIDRARIA, IVAI, IBIRA, REUNIAO, ['diretor/reuniao.txt'], ['diretor/araucaria.docx', 'diretor/faturas.csv'], ...TEXTS.filter((f) => /^textos|ipe|boavista|orvalho|vidraria|araucaria/.test(f)).map((f) => [f]), ['textos/lojas.csv'], ['textos/mina.md', 'textos/lojas.csv'],
@@ -280,4 +281,35 @@ test('todo primeiro dia do mês é mês', async () => {
   const sources = await extract(['diretor/d_br1.xlsx']);
   const text = JSON.stringify(heuristicDeck(sources, { mode: 'live' }).slides.map((x) => [x.title, x.takeaway]));
   assert.doesNotMatch(text, /01\/\d\d\/2026/);
+});
+
+const PLAIN = ['kickoff', 'kickoff2', 'piraju', 't_linhas', 't_email', 't_quebrado', 't_quebrado2', 'cambui', 'cambui2', 'itapira', 'lapa', 'semtit', 'fechamento', 'visita', 'reuniao'].map((f) => `diretor/${f}.txt`).concat('ata.txt', 'textos/obra.txt', 'textos/prosa.txt');
+const strings = (v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : []);
+const plain = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+test('txt: toda linha do arquivo está num slide, nas notas ou citada num aviso, e nenhum item para no meio da frase', async () => {
+  const lost = [];
+  for (const file of PLAIN) {
+    const text = await readFile(join(ROOT, 'tests/fixtures', file), 'utf8');
+    const sources = await extract([file]);
+    const read = sources[0].blocks.flatMap((b) => b.items || [b.text]);
+    for (const t of read) assert.doesNotMatch(t, /(^|\s)(a|e|o|de|da|do|em|que|para|com)$/, `${file}: ${t}`);
+    for (const mode of ['read', 'live']) {
+      const deck = heuristicDeck(sources, { mode });
+      const kept = strings([deck, sources[0].warnings]).map(plain).join(' | ');
+      for (const line of text.split('\n')) for (const part of line.split(/(?<=[.!?;:]) /)) {
+        const want = plain(part.replace(/^\s*(\d+(\.\d+)*[.)]|[-*•])\s+/, ''));
+        if (want && !kept.includes(want)) lost.push(`${file} ${mode}: ${part}`);
+      }
+    }
+  }
+  assert.deepEqual(lost, []);
+});
+
+test('txt: título com iniciais maiúsculas não é assinatura', async () => {
+  const outline = async (f) => (await extract([`diretor/${f}.txt`]))[0].blocks.filter((b) => b.type === 'heading').map((b) => b.text);
+  assert.deepEqual(await outline('cambui'), ['Status do Projeto Cambuí', 'Situação Atual', 'Decisões Tomadas', 'Pontos de Atenção', 'Próximos Passos']);
+  assert.deepEqual(await outline('cambui2'), ['Status do Projeto Cambuí', 'Situação Atual', 'Próximos Passos', 'Equipe Responsável']);
+  assert.deepEqual(await outline('itapira'), ['Relatório de recebimento em Itapira', 'Situação', 'Resultados', 'Referências']);
+  assert.deepEqual(await outline('lapa'), ['Diagnóstico fiscal da Metalúrgica Lapa', 'Pontos fortes', 'Falhas encontradas', 'Riscos', 'Recomendação']);
 });

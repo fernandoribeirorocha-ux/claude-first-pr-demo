@@ -1526,10 +1526,15 @@ export function heuristicDeck(sources, opts = {}) {
         if (at) at.notes = [at.notes, ...spoken].filter(Boolean).join(' ');
         return;
       }
-      if (namesFile(section) && !target.length && section.blocks.every((b) => b.front) && sections.some((s) => s !== section && s.blocks.length)) {
-        opening = [opening, ...units.map((u) => u.text)].filter(Boolean).join('\n');
-        moved.push(`A identificação do documento ficou nas notas da capa: ${units.map((u) => u.text).join('; ')}.`);
-        return;
+      const front = new Set(section.blocks.filter((b) => b.front).map((b) => b.id));
+      if (front.size && namesFile(section) && !target.length && sections.some((s) => s !== section && s.blocks.length)) {
+        const facts = units.filter((u) => front.has(u.ref));
+        units = units.filter((u) => !front.has(u.ref));
+        if (facts.length) {
+          opening = [opening, ...facts.map((u) => u.text)].filter(Boolean).join('\n');
+          moved.push(`A identificação do documento ficou nas notas da capa: ${facts.map((u) => u.text).join('; ')}.`);
+        }
+        if (!units.length) return;
       }
       // "Data: ...", "Participantes: ..." logo abaixo do título identificam o documento: notas da capa, uma por linha.
       if (namesFile(section) && !target.length && sections.some((s) => s !== section && s.blocks.length)) {
