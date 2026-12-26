@@ -179,3 +179,16 @@ test('R$ com três algarismos depois do ponto não é ambíguo em português; ce
   assert.ok(inferColumn(['180.000', '95.000'], 'pt-BR', 'Peso').ambiguous);
   assert.equal(formatNumber(22.7, 'pt-BR', { type: 'currency', unit: 'R$', decimals: 1 }).replace(/\s/g, ' '), 'R$ 22,70');
 });
+
+test('abreviação sem casas não muda a ordem de grandeza', () => {
+  const long = (v, decimals) => formatNumber(v, 'pt-BR', { type: 'currency', unit: 'R$', compact: 'long', decimals });
+  assert.equal(long(520000, 0), 'R$ 520 mil');
+  assert.equal(long(640000, 0), 'R$ 640 mil');
+  assert.equal(long(999950, 1), 'R$ 1,0 milhão');
+  for (const base of [1e3, 1e6, 1e9]) {
+    for (let k = 500; k < 1000; k += 7) {
+      const text = formatNumber(k * base, 'pt-BR', { compact: 'long', decimals: 0 });
+      assert.ok(text.startsWith(k >= 998 ? '1 ' : `${k} `), `${k * base}: ${text}`);
+    }
+  }
+});

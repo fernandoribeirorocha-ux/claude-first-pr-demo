@@ -917,6 +917,23 @@ async function readText(bytes, ctx) {
   const glued = (n) => !lines[n - 1]?.trim() && /^\s*\d+(?:\.\d+)*[.)]\s+\p{Lu}/u.test(lines[n]) && isPlainTitle(lines[n].trim()) && lines[n].trim().split(/\s+/).length <= 9
     && Boolean(lines[n + 1]?.trim()) && !NUMBERED.test(lines[n + 1]) && /^\s*(?:\p{Lu}|[-*•])/u.test(lines[n + 1]);
   const withTitles = lines.filter((_, n) => glued(n)).length > 1;
+  const width = Math.max(...lines.map((l) => l.trimEnd().length));
+  // "Situação" em linha própria, depois de uma linha em branco e antes do texto que ela nomeia.
+  const subtitle = (n) => {
+    const line = lines[n].trim();
+    if (lines[n - 1]?.trim() || line.length > 60 || line.split(/\s+/).length > 8 || !/^\p{Lu}/u.test(line) || !/[\p{L}\d)]$/u.test(line)) return false;
+    let next = n + 1;
+    while (next < lines.length && !lines[next].trim()) next++;
+    if (next === lines.length) return false;
+    const below = lines[next].trim();
+    if (BULLET.test(below) || NUMBERED.test(below)) return true;
+    // Abaixo tem de vir frase; nome e cargo de uma assinatura não são título e texto.
+    let end = next;
+    while (end + 1 < lines.length && lines[end + 1].trim()) end++;
+    if (!/^[\p{Lu}\d"“]/u.test(below) || !/[.!?;:]["”)]?$/.test(lines[end].trim())) return false;
+    // Num parágrafo quebrado por largura, a palavra seguinte não caberia na linha.
+    return next > n + 1 || line.length + 1 + below.split(/\s/)[0].length <= width;
+  };
   const first = lines.findIndex((l) => l.trim());
   while (i < lines.length) {
     if (!lines[i].trim()) { i++; continue; }
@@ -928,7 +945,8 @@ async function readText(bytes, ctx) {
       i = start + 1;
       continue;
     }
-    if (withTitles && glued(start)) {
+    const named = (withTitles && glued(start)) || (chunk.length > 1 && subtitle(start));
+    if (named) {
       section = shorten(clean(chunk[0]));
       ctx.add({ type: 'heading', level: 2, loc: `seção ${section}`, text: clean(chunk[0]) });
       chunk = chunk.slice(1);
@@ -942,7 +960,7 @@ async function readText(bytes, ctx) {
       paragraph = [];
       items = [];
     };
-    if (chunk.length === 1 && isPlainTitle(chunk[0].trim())) {
+    if (chunk.length === 1 && (isPlainTitle(chunk[0].trim()) || (!named && subtitle(start)))) {
       section = shorten(clean(chunk[0]));
       ctx.add({ type: 'heading', level: 2, loc: loc(), text: clean(chunk[0]) });
       continue;

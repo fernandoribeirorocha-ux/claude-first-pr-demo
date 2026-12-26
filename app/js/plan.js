@@ -1,6 +1,6 @@
 // Da leitura dos arquivos ao deck: primeiro a história (títulos), depois os corpos.
 // Com IA, por prompts; sem IA, por regras (heuristicDeck). Nada aqui toca a página.
-import { formatNumber, findNumbers } from './numbers.js';
+import { compactPower, formatNumber, findNumbers } from './numbers.js';
 import {
   norm, findBlock, findTable, resolveChart, resolveTable, tableFacts, isTimeColumn, seriesUnit, isMeasure, sumsUp, areAlternatives,
   isNumericColumn, isTotalRow, looksForecast, cellText,
@@ -1036,12 +1036,14 @@ function valueWriter(lang) {
     const drawn = chooseFormat(chart.series.flatMap((s) => s.values), chart.unit, lang, chart.type);
     const scaled = /\b(mil|milh|bilh|mi|bi|k|mm|thousand|million|billion)/i.test(chart.unit);
     // 998.450 num gráfico em milhões aparece como "1,00 mi"; no texto também.
-    const own = [3, 2, 1].find((k) => Number((Math.abs(value) / 1000 ** k).toFixed(places ?? (k === drawn.scale ? drawn.decimals : 1))) >= 1) || 0;
+    const own = Math.min(3, compactPower(value, places ?? 1));
     const compact = !scaled && chart.type !== 'percent' && own > 0 && (drawn.scale > 0 || Math.abs(value) >= 1e5);
     const natural = compact ? (own === drawn.scale ? drawn.decimals : 1) : drawn.scale ? 2 : drawn.decimals;
-    const decimals = places ?? natural;
-    const fixed = places !== undefined || (compact ? own === drawn.scale : !drawn.scale);
     const unit = compact ? 1000 ** own : 1;
+    let decimals = places ?? natural;
+    // 1.450.000 sem casas viraria "1 milhão": a frase não pode se afastar mais de 5% do valor.
+    while (decimals < 4 && Math.abs(Number((value / unit).toFixed(decimals)) * unit - value) > Math.abs(value) * 0.05) decimals++;
+    const fixed = places !== undefined || decimals !== natural || (compact ? own === drawn.scale : !drawn.scale);
     return {
       natural, seen: Number((value / unit).toFixed(decimals)) * unit,
       text: formatNumber(value, lang, { type: chart.type, unit: chart.unit, compact: compact ? 'long' : undefined, ...(fixed ? { decimals } : { maxDecimals: decimals }) }),

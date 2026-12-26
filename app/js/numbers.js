@@ -705,6 +705,15 @@ const COMPACT = {
 };
 
 /**
+ * Escala de um valor abreviado: 1 = mil, 2 = milhão, 3 = bilhão, 4 = trilhão, 0 = sem abreviar.
+ * Só sobe por arredondamento quando falta quase nada: 999.950 é "1 mi", mas 640.000 é "640 mil", mesmo sem casas decimais.
+ */
+export function compactPower(value, places) {
+  const size = Math.abs(value);
+  return [4, 3, 2, 1].find((k) => size / 1000 ** k >= 1 || (size / 1000 ** k >= 0.998 && Number((size / 1000 ** k).toFixed(places)) >= 1)) || 0;
+}
+
+/**
  * Escreve um número. Datas ISO também são aceitas em `v`. null vira texto vazio.
  * opts: type, unit, decimals (fixo), maxDecimals (padrão 2), compact (true|'short' => "1,2 mi", 'long' => "1,2 milhão"),
  *       grouping (padrão true), sign (mostra o +).
@@ -721,12 +730,11 @@ export function formatNumber(v, lang = 'pt-BR', opts = {}) {
   let max = opts.maxDecimals ?? (compact || type === 'percent' ? 1 : 2);
 
   if (compact) {
-    // 999.950 arredonda para "1 mi", não para "1.000 mil".
-    const steps = [1e12, 1e9, 1e6, 1e3];
     const places = decimals ?? max;
-    const i = steps.findIndex((step) => Number((value / step).toFixed(places)) >= 1);
-    if (i >= 0) {
-      value /= steps[i];
+    const power = compactPower(value, places);
+    if (power) {
+      const i = 4 - power;
+      value /= 1000 ** power;
       const rounded = Number(value.toFixed(places));
       const isEnglish = words === COMPACT.en;
       suffix = compact === 'long' ? ` ${words.long[i][rounded >= 2 ? 1 : 0]}` : `${isEnglish ? '' : ' '}${words.short[i]}`;

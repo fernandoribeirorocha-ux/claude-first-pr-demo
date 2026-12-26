@@ -263,6 +263,7 @@ export function sourcePool(sources) {
   const texts = [];
   const names = [];
   const pairs = new Set(); // "duas das cinco" escrito no arquivo, seja qual for a palavra seguinte
+  const shares = []; // os mesmos pares, com a frase em que estão
   const counts = []; // quantas coisas o arquivo conta ou lista, e de quê
   const addDate = (d) => {
     dates.set(`${d.y}-${d.m}-${d.d}`, d);
@@ -274,7 +275,10 @@ export function sourcePool(sources) {
     const plain = digitDates(text, lang);
     for (const d of takeDates(plain, lang).dates) addDate(d);
     const read = readNumbers(plain, lang);
-    for (const [a, b] of partsOf(plain, read)) pairs.add(`${a.value}/${b.value}`);
+    for (const [a, b] of partsOf(plain, read)) {
+      pairs.add(`${a.value}/${b.value}`);
+      shares.push({ part: a.value, whole: b.value, sentence: sentenceAt(plain, a.index) });
+    }
     for (const n of read) {
       if (Number.isInteger(n.value) && !n.percent && !n.currency && !n.points) counts.push({ value: n.value, words: countedWords(`${n.worded ? '' : n.unit || ''} ${plain.slice(n.index + n.token.length)}`, lang) });
       numbers.push({ value: n.value, type: n.percent ? 'percent' : n.points ? 'points' : n.currency ? 'currency' : 'number', currency: n.currency, where });
@@ -347,11 +351,32 @@ export function sourcePool(sources) {
   numbers.sort((a, b) => Math.abs(a.value) - Math.abs(b.value));
   const text = norm(texts.join(' \n ')).replace(/[“”«»"]/g, '"');
   const pool = {
-    counts, pairs, numbers, scaled, dates: [...dates.values()], years, text, words: new Set(text.match(/[a-z0-9]+/g) || []),
+    counts, pairs, shares, numbers, scaled, dates: [...dates.values()], years, text, words: new Set(text.match(/[a-z0-9]+/g) || []),
     names: [...new Set(names.filter((n) => n && String(n).length > 1))].sort((a, b) => b.length - a.length),
   };
   poolCache.set(key, pool);
   return pool;
+}
+
+/** A frase em que está a posição dada. */
+function sentenceAt(text, index) {
+  const start = Math.max(...['. ', '! ', '? ', '; ', '\n'].map((mark) => text.lastIndexOf(mark, index)));
+  const size = text.slice(index).search(/[.!?;](?:\s|$)|\n/);
+  return text.slice(start + 1, size < 0 ? undefined : index + size);
+}
+
+/**
+ * "Nove dos doze meses" que o arquivo não traz: barra se ele diz outra parte do mesmo todo sobre o mesmo assunto; senão, avisa,
+ * porque a parte pode ter sido contada numa tabela. "10 dos 12" passa quando o arquivo diz "2 dos 12": é o restante.
+ */
+function judgeShare(part, whole, sentence, { pool, userText, local }) {
+  if (pool.pairs.has(`${part.value}/${whole.value}`) || local.some((x) => x.registered && x.value === part.value)) return null;
+  if (userText.includes(norm(`${part.token}`)) && userText.includes(norm(`${whole.token}`))) return null;
+  const same = pool.shares.filter((s) => s.whole === whole.value && sharedWords(s.sentence, sentence) >= 2);
+  // O restante só faz sentido com outra afirmação ("acima", e não "abaixo"): com as mesmas palavras, a parte está trocada.
+  const claims = (s) => (norm(sentence).match(/[a-z]{4,}/g) || []).every((w) => EMPTY_WORDS.has(w) || findWordNumbers(w, 'pt-BR').length || norm(s.sentence).includes(w.slice(0, 4)));
+  if (same.some((s) => s.whole - s.part === part.value && !claims(s))) return 'warn';
+  return same.length ? 'block' : 'warn';
 }
 
 /** Os pares "N das M" de um texto. */
@@ -1018,7 +1043,7 @@ function judgeCount(n, text, { pool, lang, itemCounts, shown, user, partners }) 
   const after = text.slice(n.index + n.token.length);
   const before = norm(text.slice(Math.max(0, n.index - 24), n.index));
   const [noun = ''] = countedWords(after, lang);
-  if (itemCounts.has(n.value)) return null;
+  if (itemCounts.has(n.value) && !TIME_NOUN[noun]) return null; // quatro tópicos não comprovam "quatro meses"
   // "Duas das cinco" está no arquivo: a conta é dele. Se o arquivo não diz cinco de quê, só avisa.
   const partner = partners.get(n);
   if (partner) {
@@ -1040,8 +1065,11 @@ function judgeCount(n, text, { pool, lang, itemCounts, shown, user, partners }) 
   if (/\b(outros|outras|demais|restantes|other|remaining|otros|otras)$/.test(before) && tables.some((c) => c.value > n.value && c.value - n.value <= 4)) return null;
   const unit = TIME_NOUN[noun];
   if (unit) {
-    if (pool.numbers.some((x) => x.value === n.value && !x.needs) || TIME_IDIOM.has(`${n.value}${unit}`)) return null;
-    return tables.some((c) => c.time && c.value >= n.value) ? null : 'block';
+    if (TIME_IDIOM.has(`${n.value}${unit}`) || equal.some((c) => sameThing(noun, c.words))) return null;
+    // Um "4" qualquer no arquivo não comprova "quatro meses".
+    if (pool.numbers.some((x) => x.value === n.value && !x.needs)) return unit === 'm' && !shown.some((c) => c.value === n.value) ? 'warn' : null;
+    if (tables.some((c) => c.time && c.value === n.value) || shown.some((c) => c.value === n.value && c.words.includes('mes') === (unit === 'm'))) return null;
+    return tables.some((c) => c.time && c.value >= n.value) ? 'warn' : 'block';
   }
   if (noun) {
     const column = tables.filter((c) => sameThing(noun, c.words));
@@ -1195,7 +1223,19 @@ function checkTrace(slide, ctx, chart, table) {
 
     const numbers = readNumbers(rest, lang);
     const partners = new Map(partsOf(rest, numbers).filter(([a, b]) => pool.pairs.has(`${a.value}/${b.value}`)).flatMap(([a, b]) => [[a, b], [b, b]]));
+    const judged = new Set();
+    for (const [part, whole] of partsOf(rest, numbers)) {
+      if ([part, whole].some((n) => n.percent || n.currency || n.points || n.multiplier !== 1 || n.decimals) || whole.value > 50) continue; // os maiores são conferidos um a um
+      const verdict = judgeShare(part, whole, sentenceAt(rest, part.index), { pool, userText, local });
+      // "17 das 31 horas": soma da tabela, com o nome da categoria na frase.
+      if (!verdict || (verdict === 'warn' && matchNumber(part, pool.numbers.filter((x) => x.needs), context) === 'ok')) continue;
+      judged.add(part);
+      const claim = quote(rest.slice(part.index, whole.index + whole.token.length));
+      if (verdict === 'block') report('R20', 'block', id, `A contagem ${claim} (${field}) não bate com os arquivos, que dão outro número para o mesmo total. Corrija ou registre a conta.`);
+      else report('R20', 'warn', id, `Não consegui confirmar nos arquivos a contagem ${claim} (${field}). Confira.`);
+    }
     for (const n of numbers) {
+      if (judged.has(n)) { if (body) bodyNumbers.push(n); continue; }
       const bare = !n.percent && !n.currency && !n.points && n.multiplier === 1 && n.decimals === 0;
       if (n.worded && bare && n.value <= 50) {
         if (body) bodyNumbers.push(n);

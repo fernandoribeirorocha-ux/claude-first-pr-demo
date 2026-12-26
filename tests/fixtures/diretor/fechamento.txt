@@ -1,0 +1,24 @@
+Ata da reunião de fechamento contábil
+Data: 05/12/2026
+Local: sala 3, matriz
+Participantes: Joana Prestes, Ivo Sampaio, Clara Dutra
+Pauta: atraso do fechamento de novembro
+
+Situação
+O fechamento de novembro levou 11 dias úteis. A meta é de 6 dias. O atraso veio da conciliação de estoque, que foi feita em planilha.
+
+Causas
+- 340 lançamentos manuais no mês.
+- Notas de serviço chegam depois do dia 5.
+- O inventário de Sorocaba foi recontado duas vezes.
+
+Decisões
+A partir de janeiro, a conciliação de estoque será feita no ERP.
+Notas de serviço recebidas depois do dia 3 entram no mês seguinte.
+
+Responsáveis
+Ivo configura a conciliação até 22/01/2027.
+Clara comunica os fornecedores até 09/01/2027.
+
+Em aberto
+Não foi definido quem valida o inventário de Sorocaba.

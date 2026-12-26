@@ -50,7 +50,7 @@ test('contagem escrita no arquivo e nome no plural não são barrados; valor inv
   const said = (text) => checkDeck(deckOf(slide({ title: 'O disco parou o ERP', refs: ['A1.b2', 'A1.b3'], notes: 'Fonte: ivai.docx, p. 1', blocks: [{ label: 'Paradas', text }] })), stops, null, { mode: 'read', date: 'dezembro de 2026' })
     .filter((f) => f.slideId === 's2' && f.rule === 'R20');
   for (const text of ['Queda de internet causou duas das cinco paradas de 2026.', 'Duas falhas de disco somaram 17 das 31 horas, 55% do total.', 'Falha de disco somou 55% das horas.']) {
-    assert.deepEqual(said(text).filter((f) => f.level === 'block'), [], text);
+    assert.deepEqual(said(text).filter((f) => !/Este nome/.test(f.msg)), [], text);
   }
   for (const text of ['Queda de internet causou três das cinco paradas.', 'As paradas custaram R$ 7,3 milhões.', 'Falha de disco somou 47% das horas.', 'Quatro falhas de disco pararam o ERP.']) has(said(text), 'R20', 'block');
 });
@@ -360,4 +360,18 @@ test('R20 e R6: mesmo nome com dois números, e fecho que repete a tabela', () =
   assert.equal(close('João Teles completa o cadastro até 08/01', 'Marina Prado corrige a devolução até 15/01').length, 1);
   assert.deepEqual(close('João Teles completa o cadastro até 08/01', 'A data depende do Fiscal'), []);
   assert.equal(deck(chart).find((f) => /Sem riscos/.test(f.msg)).kind, 'gap');
+});
+
+test('"N dos M" trocado: barra com o mesmo assunto, avisa quando pode ter sido contado, passa quando está no arquivo', () => {
+  const files = [{ id: 'A1', name: 'consumo.docx', lang: 'pt-BR', warnings: [], blocks: [
+    { id: 'A1.b1', type: 'heading', level: 1, loc: 'p. 1', text: 'Consumo de energia' },
+    { id: 'A1.b2', type: 'para', loc: 'p. 1', text: 'O contrato tem limite de 1.300 MWh. O consumo ficou abaixo desse limite em dois dos doze meses.' },
+    table('A1.b3', 'Consumo', 'linhas 1-13', ['Mês', 'Consumo (MWh)'], Array.from({ length: 12 }, (_, i) => [`${String(i + 1).padStart(2, '0')}/2026`, String(1200 + i * 20)])),
+  ] }];
+  const said = (text) => checkDeck(deckOf(slide({ title: 'O consumo passou do limite', refs: ['A1.b2', 'A1.b3'], notes: 'Fonte: consumo.docx, p. 1', blocks: [{ label: 'Consumo', text }] })), files, null, { mode: 'read', date: 'dezembro de 2026' })
+    .filter((f) => f.slideId === 's2' && f.rule === 'R20').map((f) => f.level);
+  assert.deepEqual(said('O consumo ficou abaixo do limite em dois dos doze meses.'), []);
+  for (const n of ['nove', 'quatro', '4', '9', 'dez']) assert.deepEqual(said(`O consumo ficou abaixo do limite em ${n} ${/\d/.test(n) ? 'dos 12' : 'dos doze'} meses.`), ['block'], n);
+  assert.deepEqual(said('O consumo ficou acima do limite em dez dos doze meses.'), ['warn']);
+  assert.deepEqual(said('O consumo ficou abaixo do limite em quatro meses.'), ['warn']);
 });

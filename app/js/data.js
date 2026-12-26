@@ -496,7 +496,7 @@ export function resolveTable(spec, sources, lang = 'pt-BR') {
   const totalRows = rows.length;
   if (Number.isInteger(spec.top) && spec.top > 0) rows = rows.slice(0, spec.top);
   // Planilha sem formato guarda 2310: na tela, 2.310, como no título.
-  const grouped = new Set(indexes.filter((i) => table.columns[i].type === 'number' && isMeasure(table, i, sourceLang) && table.rows.some((r) => Math.abs(numberOf(r[i])) >= 2100 || (numberOf(r[i]) && Math.abs(numberOf(r[i])) < 1900))));
+  const grouped = new Set(indexes.filter((i) => ['number', 'currency'].includes(table.columns[i].type) && isMeasure(table, i, sourceLang) && table.rows.some((r) => Math.abs(numberOf(r[i])) >= 2100 || (numberOf(r[i]) && Math.abs(numberOf(r[i])) < 1900))));
   const texts = rows.map((r) => indexes.map((i) => (grouped.has(i) && /^-?\d{4,}$/.test(cellText(r[i])) && numberOf(r[i]) !== null ? formatNumber(r[i].value, sourceLang) : cellText(r[i]))));
   return {
     header: indexes.map((i) => table.columns[i].name),

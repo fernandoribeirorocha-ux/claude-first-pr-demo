@@ -123,6 +123,13 @@ test('txt: títulos, parágrafo refeito e lista', async () => {
   assert.deepEqual(s.blocks[3].items, ['Trocar o transportador', 'Rever o contrato até sexta-feira']);
 });
 
+test('txt: subtítulo comum colado ao texto vira seção; assinatura e linha quebrada, não', async () => {
+  assert.deepEqual(outline((await extract('diretor/fechamento.txt'))[0]), ['Ata da reunião de fechamento contábil', 'Situação', 'Causas', 'Decisões', 'Responsáveis', 'Em aberto']);
+  assert.deepEqual(outline((await extract('diretor/visita.txt'))[0]), ['Visita técnica à planta de Itajubá', 'Situação encontrada', 'Problemas', 'Próximos passos']);
+  assert.ok(outline((await extract('textos/prosa.txt'))[0]).length <= 1);
+  assert.ok(!outline((await extract('diretor/reuniao.txt'))[0]).some((t) => /Otávio Nunes/.test(t)));
+});
+
 test('docx sem estilos de título: negrito curto vira título; tabela com mesclas', async () => {
   const [s] = await extract('sem-titulos.docx');
   assert.deepEqual(outline(s), ['Proposta de manutenção', 'Escopo do trabalho', 'CRONOGRAMA']);

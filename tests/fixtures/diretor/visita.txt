@@ -1,0 +1,12 @@
+Visita técnica à planta de Itajubá
+
+Situação encontrada
+A linha 2 está parada desde 10/12/2026. O operador registra a produção em papel.
+
+Problemas
+- O leitor de código de barras falha em 1 de cada 5 leituras.
+- Não há backup do servidor local.
+
+Próximos passos
+Trocar os leitores até 30/01/2027.
+Contratar o backup em nuvem.
