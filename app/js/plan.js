@@ -1,12 +1,15 @@
 // Da leitura dos arquivos ao deck: primeiro a história (títulos), depois os corpos.
 // Com IA, por prompts; sem IA, por regras (heuristicDeck). Nada aqui toca a página.
-import { formatNumber, findNumbers } from './numbers.js';
+import { formatNumber, findNumbers, findWordNumbers } from './numbers.js';
 import {
   norm, findBlock, findTable, resolveChart, resolveTable, tableFacts, isTimeColumn, isMeasure, isAdditive,
   isNumericColumn, isTotalRow, looksForecast, cellText,
 } from './data.js';
 import { chooseFormat } from './layout.js';
-import { relates, checkDeck, finiteVerb, wordCount, bodyWords, LIMITS, TITLE_WORDS } from './check.js';
+import {
+  relates, checkDeck, finiteVerb, wordCount, bodyWords, isShown, isTemplateTitle, betterTitles, LIMITS, TITLE_WORDS, LEANS_ON_CONTEXT, POINTS_ELSEWHERE,
+  isQuestion, sharedWords,
+} from './check.js';
 
 export const PROMPT_BYTES = 180_000;
 const BATCH = 5;
@@ -23,7 +26,7 @@ function mainLang(sources, fallback = 'pt-BR') {
   const weight = new Map();
   for (const source of sources || []) {
     if (!source.lang || !source.blocks?.length) continue;
-    const size = source.blocks.reduce((n, b) => n + (b.text?.length || 0) + list(b.items).join('').length + (b.table ? 200 : 0), 1);
+    const size = source.blocks.reduce((n, b) => n + (b.text?.length || 0) + list(b.items).join('').length + (b.table ? 40 : 0), 1); // quem escreve em prosa decide o idioma; a planilha acompanha
     weight.set(source.lang, (weight.get(source.lang) || 0) + size);
   }
   return [...weight].sort((a, b) => b[1] - a[1])[0]?.[0] || fallback;
@@ -906,47 +909,56 @@ export function sentences(text) {
 
 const TEXTS = {
   pt: {
-    changed: (s, a, x, b, y) => `${s} ${isPlural(s) ? 'passaram' : 'passou'} de ${a} em ${x} para ${b} em ${y}`, rise: (p) => `Alta de ${p} no período.`, fall: (p) => `Queda de ${p} no período.`, flat: 'O primeiro e o último valor são iguais.',
+    lastWords: (asks) => (asks ? 'Termine pelo pedido e espere a resposta da sala.' : 'Retome os pontos da tela e abra para perguntas.'), toClose: 'o fecho', upNext: (title) => `A seguir: ${title}.`,
+    of: 'de', changed: (s, a, x, b, y) => `${s} ${isPlural(s) ? 'passaram' : 'passou'} de ${a} em ${x} para ${b} em ${y}`, rise: (p) => `Alta de ${p} no período.`, fall: (p) => `Queda de ${p} no período.`, flat: 'O primeiro e o último valor são iguais.',
     share: (n, p, s) => (soundsPlural(n) ? `${p} ${ofThe(s)} ${isPlural(s) ? 'estão' : 'está'} em ${n}` : `${n} concentra ${p} ${ofThe(s)}`), shareProof: (n, v, t, p) => (soundsPlural(n) ? `${n}: ${v} de um total de ${t} (${p}).` : `${n} soma ${v} de um total de ${t} (${p}).`),
     leads: (n, s, v) => (soundsPlural(n) ? `O maior total ${ofThe(s)} está em ${n}: ${v}` : `${n} lidera em ${s}, com ${v}`), highest: (n, s, v) => (soundsPlural(n) ? `O valor mais alto ${ofThe(s)} está em ${n}: ${v}` : isPlural(s) ? `${n} registra o maior número de ${s}: ${v}` : `${n} registra ${isFeminine(s) ? 'a' : 'o'} maior ${s}: ${v}`),
     below: (a, p, b) => `${a} ${isPlural(a) ? 'ficaram' : 'ficou'} ${p} abaixo ${ofThe(b)}`, above: (a, p, b) => `${a} ${isPlural(a) ? 'ficaram' : 'ficou'} ${p} acima ${ofThe(b)}`, less: 'a menos', more: 'a mais', versus: (a, x, b, y) => `${a} ${isPlural(a) ? 'somam' : 'soma'} ${x}; ${b} ${isPlural(b) ? 'somam' : 'soma'} ${y}.`,
+    onlyAbove: (n, x, y) => `Só ${n} ficou acima: ${x} contra ${y}`, onlyBelow: (n, x, y) => `Só ${n} ficou abaixo: ${x} contra ${y}`,
     widest: (n, x, y) => `A maior diferença está em ${n}: ${x} contra ${y}`,
     farthest: (n, a, x, b, y) => `A maior distância entre ${a} e ${b} está em ${n}: ${x} contra ${y}`,
     both: (h, counted) => (counted ? `O documento aponta ${isFeminine(h) ? 'duas' : 'dois'} ${h}` : `O documento traz dois pontos sobre ${h}`),
+    lowest: (n, s, v) => (soundsPlural(n) ? `O menor percentual de ${s} está em ${n}: ${v}` : `${n} registra o menor percentual de ${s}: ${v}`), nextLowest: (n, v) => `O segundo menor é ${n}, com ${v}.`,
     lists: (n, h, k) => `O documento aponta ${k === 2 && isFeminine(h) ? 'duas' : n} ${h}`,
-    table: (names) => `A tabela mostra ${names}`, and: 'e', listTitle: (h) => `O documento lista os pontos sobre ${h}`, about: (h) => `O documento trata de ${h}`, essence: (n) => `O essencial cabe em ${n} pontos`, actions: (n) => (n === 1 ? 'O material propõe um próximo passo' : `O material propõe ${STEP_WORD.pt[n] || n} próximos passos`), someActions: (n, k) => `O material propõe ${STEP_WORD.pt[n] || n} próximos passos; ${STEP_WORD.pt[k]} aparecem aqui`, closing: (n) => (n === 1 ? 'Os arquivos sustentam uma conclusão' : `Os arquivos sustentam ${NUMBER_WORD.pt[n]} conclusões`),
+    firstActions: (n) => `${upperFirst(STEP_WORD.pt[n])} próximos passos vêm primeiro; os demais estão nas notas`, topRow: (n, c, v) => `O maior valor em "${c}" é de ${n}: ${v}`, table: (names) => `A tabela mostra ${names}`, and: 'e', listTitle: (h) => `O documento lista os pontos sobre ${h}`, about: (h) => (isQuestion(h, 'pt') ? `O documento explica ${h}` : `O documento trata de ${h}`), measures: (n, step) => `O material propõe ${n === 1 ? 'uma medida' : `${NUMBER_WORD.pt[n] || n} medidas`}${step ? ' e um próximo passo' : ''}`, measuresLabel: 'Medidas propostas', someMeasures: 'Medidas propostas, entre outras', openCalls: 'decisões em aberto', found: (n) => `Os arquivos trazem ${n === 1 ? 'um achado' : `${STEP_WORD.pt[n]} achados`} e um próximo passo`, essence: (n) => `O essencial cabe em ${n} pontos`, actions: (n) => (n === 1 ? 'O material propõe um próximo passo' : `O material propõe ${STEP_WORD.pt[n] || n} próximos passos`), someActions: (n, k) => `O material propõe ${STEP_WORD.pt[n] || n} próximos passos; ${STEP_WORD.pt[k]} aparecem aqui`, closing: (n) => (n === 1 ? 'Os arquivos sustentam uma conclusão' : `Os arquivos sustentam ${NUMBER_WORD.pt[n]} conclusões`),
     basedOn: (n) => `Com base em ${n}`, basedOnMany: 'Com base nos arquivos enviados', untitled: 'Apresentação',
-    noNext: 'Os arquivos não trazem recomendação nem próximo passo identificável; o fecho repete os principais achados.',
+    noNext: 'Os arquivos não trazem recomendação nem próximo passo identificável.',
   },
   en: {
-    changed: (s, a, x, b, y) => `${s} went from ${a} in ${x} to ${b} in ${y}`, rise: (p) => `Up ${p} over the period.`, fall: (p) => `Down ${p} over the period.`, flat: 'The first and last values are equal.',
-    share: (n, p, s) => `${n} accounts for ${p} of ${s}`, shareProof: (n, v, t, p) => `${n} adds up to ${v} out of ${t} (${p}).`,
+    lastWords: (asks) => (asks ? 'End on the request and wait for the room to answer.' : 'Go back over the points on screen and open for questions.'), toClose: 'the close', upNext: (title) => `Next: ${title}.`,
+    of: 'of', changed: (s, a, x, b, y) => `${s} went from ${a} in ${x} to ${b} in ${y}`, rise: (p) => `Up ${p} over the period.`, fall: (p) => `Down ${p} over the period.`, flat: 'The first and last values are equal.',
+    share: (n, p, s) => `${n} accounts for ${p} of ${s}`, shareProof: (n, v, t, p) => `${n} adds up to ${v}, of a total of ${t} (${p}).`,
     leads: (n, s, v) => `${n} leads in ${s}, with ${v}`, highest: (n, s, v) => `${n} has the highest ${s}: ${v}`,
     below: (a, p, b) => `${a} came in ${p} below ${b}`, above: (a, p, b) => `${a} came in ${p} above ${b}`, less: 'less', more: 'more', versus: (a, x, b, y) => `${a} ${isPlural(a) ? 'total' : 'totals'} ${x}; ${b} ${isPlural(b) ? 'total' : 'totals'} ${y}.`,
+    onlyAbove: (n, x, y) => `Only ${n} came in above: ${x} against ${y}`, onlyBelow: (n, x, y) => `Only ${n} came in below: ${x} against ${y}`,
     widest: (n, x, y) => `The widest gap is in ${n}: ${x} against ${y}`,
     farthest: (n, a, x, b, y) => `The widest gap between ${a} and ${b} is in ${n}: ${x} against ${y}`,
     both: (h, counted) => (counted ? `The document shows two ${h}` : `The document makes two points about ${h}`),
+    lowest: (n, s, v) => `${n} has the lowest ${s}: ${v}`, nextLowest: (n, v) => `The second lowest is ${n}, with ${v}.`,
     lists: (n, h) => `The document shows ${n} ${h}`,
-    table: (names) => `The table shows ${names}`, and: 'and', listTitle: (h) => `The document lists the points on ${h}`, about: (h) => `The document covers ${h}`, essence: (n) => `The essentials fit in ${n} points`, actions: (n) => (n === 1 ? 'The files propose one next step' : `The files propose ${STEP_WORD.en[n] || n} next steps`), someActions: (n, k) => `The files propose ${STEP_WORD.en[n] || n} next steps; ${STEP_WORD.en[k]} appear here`, closing: (n) => (n === 1 ? 'The files support one conclusion' : `The files support ${NUMBER_WORD.en[n]} conclusions`),
+    firstActions: (n) => `${upperFirst(STEP_WORD.en[n])} next steps come first; the others are in the notes`, topRow: (n, c, v) => `The highest value in "${c}" belongs to ${n}: ${v}`, table: (names) => `The table shows ${names}`, and: 'and', listTitle: (h) => `The document lists the points on ${h}`, about: (h) => (isQuestion(h, 'en') ? `The document explains ${h}` : `The document covers ${h}`), measures: (n, step) => `The files propose ${STEP_WORD.en[n] || n} ${n === 1 ? 'measure' : 'measures'}${step ? ' and one next step' : ''}`, measuresLabel: 'Proposed measures', someMeasures: 'Proposed measures include', openCalls: 'open decisions', found: (n) => `The files show ${STEP_WORD.en[n]} ${n === 1 ? 'finding' : 'findings'} and one next step`, essence: (n) => `The essentials fit in ${n} points`, actions: (n) => (n === 1 ? 'The files propose one next step' : `The files propose ${STEP_WORD.en[n] || n} next steps`), someActions: (n, k) => `The files propose ${STEP_WORD.en[n] || n} next steps; ${STEP_WORD.en[k]} appear here`, closing: (n) => (n === 1 ? 'The files support one conclusion' : `The files support ${NUMBER_WORD.en[n]} conclusions`),
     basedOn: (n) => `Based on ${n}`, basedOnMany: 'Based on the files provided', untitled: 'Presentation',
-    noNext: 'Os arquivos não trazem recomendação nem próximo passo identificável; o fecho repete os principais achados.',
+    noNext: 'Os arquivos não trazem recomendação nem próximo passo identificável.',
   },
   es: {
-    changed: (s, a, x, b, y) => `${s} ${isPlural(s) ? 'pasaron' : 'pasó'} de ${a} en ${x} a ${b} en ${y}`, rise: (p) => `Alza de ${p} en el período.`, fall: (p) => `Caída de ${p} en el período.`, flat: 'El primer y el último valor son iguales.',
+    lastWords: (asks) => (asks ? 'Termine con el pedido y espere la respuesta de la sala.' : 'Retome los puntos de la pantalla y abra a preguntas.'), toClose: 'el cierre', upNext: (title) => `A continuación: ${title}.`,
+    of: 'de', changed: (s, a, x, b, y) => `${s} ${isPlural(s) ? 'pasaron' : 'pasó'} de ${a} en ${x} a ${b} en ${y}`, rise: (p) => `Alza de ${p} en el período.`, fall: (p) => `Caída de ${p} en el período.`, flat: 'El primer y el último valor son iguales.',
     share: (n, p, s) => `${n} concentra el ${p} del total de ${s}`, shareProof: (n, v, t, p) => `${n} suma ${v} de un total de ${t} (${p}).`,
     leads: (n, s, v) => `${n} lidera en ${s}, con ${v}`, highest: (n, s, v) => `${n} tiene el valor más alto de ${s}: ${v}`,
     below: (a, p, b) => `${a} ${isPlural(a) ? 'quedaron' : 'quedó'} ${p} por debajo de ${b}`, above: (a, p, b) => `${a} ${isPlural(a) ? 'quedaron' : 'quedó'} ${p} por encima de ${b}`, less: 'menos', more: 'más', versus: (a, x, b, y) => `${a} ${isPlural(a) ? 'suman' : 'suma'} ${x}; ${b} ${isPlural(b) ? 'suman' : 'suma'} ${y}.`,
+    onlyAbove: (n, x, y) => `Solo ${n} quedó por encima: ${x} contra ${y}`, onlyBelow: (n, x, y) => `Solo ${n} quedó por debajo: ${x} contra ${y}`,
     widest: (n, x, y) => `La mayor diferencia está en ${n}: ${x} contra ${y}`,
     farthest: (n, a, x, b, y) => `La mayor distancia entre ${a} y ${b} está en ${n}: ${x} contra ${y}`,
     both: (h, counted) => (counted ? `El documento muestra dos ${h}` : `El documento muestra dos puntos sobre ${h}`),
+    lowest: (n, s, v) => `${n} tiene el porcentaje más bajo de ${s}: ${v}`, nextLowest: (n, v) => `El segundo más bajo es ${n}, con ${v}.`,
     lists: (n, h) => `El documento muestra ${n} ${h}`,
-    table: (names) => `La tabla muestra ${names}`, and: 'y', listTitle: (h) => `El documento muestra los puntos sobre ${h}`, about: (h) => `El documento trata de ${h}`, essence: (n) => `Lo esencial está en ${n} puntos`, actions: (n) => (n === 1 ? 'Los archivos proponen un próximo paso' : `Los archivos proponen ${STEP_WORD.es[n] || n} próximos pasos`), someActions: (n, k) => `Los archivos proponen ${STEP_WORD.es[n] || n} próximos pasos; ${STEP_WORD.es[k]} aparecen aquí`, closing: (n) => (n === 1 ? 'Los archivos permiten una conclusión' : `Los archivos permiten ${NUMBER_WORD.es[n]} conclusiones`),
+    firstActions: (n) => `${upperFirst(STEP_WORD.es[n])} próximos pasos van primero; los demás están en las notas`, topRow: (n, c, v) => `El valor más alto en "${c}" es de ${n}: ${v}`, table: (names) => `La tabla muestra ${names}`, and: 'y', listTitle: (h) => `El documento muestra los puntos sobre ${h}`, about: (h) => (isQuestion(h, 'es') ? `El documento explica ${h}` : `El documento trata de ${h}`), measures: (n, step) => `Los archivos proponen ${n === 1 ? 'una medida' : `${STEP_WORD.es[n] || n} medidas`}${step ? ' y un próximo paso' : ''}`, measuresLabel: 'Medidas propuestas', someMeasures: 'Medidas propuestas, entre otras', openCalls: 'decisiones pendientes', found: (n) => `Los archivos muestran ${n === 1 ? 'un hallazgo' : `${STEP_WORD.es[n]} hallazgos`} y un próximo paso`, essence: (n) => `Lo esencial está en ${n} puntos`, actions: (n) => (n === 1 ? 'Los archivos proponen un próximo paso' : `Los archivos proponen ${STEP_WORD.es[n] || n} próximos pasos`), someActions: (n, k) => `Los archivos proponen ${STEP_WORD.es[n] || n} próximos pasos; ${STEP_WORD.es[k]} aparecen aquí`, closing: (n) => (n === 1 ? 'Los archivos permiten una conclusión' : `Los archivos permiten ${NUMBER_WORD.es[n]} conclusiones`),
     basedOn: (n) => `Con base en ${n}`, basedOnMany: 'Con base en los archivos enviados', untitled: 'Presentación',
-    noNext: 'Os arquivos não trazem recomendação nem próximo passo identificável; o fecho repete os principais achados.',
+    noNext: 'Os arquivos não trazem recomendação nem próximo passo identificável.',
   },
 };
 const NUMBER_WORD = {
-  pt: ['', 'um', 'duas', 'três', 'quatro', 'cinco'], en: ['', 'one', 'two', 'three', 'four', 'five'], es: ['', 'una', 'dos', 'tres', 'cuatro', 'cinco'],
+  pt: ['', 'uma', 'duas', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez'], en: ['', 'one', 'two', 'three', 'four', 'five'], es: ['', 'una', 'dos', 'tres', 'cuatro', 'cinco'],
 };
 // Passo é masculino; conclusão, feminino.
 const STEP_WORD = {
@@ -979,7 +991,7 @@ const lowerFirst = (text) => (/^\p{Lu}{2}/u.test(text) ? text : text.charAt(0).t
 const upperFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Gráficos que a tabela comporta, com título que os próprios números provam. */
-export function chartIdeas(block, source, lang) {
+export function chartIdeas(block, source, lang, mode = 'read') {
   const { table } = block;
   if (!table || table.rows.length < 2) return [];
   const sources = [source];
@@ -1020,7 +1032,7 @@ export function chartIdeas(block, source, lang) {
 
   const time = table.columns.findIndex((_, i) => isTimeColumn(table, i, source.lang));
   if (time >= 0) {
-    const main = measures.find((i) => !looksForecast(table.columns[i].name)) ?? measures[0];
+    const main = measures.find((i) => TROUBLE_COLUMN.test(norm(table.columns[i].name)) && !looksForecast(table.columns[i].name)) ?? measures.find((i) => !looksForecast(table.columns[i].name)) ?? measures[0];
     const column = table.columns[main];
     const peers = measures.filter((i) => i !== main && table.columns[i].type === column.type && (table.columns[i].unit || '') === (column.unit || '')).slice(0, 2);
     const partner = peers.filter((i) => looksForecast(table.columns[i].name) !== looksForecast(column.name)).slice(0, 1);
@@ -1037,6 +1049,7 @@ export function chartIdeas(block, source, lang) {
       const change = a > 0 && b >= 0 && chart.type !== 'percent' ? (b / a - 1) * 100 : null;
       const [from, to] = showPair(a, b, chart);
       const idea = { chart: spec, title: t.changed(upperFirst(cleanColumn(column.name)), from, x, to, y), calc: [], strength: 3 };
+      if (change !== null && Math.abs(change) < 5) idea.strength = 2;
       if (change !== null && Math.abs(change) >= 0.1) {
         const text = percent(Math.abs(change));
         idea.takeaway = change < 0 ? t.fall(text) : t.rise(text);
@@ -1084,13 +1097,16 @@ export function chartIdeas(block, source, lang) {
           .map((g) => ({ ...g, gap: Math.abs(g.x - g.y) })).sort((p, q) => q.gap - p.gap);
         const [farX, farY] = far ? showPair(far.x, far.y, chart) : [];
         const widest = far && (!next || far.gap > next.gap) && !chart.othersCount ? t.widest(far.c, farX, farY) : '';
+        // Uma categoria só, contra o sentido do total: o total esconde quem passou do previsto.
+        const against = chart.categories.map((c, i) => ({ c, x: chart.series[0].values[i], y: chart.series[1].values[i] })).filter((g) => g.x !== null && g.y !== null && (g.x - g.y) * (a - b) < 0);
+        const odd = against.length === 1 && !chart.othersCount ? `${(a < b ? t.onlyAbove : t.onlyBelow)(against[0].c, ...showPair(against[0].x, against[0].y, chart))}.` : '';
         const title = (a < b ? t.below : t.above)(upperFirst(first), text, lowerFirst(second));
         ideas.push({
           chart: spec, title, strength: 4,
           // Ao vivo o gráfico traz só o eixo; quem fala tem os valores nas notas.
-          spoken: chart.categories.map((c, i) => `${c}: ${chart.series.map((s) => (s.values[i] === null ? '–' : show(s.values[i], chart))).join(' / ')}`).join('; '),
+          spoken: chart.categories.map((c, i) => `${c}: ${chart.series.map((s) => (s.values[i] === null ? '–' : show(s.values[i], chart))).join(' / ')}`).join('; ') + (odd && mode === 'live' ? `. ${odd.slice(0, -1)}` : ''),
           ...(widest ? { claim: `${title}. ${widest}` } : {}),
-          takeaway: `${t.versus(upperFirst(first), did, lowerFirst(second), plan).replace(/\.$/, '')} (${text} ${a < b ? t.less : t.more}).${widest ? ` ${widest}.` : ''}`,
+          takeaway: `${t.versus(upperFirst(first), did, lowerFirst(second), plan).replace(/\.$/, '')} (${text} ${a < b ? t.less : t.more}).${widest ? ` ${widest}.` : ''}${odd && mode === 'read' ? ` ${odd}` : ''}`,
           calc: [{ text, expr: a < b ? `(${plain(b)}-${plain(a)})/${plain(b)}*100` : `(${plain(a)}-${plain(b)})/${plain(b)}*100`, note: `${first} contra ${second}` }],
         });
       }
@@ -1142,15 +1158,44 @@ export function chartIdeas(block, source, lang) {
       if (idea.title && !(paired && main === actual)) ideas.push({ ...idea, about: top });
     }
   }
+  // Pontualidade e aprovação: quem está pior é o achado, não quem está melhor.
+  if (category !== undefined) {
+    const rate = measures.find((i) => table.columns[i].type === 'percent' && KEPT_PROMISE.test(norm(table.columns[i].name)) && !looksForecast(table.columns[i].name));
+    const spec = rate !== undefined && { kind: 'bar', tableRef: block.id, category: table.columns[category].name, series: [table.columns[rate].name], sort: 'asc' };
+    const chart = spec && attempt(spec);
+    const values = chart ? chart.series[0].values : [];
+    if (values.length >= 3 && !chart.omitted && values.every((v) => v !== null) && values[0] < values[1]) {
+      const [low, second] = chart.categories;
+      ideas.push({ chart: { ...spec, highlight: low }, title: t.lowest(low, lowerFirst(cleanColumn(table.columns[rate].name)), show(values[0], chart)), takeaway: t.nextLowest(second, show(values[1], chart)), calc: [], strength: 4, about: low });
+    }
+  }
+  // Ao vivo a letra é maior: nome que ocupa duas linhas pede menos barras, senão um cai sobre o outro.
+  if (mode === 'live') for (const { chart: spec } of ideas) {
+    const shown = spec.kind === 'bar' && !spec.top && attempt(spec);
+    if (shown && shown.categories.length > 5 && shown.categories.some((c) => str(c).length > 26)) spec.top = 5;
+  }
   // O mesmo título não serve a dois gráficos da mesma tabela.
   return ideas.filter((idea, i) => ideas.findIndex((o) => o.title === idea.title) === i).slice(0, 2);
 }
 
-const TROUBLE_COLUMN = /\b(rejeic|rejeitad|reprovad|defeito|erros?\b|falhas?\b|atras|perdas?\b|devoluc|reclamac|pendenc|pendente|vencid|rejection|rejected|defect|errors?\b|failures?\b|delay|overdue|rechaz|retras)/;
-const CONCLUSION = /^(\d+[.)\s]*)?(conclus|considerac(ao|oes) finais|recomenda|proximos? passos?|encaminhament|decisao|decisoes|plano de acao|conclusion|recommendation|next steps?|conclusiones|recomendaciones|proximos pasos)/;
+const KEPT_PROMISE = /\b(no prazo|pontualidade|on.time|otif|sla|aprovacao|a tiempo)\b/;
+const TROUBLE_COLUMN = /\b(rejeic|rejeitad|reprovad|defeito|erros?\b|falhas?\b|atras|perdas?\b|divergen|devoluc|reclamac|pendenc|pendente|vencid|rejection|rejected|defect|errors?\b|failures?\b|delay|overdue|rechaz|retras)/;
+const CONCLUSION = /^(\d+[.)\s]*)?(((as|os|nossas?|nossos?|the|our|las|nuestras?) )?(principais )?)(o que recomendamos|what we recommend|conclus|considerac(ao|oes) finais|recomenda|proximos? passos?|proximas? (acao|acoes)|encaminhament|decisao|decisoes|plano de acao|conclusion|recommendation|next steps?|conclusiones|recomendaciones|proximos pasos)/;
+// "Decisões" com verbo conjugado conta o que já foi decidido; "Decidir se...", "Aprovar..." pede.
+const DECIDED = /^(\d+[.)\s]*)?(decisao|decisoes|decisiones)\b(?!.*(necessari|pendent|pedid|solicit|esperad|a tomar))/;
+const INFINITIVE = /^(?!(lugar|celular|hangar|mulher|qualquer|carater|poder|dever|par|ar|mar|lar)\b)([a-z]+(ar|er|ir)|[a-z]*por)(-se)?\b/;
+// Seção que propõe: no inglês o imperativo não se distingue pela forma, e é o título da seção que diz.
+const PROPOSES = /\b(propo(mos|sta|stas|e|em)|recomend\S*|suger\S*|sugest\S*|medidas|acoes|solucao|solucoes|como (reduzir|resolver|corrigir|melhorar|evitar|cortar)|propos(e|al|als|ed)|suggest\S*|measures|actions|solutions?|proponemos|propuestas?|acciones)\b/;
+const UNDECIDED = /\b(falta|faltam|resta|restam) (decidir|definir|resolver)|\b(left|yet|still) to decide|\bfalta (decidir|definir)/;
+// Como o trabalho foi feito não é achado: vira título só quando a seção não tem outra frase.
+const METHOD = /^(nos )?(acompanhamos|usamos|lemos|medimos|entrevistamos|coletamos|analisamos|levantamos|ouvimos|consultamos|comparamos|we (used|measured|followed|interviewed|read|analy[sz]ed|collected|surveyed|compared)|usamos|analizamos|medimos)\b/;
+// Palavras que ligam o que vem antes ao que vem depois: nenhum rótulo termina nelas.
+const LINK_WORD = /^(de|da|do|das|dos|del|of|e|ou|y|o|and|or|que|that|em|no|na|nos|nas|num|numa|por|pelo|pela|pelos|pelas|para|pra|com|con|sem|sin|a|as|os|ao|aos|ate|hasta|se|contra|versus|against|entre|between|among|durante|during|desde|since|sobre|about|sob|under|over|apos|after|antes|before|depois|despues|dentro|fora|within|outside|ja|already|ya|ainda|still|yet|aun|todavia|apenas|so|somente|only|just|solo|cerca|quase|almost|casi|mais|menos|more|less|mas|but|pero|como|as|quando|when|cuando|onde|where|donde|enquanto|while|mientras|segundo|conforme|per|by|in|on|at|to|for|from|with|without|the|an|el|la|los|las|un|una|um|uma|en|bajo|through|until|till|via|perante|ante|tras|rumo|junto|alem|exceto|except|salvo|inclusive|including|incluindo|cada|each|every|muito|very|tambem|also|nao|not|no|foi|foram|sao|e)$/;
+const NEXT_ACTIONS = /^(as |os |the |our |nossos |nossas |los |las )?(proxim[oa]s (passos|acoes|pasos|acciones)|next (steps|actions)|encaminhamentos)\b/;
 const DECIDES = /^(decidir|aprovar|deliberar|autorizar|decide|approve|aprobar)\b|\b(comite|diretoria|conselho|direcao|presidencia|socios|assembleia|board|committee|council|directorio|consejo) (\S+ )?(decid|delibera|aprova|autoriza|escolhe|decide|approve|vote|aprueba)/;
-const NEXT_STEP = /(recomend|proximos? passos?|encaminhament|plano de acao|decisao|decisoes|next step|recommend|decision|proximos pasos)/;
-const LEANS_ON_CONTEXT = /^(isso|isto|esse|essa|esses|essas|este|esta|estes|estas|ele|ela|eles|elas|alem disso|porem|contudo|entretanto|assim|portanto|tambem|ja |mas |e |ou |nesse|nessa|neste|nesta|por isso|this|that|these|those|it |they |however|also|therefore|moreover|esto|eso|ademas|sin embargo)/;
+const NEXT_STEP = /(recomend|proximos? passos?|proximas? (acao|acoes)|encaminhament|plano de acao|decisao|decisoes|next step|recommend|decision|proximos pasos)/;
+
+const sheetOf = (loc) => str(loc).match(/^aba (.+)![^!]*$/)?.[1] || '';
 
 function readSections(sources) {
   const sections = [];
@@ -1158,7 +1203,7 @@ function readSections(sources) {
     const ancestors = [];
     let current = null;
     const open = (heading) => {
-      current = { source, heading: heading?.text ? str(heading.text) : '', headingId: heading?.id, level: heading?.level || 1, parent: '', blocks: [], tables: [] };
+      current = { source, heading: heading?.text ? str(heading.text) : '', headingId: heading?.id, headingLoc: heading?.loc, level: heading?.level || 1, parent: '', blocks: [], tables: [] };
       sections.push(current);
     };
     for (const block of source.blocks || []) {
@@ -1175,18 +1220,27 @@ function readSections(sources) {
       if (block.table) current.tables.push(block); else current.blocks.push(block);
     }
   }
-  return sections;
+  return sections.flatMap(splitSteps);
+}
+/** "Próximas ações do time:" com uma lista, no meio de outra seção, é a seção de próximos passos do documento. */
+function splitSteps(section) {
+  const at = section.blocks.findIndex((b, i) => b.type === 'para' && /:$/.test(str(b.text)) && wordCount(b.text) <= 8 && NEXT_ACTIONS.test(norm(str(b.text))) && section.blocks[i + 1]?.type === 'list');
+  if (at < 0) return [section];
+  const steps = { ...section, heading: str(section.blocks[at].text).slice(0, -1), path: [...(section.path || []), section.heading], blocks: [section.blocks[at + 1]], tables: [] };
+  section.blocks = section.blocks.filter((_, i) => i !== at && i !== at + 1);
+  return [section, steps];
 }
 
 const stripNumbering = (text) => str(text).replace(/^(\d+(\.\d+)*[.)]?|[IVX]+[.)]|[a-z]\))\s+/, '').replace(/[:.]$/, '');
 
 // Seções cujo nome já diz o que cada parágrafo é: "Riscos" com dois parágrafos traz dois riscos.
-const LISTABLE = /^(riscos|desafios|problemas|beneficios|oportunidades|premissas|pendencias|causas|motivos|limitacoes|restricoes|licoes|risks|challenges|problems|benefits|opportunities|riesgos|desafios|beneficios)$/;
+const LISTABLE = /^((principais|maiores|novos|novas) )?(decisoes|riscos|desafios|problemas|beneficios|oportunidades|premissas|pendencias|causas|motivos|limitacoes|restricoes|licoes|duvidas|perguntas|questoes|open (questions|items|points|issues)|objetivos|requisitos|entregas|vantagens|mudancas|melhorias|medidas|iniciativas|risks|challenges|problems|benefits|opportunities|riesgos|desafios|beneficios)\b/;
+// Risco, pendência, problema e decisão não dividem slide com outro assunto nem ficam só nas notas.
+const OWN_SLIDE = /\b(riscos?|pendencias?|problemas?|impedimentos?|bloqueios?|pontos de atencao|decisoes|falta (decidir|definir)|onde (ainda )?falhamos|risks?|issues?|open (items|points|questions)|duvidas|(perguntas|questoes) (em aberto|abertas|pendentes)|pending|problems?|blockers?|riesgos?|pendientes|decisions)\b/;
 const EXECUTIVE = /^(resumo|sumario)( executivo)?$|^executive summary$|^summary$|^resumen( ejecutivo)?$/;
 const ABOUT_ITSELF = /^(este|o presente|this) (relatorio|documento|estudo|material|texto|artigo|report|document|study|paper)\b/;
 
-// "esses dois contratos", "os fornecedores abaixo": fora do parágrafo, ninguém sabe quais são.
-const POINTS_ELSEWHERE = /\b(d?esses?|d?essas?|n?esses?|n?essas?|d?aqueles?|d?aquelas?|a seguir|seguintes?|abaixo (sao|estao|e)|acima (sao|estao)|these|those|following|esos|esas)\b/;
+const COUNTDOWN = /\b(sao|foram|estao|e|de|com|para|inclui|incluem|preve|preveem|seguinte|are|were|include|includes|son|fueron)$/;
 const OPENS_WITH_TIME = /^(a partir de|desde|em|no|na|nos|nas|apos|ate|depois de)\s+(\S+)\s+/;
 /** "A partir de abril ficou abaixo do previsto": o verbo vem sem dizer quem. */
 function lacksSubject(text, lang) {
@@ -1196,7 +1250,7 @@ function lacksSubject(text, lang) {
 }
 /** Frase composta: a primeira oração pode ser o título, desde que a frase inteira fique no corpo. */
 function mainClause(text, lang) {
-  const cuts = [...text.matchAll(/,?\s+(?=(?:porque|because|since the)\s)|,\s+(?=\d|e\s+(?:o|a|os|as)\s|por\s|com\s|and\s+the\s|y\s+(?:el|la|los|las)\s)|\s+(?:e|and|y)\s+(?=(\p{L}+))/gu)];
+  const cuts = [...text.matchAll(/,?\s+(?=(?:porque|because|since the)\s)|,\s+(?=\d|e\s+(?:o|a|os|as|não)\s|que\s|em\s|which\s|por\s|com\s|já\s|incluindo\s|including\s|already\s|ya\s|incluyendo\s|and\s+the\s|y\s+(?:el|la|los|las)\s)|,\s+(?=(?:contra|against|versus)\s)|\s+(?:e|and|y)\s+(?=(\p{L}+))/gu)];
   const ARTICLE = /^(o|a|os|as|the|el|la|los|las)$/;
   for (const cut of cuts) {
     // "...e a entrada segue marcada": outra oração, com sujeito e verbo próprios.
@@ -1208,25 +1262,51 @@ function mainClause(text, lang) {
   }
   return '';
 }
+/** "O projeto consumiu X e entregou 62% do escopo, contra 71% planejados": o sujeito com a segunda oração, quando é ela que compara. */
+function secondClause(text, lang) {
+  const words = text.replace(/\.$/, '').split(' ');
+  const verb = words.findIndex((w) => finiteVerb(w, lang) === 'yes');
+  if (verb < 1 || verb > 5) return '';
+  for (let i = verb + 1; i < words.length - 1; i++) {
+    if (!/^(e|and|y)$/.test(words[i]) || finiteVerb(words[i + 1], lang) !== 'yes') continue;
+    const rest = words.slice(i + 1).join(' ');
+    if (/\d.*\b(contra|abaixo|acima|against|below|above)\b.*\d/.test(rest)) return `${words.slice(0, verb).join(' ')} ${rest}`;
+  }
+  return '';
+}
 const SOURCE_NOTE = /^(fontes?|sources?|fuentes?|nota|notas|obs|observacao)\s*:/;
 
 // A má notícia vem antes da boa: entre duas frases do mesmo trecho, o título fica com a que relata problema.
-const TROUBLE = /\b(falh(ou|a|as|am|aram)|atras(o|os|ou|a|am|aram|ad[oa]s?)|reprovad|rejei|defeito|erros?\b|bloque|estour|abaixo d|acima do (limite|previsto|orcado|planejado)|nao (foi|foram|esta|estao|cumpr|atingi)|duplicad|fail|delayed|overdue|errors?\b|below (the )?target|over budget|retras|fallo|fallaron)/;
+const TROUBLE = /\b(falh(ou|a|as|am|aram)|nao bat(ia|e|em|iam)|divergen|faltav|parad[oa]s?\b|venceu|vencid|desperdic|atras(o|os|ou|a|am|aram|ad[oa]s?)|reprovad|rejei|defeito|erros?\b|bloque|estour|abaixo d|acima do (limite|previsto|orcado|planejado)|apesar d|nao (foi|foram|esta|estao|cumpr|atingi)|duplicad|fail|delayed|overdue|errors?\b|below (the )?target|over budget|retras|fallo|fallaron)/;
+const GOAL_AFTER = /\d.*\b(contra|ante|against|versus|vs)\b (os |as |o |a |the )?\S*\d\S*( \S+)? (na|da|de|do|no|in the|en la|en el) (meta|limite|plano|orcamento|protocolo|contrato|target|goal|limit|plan|budget|objetivo)\b/;
+const GOAL_BEFORE = /\d.*\b(apesar d|contra |ante |frente a |despite |against )(o |a |um |uma |the |a )?(limite|meta|teto|prazo|limit|target|goal|cap|tope|objetivo) (maxim\S+ )?(de|of) \S*\d/;
 function titleScore(text, lang, position) {
   const words = wordCount(text);
   const itself = ABOUT_ITSELF.test(norm(text));
-  if (words < 4 || words > 22 || (LEANS_ON_CONTEXT.test(norm(text)) && !itself) || /[:;?]$/.test(text)) return -1;
+  if (words < 4 || words > TITLE_WORDS || (LEANS_ON_CONTEXT.test(norm(text)) && !itself) || /[:;?]$/.test(text)) return -1;
   if (finiteVerb(text, lang) !== 'yes') return -1;
-  // Frase longa ou que fala do próprio documento só vira título se não houver outra.
-  if (words > TITLE_WORDS || itself || POINTS_ELSEWHERE.test(norm(text)) || lacksSubject(text, lang)) return 1 / (position + 2);
+  // Frase que fala do próprio documento só vira título se não houver outra.
+  if (COUNTDOWN.test(norm(text))) return -1; // "As causas são": a frase acaba na lista
+  if (itself || POINTS_ELSEWHERE.test(norm(text)) || lacksSubject(text, lang)) return 1 / (position + 2);
   let score = 10 + Math.max(-9, -position);
-  if (OPENS_WITH_TIME.test(norm(text))) score = Math.max(1, score - 4); // fala de uma parte do período
+  if (OPENS_WITH_TIME.test(norm(text)) && !/^em \d[\d.,]* (d[ao]s?|de) /.test(norm(text))) score = Math.max(1, score - 4); // fala de uma parte do período
   if (words >= 6 && words <= 13) score += 2;
   if (/\d/.test(text)) score += 2;
+  if (/\b(apenas|somente|only|solo) \d/.test(norm(text)) && position) score = Math.max(1, score - 5); // "cresceu apenas 3%": o contraste depende da frase anterior
   if (TROUBLE.test(norm(text))) score += 3;
-  if (/\d.*\b(abaixo|acima|below|above) (d[aeo]l? |the )?(meta|limite|previsto|orcado|planejado|target|limit|budget)\b/.test(norm(text))) score += 2; // resultado contra a meta
+  if (/\d.*\b(abaixo|acima|contra|below|above|against) (d[aeo]l? |the |[\d.,]+ ?%? )?(meta|limite|previst[oa]s?|orcad[oa]s?|planejad[oa]s?|target|limit|budget|planned)\b/.test(norm(text)) || GOAL_AFTER.test(norm(text)) || GOAL_BEFORE.test(norm(text))) score += 3; // resultado contra a meta
   if (/(conclu|result|reduz|aument|caiu|cresc|maior|menor|princip|exig|precis|risco|econom|decid|recomend|reduc|increas|highest|lowest|requires|risk)/.test(norm(text))) score += 3;
   return score;
+}
+
+/** Tabela que não vira gráfico ainda tem um fato: quem tem o maior valor da coluna que a ordena. */
+function topOfTable(table, by, lang) {
+  if (!by || table.columns[0] === by) return '';
+  const k = table.columns.indexOf(by);
+  const rows = table.rows.filter((r) => typeof r[k]?.value === 'number' && str(r[0]?.text)).sort((a, b) => b[k].value - a[k].value);
+  if (rows.length < 2 || rows[0][k].value === rows[1][k].value) return '';
+  const title = words_(lang).topRow(str(rows[0][0].text), cleanColumn(by.name), str(rows[0][k].text));
+  return wordCount(title) <= TITLE_WORDS ? title : '';
 }
 
 export function heuristicDeck(sources, opts = {}) {
@@ -1244,18 +1324,32 @@ export function heuristicDeck(sources, opts = {}) {
   const sections = readSections(readable);
   const firstTitle = sections.find((s) => s.heading && s.level === 1);
   const fileTitle = upperFirst(str(readable[0].name).replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim());
-  const deckTitle = stripNumbering(firstTitle?.heading) || fileTitle || t.untitled;
+  // Planilha sem título: os nomes das abas dizem mais que o nome do arquivo.
+  const tabs = [...new Set(readable.flatMap((x) => x.blocks.filter((b) => b.table).map((b) => sheetOf(b.loc))))];
+  const named = readable.length === 1 && tabs.length && tabs.length <= 3 && tabs.every((x) => x && !/^(planilha|plan|sheet|hoja|dados|data|datos|tabela|table)\s*\d*$/i.test(x.trim())) ? upperFirst(tabs.length > 1 ? `${tabs.slice(0, -1).join(', ')} ${t.and} ${tabs[tabs.length - 1]}` : tabs[0]) : '';
+  const caption = readable.length === 1 && readable[0].blocks.find((b) => b.table && sheetOf(b.loc))?.table.name;
+  const deckTitle = stripNumbering(firstTitle?.heading) || (caption && !tabs.includes(caption) ? upperFirst(caption) : '') || named || fileTitle || t.untitled;
   const names = readable.map((s) => s.name);
   const subtitle = names.length <= 3 ? t.basedOn(names.length > 1 ? `${names.slice(0, -1).join(', ')} ${t.and} ${names[names.length - 1]}` : names[0]) : t.basedOnMany;
   const place = (section) => section.heading || section.blocks[0]?.loc || section.source.name;
+  /** O título de outro arquivo do conjunto: a primeira seção de nível 1 dele. */
+  const namesFile = (section) => section.level === 1 && section.heading && section === sections.find((s) => s.source === section.source && s.heading && s.level === 1);
   const isDeckTitle = (section) => section === firstTitle && stripNumbering(section.heading) === deckTitle;
 
   // Cada seção vira uma lista de frases com o id do trecho de onde saíram.
   const readTexts = (section) => section.blocks.flatMap((b) => (b.type === 'list'
-    ? list(b.items).map((i) => ({ text: str(i), ref: b.id, item: true }))
-    : sentences(b.text).map((text) => ({ text, ref: b.id })))).filter((x) => x.text && !(section.tables.length && SOURCE_NOTE.test(norm(x.text))))
+    ? list(b.items).map((i) => ({ text: str(i), ref: b.id, item: true, section }))
+    : sentences(b.text).map((text) => ({ text, ref: b.id, section })))).filter((x) => x.text && !(section.tables.length && SOURCE_NOTE.test(norm(x.text))))
     // "Próximas ações do time:" só anuncia a lista que vem a seguir.
-    .filter((x, i, all) => !(/:$/.test(x.text) && all[i + 1]?.item && finiteVerb(x.text, lang) === 'no'));
+    .filter((x, i, all) => !(/:$/.test(x.text) && all[i + 1]?.item && finiteVerb(x.text, lang) === 'no'))
+    .map((x, i, all) => (!x.item && /:$/.test(x.text) && all[i + 1]?.item ? { ...x, lead: true } : x))
+    // "Fixar o corte às 14h. Consolidar as rotas." é uma lista de ações, mesmo escrita em prosa.
+    .map((x, i, all) => (!x.item && !x.lead && all.length > 1 && all.every((o) => isAction(o, section)) ? { ...x, item: true } : x));
+  function isAction(x, section) {
+    const plain = norm(x.text);
+    if (base(lang) !== 'en') return INFINITIVE.test(plain);
+    return PROPOSES.test(norm(section.heading)) && /^[a-z]+ (?!(is|are|was|were|will|has|have|had)\b)/.test(plain) && !/^(the|a|an|we|they|it|this|that|these|those|our|their|each|every|all|in|on|at|by|with|for|if|when|there)\b/.test(plain);
+  }
 
   const middle = [];
   const closings = [];
@@ -1266,83 +1360,138 @@ export function heuristicDeck(sources, opts = {}) {
     const text = (g) => g.texts.map((x) => x.text).join(' ');
     const alone = sparse.filter((g) => g.texts.length > 1 && !sparse.some((o) => o !== g && relates(text(g), text(o))));
     const groups = sparse.filter((g) => !alone.includes(g));
+    const order = sparse;
+    sparse = [];
     if (alone.length && groups.length !== 1) {
-      const parts = new Map(alone.map((g) => [g, textSlide(g.section, g.texts)]));
-      if ([...parts.values()].every((s) => s && !s.neutral && !s.claim)) {
-        const order = sparse;
-        const start = middle.length;
-        sparse = groups;
-        flush();
-        const joined = middle.splice(start);
-        for (const g of order) if (parts.has(g)) middle.push(parts.get(g)); else if (g === groups[0]) middle.push(...joined);
+      const parts = new Map(alone.map((g) => [g, compose(g.section, g.texts)]));
+      if ([...parts.values()].every((s) => s.length && !s.some(flaw))) {
+        for (const g of order) if (parts.has(g)) middle.push(...parts.get(g)); else if (g === groups[0]) middle.push(...gather(groups));
         return;
       }
     }
-    groups.splice(0, groups.length, ...sparse);
-    sparse = [];
-    for (let i = 0; i < groups.length; i += limits.items) {
-      const part = groups.slice(i, i + limits.items);
-      const slide = part.length === 1 ? textSlide(part[0].section, part[0].texts) : groupSlide(part);
-      if (slide) middle.push(slide);
-    }
+    middle.push(...gather(order));
   };
-
-  /** Candidatos a título: frases do próprio texto, da melhor para a pior. */
-  const candidates = (texts) => texts.flatMap((x, i) => {
-    if (x.item) return [];
-    const out = [{ ...x, i, score: titleScore(x.text, lang, i) }];
-    const intro = x.text.endsWith(':') && texts[i + 1]?.item;
-    if (intro) out.push({ ...x, i, text: x.text.slice(0, -1), score: titleScore(x.text.slice(0, -1), lang, i) });
-    // "O atraso está concentrado: dois fornecedores..." => afirmação no título, o resto no corpo.
-    const colon = x.text.match(/^([^:]{20,}):\s+(.{10,})$/);
-    if (colon) out.push({ ...x, i, text: colon[1], left: upperFirst(colon[2]), score: titleScore(colon[1], lang, i) });
-    const clause = !intro && mainClause(x.text, lang);
-    if (clause) out.push({ ...x, i, text: clause, left: x.text, score: titleScore(clause, lang, i) });
-    return out;
-  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
-  /** O corpo sem a frase que virou título; se só parte dela subiu, o resto continua no corpo. */
-  const without = (texts, choice) => texts.flatMap((x, i) => (i !== choice.i ? [x] : choice.left ? [{ ...x, text: choice.left }] : []));
-  const proves = (slide) => !checkDeck({ slides: [slide], lang, mode }, readable, null, opts).some((f) => f.rule === 'R5' && f.level === 'block');
-
-  function fitBody(texts, room = limits.items) {
-    const shown = [];
-    const rest = [];
-    let words = 0;
-    const cap = mode === 'live' ? 40 : 110;
-    for (const x of texts) {
-      const n = wordCount(x.text);
-      if (shown.length < room && words + n <= cap && (mode !== 'live' || n <= 20)) { shown.push(x); words += n; } else rest.push(x);
-    }
-    // "São estes:" sem a lista logo abaixo não diz nada.
-    for (let i = shown.length - 1; i >= 0; i -= 1) if (/:$/.test(shown[i].text) && !shown[i + 1]?.item) rest.unshift(...shown.splice(i, 1));
-    return { shown, rest };
+  const flaw = (slide) => (slide.neutral || slide.claim ? 2 : slide.weak ? 1 : 0);
+  /** Seções curtas em slides que cabem: o que passa do limite abre outro slide, nunca vai só para as notas. */
+  function gather(groups) {
+    const build = (part) => (part.length === 1 ? compose(part[0].section, part[0].texts) : [groupSlide(part)]);
+    const fits = (part) => part.length === 1 || (part.length <= limits.items && blocksWords(groupBlocks(part)) <= CAP);
+    // De todas as divisões na ordem do arquivo, a de menos slides; no empate, a de títulos melhores.
+    let best = null;
+    const walk = (from, done) => {
+      if (from === groups.length) {
+        const slides = done.flatMap(build);
+        const rank = [done.length, slides.reduce((n, s) => n + flaw(s), 0), Math.max(...slides.map(bodyWords))];
+        const at = best ? rank.findIndex((v, i) => v !== best.rank[i]) : 0;
+        if (!best || (at >= 0 && rank[at] < best.rank[at])) best = { rank, slides };
+        return;
+      }
+      const sizes = Array.from({ length: Math.min(limits.items, groups.length - from) }, (_, i) => i + 1).filter((n) => fits(groups.slice(from, from + n)));
+      // Muitas seções: basta encher cada slide.
+      for (const n of groups.length > 8 ? sizes.slice(-1) : sizes) if (!best || done.length + 1 <= best.rank[0]) walk(from + n, [...done, groups.slice(from, from + n)]);
+    };
+    walk(0, []);
+    return best?.slides || [];
   }
 
-  function finish(slide, section, texts, rest) {
-    const spoken = mode === 'live' ? texts.map((x) => x.text).join(' ') : rest.map((x) => x.text).join(' ');
-    slide.notes = spoken;
-    if (rest.length) moved.push(`"${place(section)}": ${rest.length} ${rest.length === 1 ? 'frase ficou' : 'frases ficaram'} só nas notas do slide.`);
-    return slide;
+  /** Os candidatos a título: frases do próprio texto, da melhor para a pior. `left` é o que continua no corpo; `list`, a lista anunciada. */
+  const candidates = (texts, { items = false } = {}) => texts.flatMap((x, i) => {
+    if (x.item && !items) return [];
+    const add = (text, more = {}, bonus = 0) => {
+      const score = titleScore(text, lang, i);
+      out.push({ ...x, i, text, ...more, score: score > 0 ? Math.max(0.1, score + bonus) : score });
+    };
+    const out = [];
+    if (x.lead) {
+      const follow = itemsAfter(texts, i);
+      for (const text of leadTitles(x.text.slice(0, -1), follow)) add(text, { list: follow }, 6);
+      return out;
+    }
+    add(x.text, {}, x.item ? -4 : 0);
+    // "O atraso está concentrado: dois fornecedores..." => afirmação no título, o resto no corpo.
+    const colon = x.text.match(/^([^:]{20,}):\s+(.{10,})$/);
+    if (colon) add(colon[1], { left: upperFirst(colon[2]) });
+    // "Reajuste: os contratos vencem em junho e..." => o rótulo não entra no título.
+    const labelled = !colon && x.text.match(/^([^:.;]{3,40}):\s+(.{10,})$/);
+    const said = labelled ? upperFirst(labelled[2]) : x.text;
+    if (labelled) add(said.replace(/\.$/, ''));
+    const clause = mainClause(said, lang);
+    // Resultado contra a meta em frase longa demais para título: a primeira oração sobe, a comparação fica no corpo.
+    const goal = wordCount(said) > TITLE_WORDS && (GOAL_AFTER.test(norm(said)) || GOAL_BEFORE.test(norm(said)));
+    if (clause) add(clause, { left: x.text }, goal ? 3 : labelled ? 0 : -3);
+    const second = secondClause(said, lang);
+    if (second) add(second, { left: x.text }, 3);
+    return out;
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+  const itemsAfter = (texts, i) => { const out = []; for (let k = i + 1; texts[k]?.item; k++) out.push(texts[k]); return out; };
+
+  /** "Os dois fornecedores abaixo são a exceção:" => os nomes da lista no lugar de "abaixo"; sem nomes, "Dois fornecedores são a exceção". */
+  function leadTitles(text, follow) {
+    const pointed = text.match(/^(?:os|as|the|los|las)\s+(\S+)\s+(.+?)\s+(?:abaixo|a seguir|seguintes|below|following|siguientes)\s+(.+)$/i);
+    if (!pointed) return [text];
+    const [, count, noun, rest] = pointed;
+    const total = findWordNumbers(count, lang)[0]?.value ?? Number(count);
+    if (total !== follow.length) return [];
+    const labels = follow.map((x) => x.text.match(/^([^:.;]{2,40}):\s/)?.[1]).filter(Boolean);
+    const names = labels.length === follow.length && follow.length <= 3 ? [`${labels.slice(0, -1).join(', ')} ${t.and} ${labels[labels.length - 1]} ${rest}`] : [];
+    return [...names, `${upperFirst(count)} ${noun} ${rest}`];
+  }
+
+  /** O corpo sem a frase que virou título; se só parte dela subiu, o resto continua no corpo e vem antes na fila. */
+  const without = (texts, choice) => texts.flatMap((x, i) => (i !== choice.i ? [x] : choice.left ? [{ ...x, text: choice.left, first: true }] : [])).filter((x) => !x.lead);
+  /** O corpo prova o título: nenhum apontamento da R5, nem o que só avisaria. */
+  const proves = (slide) => !checkDeck({ slides: [{ refs: [], ...slide }], lang, mode }, readable, null, opts).some((f) => f.rule === 'R5');
+  const CAP = mode === 'live' ? 40 : 110;
+  const total = (texts) => texts.reduce((n, x) => n + wordCount(x.text), 0);
+
+  /** O que cabe no corpo. O resto da frase do título, que o prova, vem primeiro; os demais seguem a ordem do arquivo. */
+  function fitBody(texts, room = limits.items) {
+    const chosen = new Set();
+    let words = 0;
+    const take = (x, longest) => {
+      const n = wordCount(x.text);
+      if (!chosen.has(x) && chosen.size < room && words + n <= CAP && n <= longest) { chosen.add(x); words += n; }
+    };
+    const queue = [...texts].sort((a, b) => Boolean(b.first) - Boolean(a.first));
+    for (const x of queue) take(x, mode === 'live' && !x.first ? 20 : CAP);
+    if (!chosen.size) for (const x of queue) take(x, CAP);
+    return { shown: queue.filter((x) => chosen.has(x)), rest: texts.filter((x) => !chosen.has(x)) };
+  }
+
+  /** Divide os itens em partes que cabem num slide, na ordem e com tamanhos parecidos. */
+  function partition(texts) {
+    for (let parts = 1; parts < texts.length; parts++) {
+      const size = Math.ceil(texts.length / parts);
+      const out = Array.from({ length: Math.ceil(texts.length / size) }, (_, i) => texts.slice(i * size, (i + 1) * size));
+      if (size <= limits.items && out.every((p) => total(p) <= CAP)) return out;
+    }
+    return texts.map((x) => [x]);
   }
 
   /** O substantivo que acompanha o número: "14 defeitos abertos" => "Defeitos abertos". O nome da seção nunca serve de rótulo. */
-  function counted(after) {
+  function counted(after, linked = false) {
     const segment = after.match(/^\s+([^.,;:()!?]+)/)?.[1] || '';
     const out = [];
     for (const word of segment.split(/\s+/).filter(Boolean)) {
       const w = norm(word);
-      const link = /^(de|da|do|das|dos|of|del)$/.test(w);
-      if (!/^\p{L}[\p{L}'’-]*$/u.test(word) || out.length === 5 || (link && !out.length)) break;
-      if (!link && (/^(e|ou|que|em|no|na|nos|nas|por|para|com|sem|a|o|as|os|ao|aos|até|ate|se|and|or|that|in|on|at|to|for|with|by|y|en|con)$/.test(w) || finiteVerb(word, lang) === 'yes')) break;
+      const link = /^(de|da|do|das|dos|of|del)$/.test(w); // "cenários de teste": só estas continuam o nome
+      if (!/^\p{L}[\p{L}'’-]*$/u.test(word) || out.length === 5 || (link && !out.length && !linked)) break;
+      if (!link && (LINK_WORD.test(w) || finiteVerb(word, lang) === 'yes')) break;
       out.push(word);
     }
-    while (out.length && /^(de|da|do|das|dos|of|del)$/.test(norm(out[out.length - 1]))) out.pop();
-    return out.length && /\p{L}{3}/u.test(out[0]) ? upperFirst(out.join(' ')) : '';
+    while (out.length && LINK_WORD.test(norm(out[out.length - 1]))) out.pop();
+    return out.length && /\p{L}{3}/u.test(out[linked && out.length > 1 ? 1 : 0]) ? upperFirst(out.join(' ')) : '';
   }
 
   /** "O prazo caiu de 48 para 42 dias" => "48 → 42 dias"; com um só número, o próprio número. */
   function bigNumber(text, named = '') {
-    const figures = findNumbers(text, lang).filter((n) => typeof n.value === 'number' && !n.ordinal && (n.type !== 'number' || n.unit || n.value >= 10));
+    const found = figureOf(text, named);
+    const sound = (k) => k.label && !LINK_WORD.test(norm(k.label.split(/\s+/).pop()));
+    return found && sound(found) && (!found.also || sound(found.also)) ? found : null;
+  }
+  function figureOf(text, named) {
+    const isYear = (n) => n.type === 'number' && !n.unit && /^\d{4}\.?$/.test(n.text) && n.value >= 1900 && n.value < 2100;
+    const figures = findNumbers(text, lang).filter((n) => typeof n.value === 'number' && !n.ordinal && !isYear(n) && (n.type !== 'number' || n.unit || n.value >= 10));
     if (figures.length === 2) {
       const [a, b] = figures;
       const before = text.slice(0, a.index).match(/^(.{3,60}?)\s+\S+\s+(?:de|from|desde)\s+$/i);
@@ -1350,165 +1499,370 @@ export function heuristicDeck(sources, opts = {}) {
     }
     // "Atingiu 81% dos registros, abaixo da meta de 95%": o alcançado e a meta, lado a lado.
     if (figures.length === 2 && figures[0].type === figures[1].type) {
-      const goal = text.slice(figures[0].index + figures[0].text.length, figures[1].index).match(/\b(?:abaixo|acima|contra|below|above|against|por debajo|por encima)\s+(?:d[aeo]l?\s+|the\s+|(?:de\s+)?la\s+|a\s+|o\s+)?(meta|limite|or[çc]amento|previs[ãa]o|target|goal|limit|budget|l[íi]mite|objetivo)\s+(?:de|of)\s+$/i);
-      const got = goal && bigNumber(text.slice(0, figures[1].index).replace(/[,\s]+(?:abaixo|acima|contra|below|above|against|por debajo|por encima)\b[^,]*$/i, ''), named);
+      const between = text.slice(figures[0].index + figures[0].text.length, figures[1].index);
+      const goal = between.match(/\b(?:abaixo|acima|contra|apesar|ante|below|above|against|despite|por debajo|por encima)\s+(?:d[aeo]l?\s+|the\s+|(?:de\s+)?la\s+|uma?\s+|a\s+|o\s+)?(meta|limite|or[çc]amento|previs[ãa]o|target|goal|limit|budget|l[íi]mite|objetivo)\s+(?:de|of)\s+$/i)
+        // "leva 47 minutos, contra 20 minutos na meta": o nome da meta vem depois do número.
+        || (/\b(?:contra|ante|against|versus)\s+(?:os\s+|as\s+|o\s+|a\s+|the\s+)?$/i.test(between) && text.slice(figures[1].index + figures[1].text.length).match(/^\s+(?:n[ao]|d[aeo]|in\s+the|en\s+(?:la|el))\s+(meta|limite|plano|or[çc]amento|target|goal|limit|plan|budget|objetivo)\b/i));
+      const got = goal && bigNumber(text.slice(0, figures[1].index).replace(/[,\s]+(?:abaixo|acima|contra|apesar|ante|versus|below|above|against|despite|por debajo|por encima)\b[^,]*$/i, ''), named);
       if (got) return { ...got, also: { value: figures[1].text.replace(/\.$/, ''), label: upperFirst(goal[1]) } };
     }
+    const every = findNumbers(text, lang).filter((n) => typeof n.value === 'number' && !n.ordinal);
+    if (every.length === 2) {
+      const [a, b] = every;
+      const between = text.slice(a.index + a.text.length, b.index);
+      const [tailA, tailB] = [text.slice(a.index + a.text.length, b.index), text.slice(b.index + b.text.length)];
+      const clean = (x) => x.replace(/\.$/, '');
+      const plain = a.type === 'number' && b.type === 'number';
+      // "118 dos 260 usuários previstos": parte e todo, juntos.
+      if (plain && a.value < b.value && /^\s+(d[aeo]s?|of( the)?|de l[ao]s)\s+$/i.test(between) && counted(tailB)) return { value: `${a.text} ${t.of} ${clean(b.text)}`, label: counted(tailB) };
+      // "37 defeitos abertos, dos quais 9 são críticos": o todo e a parte, lado a lado.
+      const share = between.match(/^(.*?),?\s+(d[oa]s quais|of which|de l[oa]s cuales)\s+$/i);
+      const what = tailB.replace(/^\s+(são|foram|estão|are|were|son|fueron)\s+/i, ' ').match(/^\s+([^,.;:()]+)/)?.[1].trim();
+      if (plain && share && counted(share[1]) && what && wordCount(what) <= 5) return { value: a.text, label: counted(share[1]), also: { value: clean(b.text), label: upperFirst(what) } };
+      // "68% concluído contra 74% planejados".
+      const against = a.type === b.type && a.type === 'percent' && /\b(contra|against|versus)\s+$/i.test(between);
+      if (against && counted(tailA, true) && counted(tailB, true)) return { value: a.text, label: counted(tailA, true), also: { value: clean(b.text), label: counted(tailB, true) } };
+    }
     if (figures.length !== 1) return null;
+    // "O EDI com 12 clientes foi testado": o número qualifica o sujeito, não é o que se afirma.
+    const ahead = text.slice(0, figures[0].index);
+    if (/\b(com|para|entre|with|for|con)\s+$/i.test(ahead) && finiteVerb(ahead, lang) !== 'yes') return null;
     // "A diferença acumulada é de R$ 604 mil" => rótulo "Diferença acumulada".
-    const lead = text.slice(0, figures[0].index).match(/^(.{4,60}?)\s+(\S+)(?:\s+(?:de|em|of|to))?\s+$/i);
+    const lead = text.slice(0, figures[0].index).match(/^(.{4,60}?)\s+(\S+)(?:\s+(?:em média|on average|en promedio|apenas|só|only|solo|cerca|about|quase|almost|até|mais|menos|more than|less than))?(?:\s+(?:de|em|of|to))?\s+$/i);
     const subject = lead && finiteVerb(lead[2], lang) === 'yes' && finiteVerb(lead[1], lang) !== 'yes' && !OPENS_WITH_TIME.test(norm(lead[1])) ? upperFirst(lead[1].replace(/^(o|a|os|as|the|el|la|los|las)\s+/i, '')) : '';
     // Contagem sem unidade é do substantivo que vem depois ("4.312 registros duplicados"); o sujeito nomeia valores com unidade ou moeda.
     const noun = counted(text.slice(figures[0].index + figures[0].text.length));
-    const label = (figures[0].type === 'number' && !figures[0].unit ? noun || subject : subject || noun) || named;
+    // "A rede gastou R$ 2,7 milhões com energia" => "Gasto com energia"; "Faltava NCM em 96 itens" => "Faltava NCM".
+    const spent = lead && /^gast(a|am|ou|aram)$/.test(norm(lead[2])) && text.slice(figures[0].index + figures[0].text.length).match(/^\s+com\s+([\p{L}-]+)/u)?.[1];
+    const opening = ahead.match(/^(.{4,45}?)\s+(?:em|in|en)\s+$/i)?.[1] || '';
+    const label = (spent ? `Gasto com ${spent}` : '') || (figures[0].type === 'number' && !figures[0].unit ? noun || subject : subject || noun) || (wordCount(opening) <= 5 && finiteVerb(opening, lang) === 'yes' ? upperFirst(opening) : '') || named;
     return label ? { value: figures[0].text.replace(/\.$/, ''), label } : null;
   }
 
   /** "Riscos e pendências" com três itens: o título diz quantos são, em vez de só anunciar a lista. */
   const listTitle = (heading, topic, total) => {
     const count = STEP_WORD[base(lang)]?.[total];
-    if (!count || total < 2 || !LISTABLE.test(norm(heading).split(' ')[0])) return t.listTitle(topic);
+    if (isQuestion(heading, lang) && !LISTABLE.test(norm(heading))) return reasonsTitle(heading, total) || t.about(topic);
+    if (total === 1 && LISTABLE.test(norm(heading)) && (!topic.includes(' ') || (base(lang) === 'en' && !/\band\b/.test(topic)))) {
+      const one = topic.replace(/(ões|ães)$/, 'ão').replace(/s$/, '');
+      return t.lists(base(lang) === 'pt' && isFeminine(topic) ? 'uma' : base(lang) === 'es' && isFeminine(topic) ? 'una' : STEP_WORD[base(lang)][1], one, 1);
+    }
+    if (!count || total < 2 || !LISTABLE.test(norm(heading))) return t.listTitle(topic);
     return t.lists(count, topic, total);
   };
+  /** "O que explica a queda" com três itens => "Três fatores explicam a queda"; "Por que o frete subiu" => "Três motivos explicam por que o frete subiu". */
+  function reasonsTitle(heading, total) {
+    const count = STEP_WORD.pt[total];
+    if (base(lang) !== 'pt' || total < 2 || !count) return '';
+    if (/^por ?que\b/.test(norm(heading))) return `${upperFirst(count)} motivos explicam ${lowerFirst(heading)}`;
+    const [, verb, rest] = heading.match(/^o que\s+(\p{L}+)\s+(\S+(?:\s+\S+)*)$/iu) || [];
+    if (!verb || !/(ou|eu|iu|a|e)$/.test(verb) || /^(e|falta|resta|preocupa)$/.test(norm(verb)) || !/^(o|a|os|as)\s/i.test(rest) || finiteVerb(verb, lang) !== 'yes') return '';
+    const plural = /ou$/.test(verb) ? verb.replace(/ou$/, 'aram') : /[ei]u$/.test(verb) ? verb.replace(/u$/, 'ram') : `${verb}m`;
+    return `${upperFirst(count)} fatores ${plural} ${rest}`;
+  }
+  const topicOf = (kicker) => (kicker === kicker.toUpperCase() ? kicker.toLowerCase() : lowerFirst(kicker));
   const figureCards = ({ also, ...figure }) => [figure, ...(also ? [also] : [])].map((k) => ({ ...k, context: '' }));
 
-  function textSlide(section, given) {
+  const joined = (texts) => texts.map((x) => (/[.!?…:;]["”»)]?$/.test(x.text) ? x.text : `${x.text}.`)).join(' ');
+
+  /**
+   * Uma seção vira um ou mais slides. Título e corpo saem daqui juntos: quem anuncia uma lista mostra a lista inteira e só ela,
+   * e seção de risco, pendência, problema ou decisão aparece completa, em quantos slides precisar.
+   */
+  function compose(section, given, options = {}) {
+    const slides = composeOnce(section, given, options);
+    // Parágrafo ou lista de que nada chegou à tela abre outro slide; só frase solta de um trecho já visível fica nas notas.
+    const screens = slides.map(screenOf);
+    const seen = (x) => slides.some((s, i) => glimpsed(x, screens[i]) || isShown(x.text, s));
+    const missing = given.filter((x) => !x.lead && !given.some((o) => o.ref === x.ref && seen(o)));
+    if (!slides.length || !missing.length || missing.length === given.length) return slides;
+    // Uma frase só, ou um resto que só daria título-modelo, continua nas notas e no registro do que ficou fora.
+    const more = missing.length > 1 ? compose(section, missing) : [];
+    if (!more.length || more.some((s) => isTemplateTitle(s.title))) return slides;
+    for (const s of slides) s.units = s.units.filter((x) => !missing.includes(x));
+    return [...slides, ...more];
+  }
+  function composeOnce(section, given, { one = false } = {}) {
     const texts = given.filter((x, i) => given.findIndex((o) => norm(o.text) === norm(x.text)) === i);
     const kicker = isDeckTitle(section) ? '' : stripNumbering(section.heading);
-    const refs = [...new Set(texts.map((x) => x.ref))];
-    const make = (title, body, extra = {}) => ({ type: 'blocks', title: title.replace(/\.$/, ''), kicker, refs, bullets: body.map((x) => x.text), ...extra });
-    const options = candidates(texts);
-    // O resumo do próprio documento abre com o que o autor pôs primeiro.
-    if (EXECUTIVE.test(norm(kicker))) options.sort((a, b) => (b.score >= 1) - (a.score >= 1) || a.i - b.i || b.score - a.score);
-    /** Duas frases independentes: nenhuma prova a outra, então as duas vão para o corpo sob um título que cobre ambas. */
-    const pairSlide = (choice) => {
-      if (texts.length !== 2 || texts.some((x) => x.item || /:$/.test(x.text)) || finiteVerb(kicker, lang) === 'yes' || fitBody(texts).rest.length) return null;
-      const topic = kicker && (kicker === kicker.toUpperCase() ? kicker.toLowerCase() : lowerFirst(kicker));
-      const pair = make(t.both(topic || lowerFirst(deckTitle), LISTABLE.test(norm(kicker)) && texts[0].ref !== texts[1].ref), texts);
-      return proves(pair) ? Object.assign(finish(pair, section, texts, []), { strength: strengthOf(section, choice.score), claim: choice.text }) : null;
+    const own = OWN_SLIDE.test(norm(kicker));
+    const asks = isQuestion(kicker, lang);
+    const make = (title, body, extra = {}) => ({ type: 'blocks', title: title.replace(/\.$/, ''), kicker, refs: [...new Set(texts.map((x) => x.ref))], units: texts, bullets: body.map((x) => x.text), ...extra });
+
+    // Duas listas anunciadas na mesma seção são dois slides.
+    const starts = texts.map((x, i) => (x.lead ? i : -1)).filter((i) => i >= 0);
+    // Texto corrido sem título de seção: cada parágrafo com mais de uma frase é um assunto.
+    const byParagraph = [...new Set(texts.map((x) => x.ref))].map((ref) => texts.filter((x) => x.ref === ref));
+    if (!section.heading && byParagraph.length > 2 && byParagraph.every((p) => p.length > 1 && !p.some((x) => x.item || x.lead))) return byParagraph.flatMap((p) => compose(section, p));
+    if (starts.length > 1) return starts.flatMap((from, k) => compose(section, texts.slice(k ? from : 0, starts[k + 1])));
+
+    /** Título que anuncia N itens: exatamente os N no corpo, em mais de um slide se preciso. O que sobra vira conclusão, se couber. */
+    const listSlides = (title, items, extra = {}) => {
+      const others = texts.filter((x) => !items.includes(x) && !x.lead);
+      const parts = partition(items);
+      return parts.map((part, i) => {
+        const aside = i === 0 && others.length && total([...part, ...others]) <= CAP ? { takeaway: joined(others) } : {};
+        return make(parts.length > 1 ? `${title.replace(/\.$/, '')} (${i + 1} ${t.of} ${parts.length})` : title, part, { units: i ? part : [...others, ...texts.filter((x) => x.lead), ...part], ...aside, ...extra });
+      });
     };
-    const attemptWith = (choice) => {
+    const attemptWith = (choice, whole_ = false) => {
+      const strength = METHOD.test(norm(choice.text)) ? 1 : strengthOf(section, choice.score);
+      if (choice.list) {
+        const slides = listSlides(choice.text, choice.list, { strength });
+        const left = texts.filter((x) => !x.lead && !choice.list.includes(x));
+        return slides.every(proves) && (!own || !left.length || slides[0].takeaway) ? slides : null;
+      }
       const remaining = without(texts, choice);
       const { shown, rest } = fitBody(remaining);
+      const whole = !own || !rest.length;
       // Corpo que só repetiria a frase do título não é slide: o número dela vira o destaque.
       const echo = shown.length === 1 && choice.left === texts[choice.i].text && shown[0].text === choice.left;
-      if (shown.length && !(echo && bigNumber(choice.text))) {
-        const slide = make(choice.text, shown);
-        const lonely = shown.length === 1 && !choice.left && !shown[0].item && !rest.length && !relates(choice.text, shown[0].text);
-        if (proves(slide)) return (lonely && pairSlide(choice)) || Object.assign(finish(slide, section, texts, rest), { strength: strengthOf(section, choice.score) });
+      // Frase que saiu do corpo para o título só se sustenta se o que ficou fala da mesma coisa.
+      const backed = Boolean(choice.left) || shown.some((x) => sharedWords(choice.text, x.text) >= 2);
+      if (shown.length && whole && backed && !(echo && bigNumber(choice.text)) && !(choice.item && rest.length)) {
+        const slide = make(choice.text, shown, { strength });
+        if (proves(slide)) return [slide];
       }
       // O número está só na frase do título: vira o número grande do slide.
       const figure = (!choice.left || echo) && choice.score >= 1 && bigNumber(choice.text);
-      if (!figure) return null;
-      const context = fitBody([...remaining].sort((x, y) => ABOUT_ITSELF.test(norm(x.text)) - ABOUT_ITSELF.test(norm(y.text))), mode === 'live' ? 1 : 3);
-      const slide = { type: 'kpi', title: choice.text.replace(/\.$/, ''), kicker, refs, kpis: figureCards(figure), takeaway: context.shown.map((x) => x.text).join(' ') || undefined };
-      return proves(slide) ? Object.assign(finish(slide, section, texts, context.rest), { strength: strengthOf(section, choice.score) }) : null;
+      if (!figure) {
+        const others = texts.filter((x, i) => i !== choice.i && !x.lead);
+        if (!whole_ || backed || !others.length || texts[choice.i].lead || fitBody([...others, texts[choice.i]]).rest.length) return null;
+        const full = make(choice.text, [...others, texts[choice.i]], { strength });
+        return proves(full) ? [full] : null;
+      }
+      // "Desse total, R$ 548 mil..." explica a frase do título e vem antes das outras.
+      const next = remaining.find((x) => x === texts[choice.i + 1] && LEANS_ON_CONTEXT.test(norm(x.text)));
+      const order = [...remaining].sort((x, y) => (y === next) - (x === next) || ABOUT_ITSELF.test(norm(x.text)) - ABOUT_ITSELF.test(norm(y.text)));
+      const context = fitBody(mode === 'live' ? order.map((x) => ({ ...x, first: x.text === next?.text })) : remaining, own || choice.item ? limits.items : mode === 'live' ? 1 : 3);
+      if ((own || choice.item) && context.rest.length) return null;
+      const takeaway = joined(context.shown) || undefined;
+      const slide = { ...make(choice.text, [], { strength }), type: 'kpi', kpis: figureCards(figure), takeaway, weak: Boolean(takeaway) && !relates(choice.text, takeaway) };
+      return proves(slide) ? [slide] : null;
     };
-    // "Riscos" com dois parágrafos: os dois valem o mesmo, e o título não escolhe um.
-    if (options.length && LISTABLE.test(norm(kicker))) {
-      const slide = pairSlide(options[0]);
-      if (slide) return slide;
-    }
-    for (const choice of options) {
-      const slide = attemptWith(choice);
-      if (slide) return slide;
-    }
-    if (!kicker) {
-      const { shown, rest } = fitBody(texts);
-      if (!shown.length) return null;
-      return Object.assign(finish(make(t.about(lowerFirst(deckTitle)), shown), section, texts, rest), { strength: 1, neutral: true });
-    }
-    const { shown, rest } = fitBody(texts);
-    if (!shown.length) shown.push(...rest.splice(0, 1));
-    // Sem frase que sirva de título, uma frase neutra sobre a seção: não inventa conclusão.
+    /** Duas frases independentes: nenhuma prova a outra, então as duas vão para o corpo sob um título que cobre ambas. */
+    const pairSlide = (choice) => {
+      if (texts.length < 2 || texts.some((x) => x.item || /:$/.test(x.text)) || (finiteVerb(kicker, lang) === 'yes' && !asks) || fitBody(texts).rest.length) return null;
+      // Com um fato na seção, ele é o título; a frase neutra fica para quando não há fato nem contagem a dar.
+      const counts = texts.length === 2 && LISTABLE.test(norm(kicker)) && texts[0].ref !== texts[1].ref;
+      const fact = !counts && (/\d/.test(choice.text) || texts.length > 2 || asks) && make(choice.text, [...texts.filter((_, i) => i !== choice.i), texts[choice.i]], { strength: strengthOf(section, choice.score), claim: choice.text });
+      if (fact && proves(fact)) return [fact];
+      if (texts.length !== 2 || asks) return null;
+      const pair = make(t.both(kicker ? topicOf(kicker) : lowerFirst(deckTitle), counts), texts, { strength: strengthOf(section, choice.score), claim: choice.text });
+      return proves(pair) ? [pair] : null;
+    };
+
     const onlyItems = texts.every((x) => x.item);
-    const topic = kicker === kicker.toUpperCase() ? kicker.toLowerCase() : lowerFirst(kicker);
-    const claims = finiteVerb(kicker, lang) === 'yes';
-    if (!claims) return Object.assign(finish(make(onlyItems ? listTitle(kicker, topic, texts.length) : t.about(topic), shown), section, texts, rest), { strength: strengthOf(section, 1), neutral: true });
-    const plain = make(kicker, shown, { kicker: '' });
-    if (proves(plain)) return Object.assign(finish(plain, section, texts, rest), { strength: strengthOf(section, 2) });
+    // Lista de ações: o título conta as medidas propostas, ou as decisões que faltam.
+    if (onlyItems && !LISTABLE.test(norm(kicker)) && (UNDECIDED.test(norm(kicker)) || texts.every((x) => isAction(x, section)))) {
+      const open = UNDECIDED.test(norm(kicker));
+      const count = texts.length > 1 ? STEP_WORD[base(lang)]?.[texts.length] || String(texts.length) : { pt: 'uma', es: 'una' }[base(lang)] || 'one';
+      const title = !open ? t.measures(texts.length) : t.lists(count, texts.length > 1 ? t.openCalls : t.openCalls.replace('decisões', 'decisão').replace('decisions', 'decision').replace('decisiones pendientes', 'decisión pendiente'), texts.length);
+      return listSlides(title, texts, { strength: strengthOf(section, open ? 3 : 25), counted: true, neutral: open, proposal: !open });
+    }
+    const options = candidates(texts);
+    // O resumo do próprio documento abre com o que o autor pôs primeiro, desde que o corpo não repita o título.
+    const repeats = (x) => Boolean(x.left) && norm(x.left).startsWith(norm(x.text));
+    if (EXECUTIVE.test(norm(kicker))) options.sort((a, b) => (b.score >= 1) - (a.score >= 1) || repeats(a) - repeats(b) || a.i - b.i || b.score - a.score);
+    if (LISTABLE.test(norm(kicker)) && !one) {
+      const counts = { strength: strengthOf(section, 1), neutral: true, counted: true };
+      if (onlyItems) return listSlides(listTitle(kicker, topicOf(kicker), texts.length), texts, counts);
+      const listed = texts.filter((x) => x.item);
+      if (listed.length > 1 && !options.length) return listSlides(listTitle(kicker, topicOf(kicker), listed.length), listed, counts);
+      // "Riscos" com um parágrafo por risco ("Reajuste: ..."): o título conta os parágrafos.
+      const paragraphs = [...new Set(texts.map((x) => x.ref))].map((ref) => texts.filter((x) => x.ref === ref));
+      if (paragraphs.length > 1 && paragraphs.every(([x]) => !x.item && !x.lead && /^[^:.;]{3,40}:\s+\S/.test(x.text))) {
+        const entries = paragraphs.map((p) => ({ ...p[0], text: joined(p) }));
+        if (total(entries) <= CAP && entries.length <= limits.items) return [make(listTitle(kicker, topicOf(kicker), entries.length), entries, counts)];
+        return paragraphs.flatMap((p) => compose(section, p, { one: true }));
+      }
+      // "Riscos" com dois parágrafos: os dois valem o mesmo, e o título não escolhe um.
+      const pair = options.length && pairSlide(options[0]);
+      if (pair) return pair;
+    }
+    // Um risco por slide: o título é o risco, que o parágrafo diz primeiro.
+    if (one) options.sort((a, b) => a.i - b.i || b.score - a.score);
+    // Se o fato mais forte não se prova sozinho, a seção inteira vai para o corpo; frase mais fraca e sem número não toma o lugar dele.
+    let missed = null;
+    let second = null;
+    // Frase que não se prova inteira ainda pode subir pela primeira oração, antes da frase seguinte.
+    const queue = options.flatMap((x, k) => (options.findIndex((o) => o.i === x.i) === k ? options.filter((o) => o.i === x.i) : []));
+    for (const choice of one ? options : queue) {
+      const slides = attemptWith(choice);
+      if (slides && (!missed || /\d/.test(choice.text))) return slides;
+      second ||= slides;
+      if (!slides && choice.score >= 1 && /\d/.test(choice.text)) missed ||= choice;
+    }
+    // Nenhuma frase se prova com o resto: a melhor é o título, e a seção inteira, com ela, é o corpo.
+    if (!missed && !second) for (const choice of one ? options : queue) {
+      const slides = attemptWith(choice, true);
+      if (slides) return slides;
+    }
+    const pair = options.length && pairSlide(missed || options[0]);
+    if (pair) return pair;
+    if (second) return second;
+    if (own && texts.filter((x) => !x.lead).length > 1 && !onlyItems) {
+      const parts = partition(texts.filter((x) => !x.lead));
+      if (parts.length > 1) return parts.flatMap((p) => compose(section, p));
+    }
+    if (onlyItems) for (const all of [false, true]) for (const choice of candidates(texts, { items: true })) {
+      const slides = attemptWith(choice, all);
+      if (slides) return slides;
+    }
+
+    // Sem frase que sirva de título, uma frase neutra sobre a seção: não inventa conclusão.
+    const usable = texts.filter((x) => !x.lead);
+    // Seção de uma frase só, com fato: a frase é o título, e o corpo a mostra inteira. Título-modelo não diria nada.
+    if (usable.length === 1 && (!own || /\d/.test(usable[0].text) || findWordNumbers(usable[0].text, lang).length)) {
+      const said = make(usable[0].text, usable, { strength: strengthOf(section, 1) });
+      if (titleScore(usable[0].text, lang, 0) > 0 && proves(said)) return [said];
+    }
+    const { shown, rest } = fitBody(usable);
+    if (!shown.length) shown.push(...rest.splice(0, 1));
+    if (!shown.length) return [];
+    if (!kicker) return [make(t.about(lowerFirst(deckTitle)), shown, { strength: 1, neutral: true })];
+    if (finiteVerb(kicker, lang) !== 'yes' || asks) {
+      if (own && onlyItems) return listSlides(t.listTitle(topicOf(kicker)), texts, { strength: strengthOf(section, 1), neutral: true });
+      const title = onlyItems ? listTitle(kicker, topicOf(kicker), texts.length) : own && usable.length === 1 && !asks ? listTitle(kicker, topicOf(kicker), 1) : t.about(topicOf(kicker));
+      return [make(title, shown, { strength: strengthOf(section, 1), neutral: true })];
+    }
+    const plain = make(kicker, shown, { kicker: '', strength: strengthOf(section, 2) });
+    if (proves(plain)) return [plain];
     // A seção já se chama como uma afirmação, mas o número dela não está no texto.
     const figure = bigNumber(kicker, kicker.match(/^(?:(?:o|a|os|as|the|el|la|los|las)\s+)?(.{3,60}?)\s+\S+\s+(?:para|em|de|a|to|at|en)\s+\S*\d/i)?.[1]);
-    if (figure) return Object.assign(finish({ type: 'kpi', title: kicker, refs, kpis: figureCards({ ...figure, label: upperFirst(figure.label) }), takeaway: shown[0]?.text }, section, texts, [...shown.slice(1), ...rest]), { strength: strengthOf(section, 2) });
-    return Object.assign(finish(make(t.about(lowerFirst(deckTitle)), [{ text: kicker }, ...shown.slice(0, limits.items - 1)], { kicker: '' }), section, texts, rest), { strength: 1, neutral: true });
+    if (figure) return [{ ...make(kicker, [], { kicker: '', strength: strengthOf(section, 2) }), type: 'kpi', kpis: figureCards({ ...figure, label: upperFirst(figure.label) }), takeaway: joined(shown.slice(0, mode === 'live' ? 1 : 3)) }];
+    return [make(t.about(lowerFirst(deckTitle)), [{ text: kicker }, ...shown.slice(0, limits.items - 1)], { kicker: '', strength: 1, neutral: true })];
   }
 
   function groupSlide(part) {
-    const all = part.flatMap((p) => p.texts.map((x) => ({ ...x, group: p })));
-    const refs = [...new Set(all.map((x) => x.ref))];
+    const all = part.flatMap((p) => p.texts);
     const parent = stripNumbering(part[0].section.parent);
-    // Cada bloco fica com o texto inteiro da seção: sem a frase do título, nenhum deles o provaria.
-    const blocks = part.map((p) => ({ label: stripNumbering(p.section.heading), text: p.texts.map((x) => x.text).join(' ') }));
-    // Ao vivo, bloco comprido fica com a oração principal; a frase inteira vai para as notas.
-    const trimmed = () => (mode !== 'live' || blocks.reduce((n, b) => n + wordCount(`${b.label} ${b.text}`), 0) <= LIMITS.live.wordsWarn ? blocks
-      : part.map((p, i) => ({ ...blocks[i], text: p.texts.map((x) => { const head = !x.item && wordCount(x.text) > 14 && mainClause(x.text, lang); return head ? `${head}.` : x.text; }).join(' ') })));
-    for (const choice of candidates(all)) {
-      const slide = { type: 'blocks', title: choice.text.replace(/\.$/, ''), kicker: parent, refs, blocks: trimmed() };
-      if (proves(slide) && bodyWords(slide) <= (mode === 'live' ? 60 : 150)) return Object.assign(slide, { notes: mode === 'live' ? all.map((x) => x.text).join(' ') : '', strength: strengthOf(part[0].section, choice.score) });
+    const common = { type: 'blocks', kicker: parent === deckTitle ? '' : parent, refs: [...new Set(all.map((x) => x.ref))], units: all, blocks: groupBlocks(part) };
+    const byWork = (x) => METHOD.test(norm(x.text));
+    const ranked = [candidates(all), candidates(all, { items: true }).filter((x) => x.item)].flat();
+    for (const choice of ranked.sort((a, b) => byWork(a) - byWork(b))) {
+      const slide = { ...common, title: choice.text.replace(/\.$/, ''), strength: byWork(choice) ? 1 : strengthOf(part[0].section, choice.score) };
+      if (!choice.list && proves(slide)) return slide;
     }
-    const title = parent && parent !== deckTitle ? parent : t.listTitle(`${part.map((p) => lowerFirst(stripNumbering(p.section.heading))).slice(0, 2).join(` ${t.and} `)}`);
-    return { type: 'blocks', title, refs, blocks, notes: mode === 'live' ? all.map((x) => x.text).join(' ') : '', strength: 2, neutral: true };
+    const names = part.map((p) => stripNumbering(p.section.heading));
+    const title = parent && parent !== deckTitle && finiteVerb(parent, lang) === 'yes' && !isQuestion(parent, lang) ? parent : names.some((n) => isQuestion(n, lang)) ? t.about(lowerFirst(deckTitle)) : t.listTitle(`${part.map((p) => lowerFirst(stripNumbering(p.section.heading))).slice(0, 2).join(` ${t.and} `)}`);
+    return { ...common, title, kicker: '', strength: 2, neutral: true };
   }
+  /** Cada bloco fica com o texto inteiro da seção. Ao vivo, se passar do limite, bloco comprido fica com a oração principal. */
+  function groupBlocks(part) {
+    const blocks = part.map((p) => ({ label: stripNumbering(p.section.heading), text: joined(p.texts) }));
+    if (mode !== 'live' || blocksWords(blocks) <= CAP) return blocks;
+    return part.map((p, i) => ({ ...blocks[i], text: joined(p.texts.map((x) => ({ text: (!x.item && wordCount(x.text) > 14 && mainClause(x.text, lang)) || x.text }))) }));
+  }
+  const blocksWords = (blocks) => blocks.reduce((n, b) => n + wordCount(b.label) + wordCount(b.text), 0);
 
-  const strengthOf = (section, score) => 1 + Math.max(0, score) / 5 + (/result|risc|custo|econom|problema|solu|prazo|risk|cost|saving|problem/.test(norm(section.heading)) ? 1.5 : 0);
+  const strengthOf = (section, score) => 1 + Math.max(0, score) / 5 + (/result|risc|custo|econom|problema|solu|prazo|ganho|retorno|impact|benefi|risk|cost|saving|problem/.test(norm(section.heading)) ? 1.5 : 0);
 
   let opening = '';
   const ifRepeated = (idea) => (idea.other && middle.some((s) => s.title === idea.title) ? { ...idea, ...idea.other } : idea);
   const presentsTheFile = (text) => finiteVerb(text, lang) !== 'yes' || /\b(d?este|neste|o presente|this) (relatorio|documento|estudo|material|arquivo|report|document|file)\b/.test(norm(text));
   /** Uma ou duas frases ao lado de uma tabela não enchem um slide: viram a conclusão do gráfico da mesma seção. */
   function attach(texts, slides, section) {
+    const fits = texts.some((x) => wordCount(x.text) + Math.min(...slides.map((s) => wordCount(s.takeaway))) <= (mode === 'live' ? 20 : 50));
+    if (!fits) return false;
     const [target] = [...slides].sort((a, b) => texts.filter((x) => mentions(x, b)).length - texts.filter((x) => mentions(x, a)).length);
     const cap = mode === 'live' ? 20 : 50;
     const said = target.takeaway ? [target.takeaway] : [];
     const used = new Set();
     let words = wordCount(said.join(' '));
     for (const x of [...texts].sort((a, b) => mentions(b, target) - mentions(a, target))) if (words + wordCount(x.text) <= cap) { used.add(x); words += wordCount(x.text); }
-    const rest = texts.filter((x) => !used.has(x));
     if (used.size) target.takeaway = [...said, ...texts.filter((x) => used.has(x)).map((x) => x.text)].join(' ');
-    target.refs = [...new Set([...target.refs, ...texts.map((x) => x.ref)])];
-    if (mode === 'live' || rest.length) target.notes = [target.notes, ...(mode === 'live' ? texts : rest).map((x) => x.text)].filter(Boolean).join(' ');
-    if (rest.length) moved.push(`"${place(section)}": ${rest.length} ${rest.length === 1 ? 'frase ficou' : 'frases ficaram'} só nas notas do slide.`);
+    target.units = [...list(target.units), ...texts];
+    return true;
   }
   const mentions = (x, slide) => (slide.about && norm(x.text).includes(norm(slide.about)) ? 1 : 0);
+
+  /**
+   * Fecha um slide das regras a partir do que ficou na tela, e só daí: a origem cita os trechos visíveis, as notas recebem o que
+   * falta, e o que não aparece é registrado. Nenhum outro passo escreve `refs`, `notes` ou `moved` de um slide de conteúdo.
+   */
+  function seal({ units = [], strength, neutral, counted: count_, proposal, claim, weak, about, spoken, keep = [], borrowed, ...slide }) {
+    const screen = screenOf(slide);
+    slide.refs = [...new Set([...units.filter((x) => glimpsed(x, screen) || isShown(x.text, slide)).map((x) => x.ref), slide.chart?.tableRef, slide.table?.tableRef, ...keep].filter(Boolean))];
+    if (borrowed) {
+      // As frases completas dos achados, menos as que a tela já traz.
+      if (mode === 'live') slide.notes = joined(units.filter((x) => !isShown(x.text, slide)));
+      return slide;
+    }
+    const hidden = units.filter((x) => !isShown(x.text, slide));
+    // Ao vivo, quem fala tem o texto inteiro, a não ser que ele quase só repita a tela.
+    const words = units.flatMap((x) => flat(x.text).split(' '));
+    const whole = mode === 'live' && hidden.length && words.filter((w) => !screen.includes(` ${w} `)).length >= words.length * 0.4;
+    slide.notes = [spoken, joined(whole ? units : hidden)].filter(Boolean).join(' ');
+    for (const section of new Set(hidden.map((x) => x.section))) {
+      const n = hidden.filter((x) => x.section === section).length;
+      moved.push(`"${place(section)}": ${n} ${n === 1 ? 'frase ficou' : 'frases ficaram'} só nas notas do ${slide.type === 'closing' ? 'fecho' : 'slide'}.`);
+    }
+    return slide;
+  }
+  function screenOf(slide) {
+    return ` ${flat([slide.title, ...list(slide.bullets), ...list(slide.blocks).map((b) => b.text), ...list(slide.kpis).map((k) => `${k.value} ${k.label}`), slide.takeaway, slide.nextStep].filter(Boolean).join(' '))} `;
+  }
+  function flat(text) {
+    return (norm(text).match(/[a-z0-9]+/g) || []).join(' ');
+  }
+  /** Ao menos cinco palavras seguidas do trecho aparecem na tela. */
+  function glimpsed(x, screen) {
+    const words = flat(x.text).split(' ');
+    const size = Math.min(5, words.length);
+    return words.some((_, i) => i + size <= words.length && screen.includes(` ${words.slice(i, i + size).join(' ')} `));
+  }
+
+  /** "A seguir: ...". Só cita o título que se sustenta fora do slide: número calculado ou contagem ficam no slide que os prova. */
+  function cue(next) {
+    if (next.type === 'closing') return t.upNext(t.toClose);
+    const lone = { slides: [{ type: 'blocks', title: next.title, bullets: [next.title], refs: [] }], lang, mode };
+    const traced = !checkDeck(lone, readable, null, opts).some((f) => f.rule === 'R20' && !/não aponta para nenhum trecho/.test(f.msg));
+    return traced && !isTemplateTitle(next.title) ? t.upNext(next.title) : t.upNext(topicOf(next.kicker || next.blocks?.[0]?.label || deckTitle));
+  }
 
   let summary = null;
   for (const section of sections) {
     let texts = readTexts(section);
     let loose = null;
+    const heading = norm(stripNumbering(section.heading));
     // Parágrafo curto logo abaixo do título do documento apresenta o arquivo; não é um achado.
-    if (isDeckTitle(section) && texts.length && !section.tables.length && sections.length > 2 && texts.every((x) => !x.item && presentsTheFile(x.text)) && texts.reduce((n, x) => n + wordCount(x.text), 0) <= 45) {
-      opening = texts.map((x) => x.text).join(' ');
+    if ((isDeckTitle(section) || namesFile(section)) && texts.length && !section.tables.length && sections.length > 2 && texts.every((x) => !x.item && presentsTheFile(x.text)) && total(texts) <= 45) {
+      opening = [opening, ...texts.map((x) => x.text)].filter(Boolean).join(' ');
       moved.push('O parágrafo de abertura do documento ficou nas notas da capa.');
       texts = [];
     }
-    const conclusive = CONCLUSION.test(norm(stripNumbering(section.heading))) || (section.path || []).some((h) => CONCLUSION.test(norm(stripNumbering(h))));
+    const decided = DECIDED.test(heading) && !texts.some((x) => INFINITIVE.test(norm(x.text)) || DECIDES.test(norm(x.text)));
+    const conclusive = !decided && (CONCLUSION.test(heading) || (section.path || []).some((h) => CONCLUSION.test(norm(stripNumbering(h)))));
     if (conclusive && texts.length) {
       flush();
       closings.push({ section, texts });
     } else if (texts.length) {
-      const small = section.heading && !isDeckTitle(section) && texts.length <= 2 && !section.tables.length && texts.reduce((n, x) => n + wordCount(x.text), 0) <= 45;
+      const small = section.heading && !isDeckTitle(section) && !OWN_SLIDE.test(heading) && texts.length <= 2 && !texts.every((x) => x.item && isAction(x, section)) && !section.tables.length && total(texts) <= 45;
       if (small && (!sparse.length || (sparse[0].section.parent === section.parent && sparse[0].section.source === section.source))) sparse.push({ section, texts });
       else {
         flush();
         if (small) sparse.push({ section, texts });
         else {
-          const before = moved.length;
-          const slide = textSlide(section, texts);
+          const slides = compose(section, texts);
+          const [slide] = slides;
           const body = list(slide?.bullets);
-          if (slide && section.tables.length && slide.type === 'blocks' && texts.length <= 2 && !texts.some((x) => x.item)) { moved.length = before; loose = { slide, texts }; }
-          else if (slide && mode === 'read' && !summary && slide.type === 'blocks' && EXECUTIVE.test(norm(stripNumbering(section.heading))) && body.length >= 3 && body.length <= 5 && !slide.neutral) summary = Object.assign(slide, { type: 'summary' });
-          else if (slide) middle.push(slide);
+          if (slide && section.tables.length && !OWN_SLIDE.test(heading) && slides.length === 1 && slide.type === 'blocks' && texts.length <= 2 && !texts.some((x) => x.item)) loose = { slide, texts };
+          else if (slide && mode === 'read' && !summary && slides.length === 1 && slide.type === 'blocks' && EXECUTIVE.test(heading) && body.length >= 3 && body.length <= 5 && !slide.neutral) summary = Object.assign(slide, { type: 'summary' });
+          else middle.push(...slides);
         }
       }
     } else if (section.tables.length) flush();
     const firstOfSection = middle.length;
     for (const block of section.tables) {
-      const kicker = stripNumbering(isDeckTitle(section) ? block.table.name || '' : section.heading || block.table.name || '');
-      const ideas = chartIdeas(block, section.source, lang);
+      // Tabela de outra aba não leva o título da primeira.
+      const sheet = sheetOf(block.loc);
+      const kicker = upperFirst(stripNumbering(sheet && section.headingLoc && sheet !== sheetOf(section.headingLoc) ? sheet : isDeckTitle(section) ? block.table.name || '' : section.heading || block.table.name || ''));
+      const ideas = chartIdeas(block, section.source, lang, mode);
       for (const idea of ideas) {
         // A mesma comparação em outra tabela (por mês e por trimestre): a segunda conta a evolução.
         const { strength, other, spoken, ...rest } = ifRepeated(idea);
-        middle.push({ type: 'chart', kicker, refs: [block.id], notes: mode === 'live' ? [idea.takeaway || idea.title, spoken && `${spoken}.`].filter(Boolean).join(' ') : '', ...rest, strength: strength + 2 });
+        middle.push({ type: 'chart', kicker, refs: [block.id], ...rest, spoken: mode === 'live' && spoken ? `${spoken}.` : '', strength: strength + 2 });
       }
       const drawn = new Set(ideas.flatMap((i) => i.chart.series));
       const unused = ideas.length ? block.table.columns.filter((c, i) => !drawn.has(c.name) && isMeasure(block.table, i, section.source.lang)).map((c) => `"${c.name}"`) : [];
@@ -1516,106 +1870,162 @@ export function heuristicDeck(sources, opts = {}) {
       if (!ideas.length && block.table.columns.length && block.table.rows.length) {
         const cols = block.table.columns.slice(0, limits.tableCols).map((c) => c.name);
         const table = { tableRef: block.id, columns: cols };
-        const by = block.table.columns.find((c, i) => i < cols.length && isMeasure(block.table, i, section.source.lang));
+        const sortable = block.table.columns.filter((c, i) => i < cols.length && isMeasure(block.table, i, section.source.lang));
+        const by = sortable.find((c) => topOfTable(block.table, c, lang)) || sortable[0];
         if (by) Object.assign(table, { sortBy: by.name, sort: 'desc' });
         if (block.table.rows.length > limits.tableRows * 2) {
           table.top = limits.tableRows;
           moved.push(`Tabela "${block.table.name || block.loc}": o slide mostra ${limits.tableRows} de ${block.table.rows.length} linhas; as demais ficaram no arquivo.`);
         }
         const shown = cols.slice(0, 3).map((c) => lowerFirst(cleanColumn(c)));
-        middle.push({
-          type: 'table', kicker, refs: [block.id], strength: 2, notes: '',
-          title: t.table(shown.length > 1 ? `${shown.slice(0, -1).join(', ')} ${t.and} ${shown[shown.length - 1]}` : shown[0]), table,
-        });
+        const title = topOfTable(block.table, by, lang) || t.table(shown.length > 1 ? `${shown.slice(0, -1).join(', ')} ${t.and} ${shown[shown.length - 1]}` : shown[0]);
+        middle.push({ type: 'table', kicker, refs: [block.id], strength: 2, title, table });
       }
     }
     if (loose) {
       const visual = middle.slice(firstOfSection);
-      if (visual.length) attach(loose.texts, visual, section); else middle.push(loose.slide);
+      if (!visual.length || !attach(loose.texts, visual)) middle.push(loose.slide);
     }
   }
   flush();
 
   // Títulos repetidos não ajudam: o segundo ganha o nome da tabela ou da seção.
   const used = new Set();
-  for (const slide of middle) {
-    if (used.has(norm(slide.title))) slide.title = `${slide.title} (${slide.kicker || findBlock(slide.refs[0], readable)?.source.name || used.size})`;
+  const distinctTitle = (slide) => {
+    if (used.has(norm(slide.title))) slide.title = `${slide.title} (${slide.kicker && !used.has(norm(`${slide.title} (${slide.kicker})`)) ? slide.kicker : `${findBlock(slide.refs[0], readable)?.source.name || ''} ${used.size}`.trim()})`;
     used.add(norm(slide.title));
-  }
+  };
+  middle.forEach(distinctTitle);
 
   const limited = Number(opts.slideCount) > 0;
   if (summary && ((limited && opts.slideCount < 5) || middle.length < 3 || used.has(norm(summary.title)))) { middle.unshift(Object.assign(summary, { type: 'blocks' })); summary = null; }
   const wanted = limited ? Math.max(1, Math.round(opts.slideCount) - 2 - (summary || (mode === 'read' && opts.slideCount >= 8) ? 1 : 0)) : 12;
-  const kept = new Set([...middle].sort((a, b) => b.strength - a.strength || middle.indexOf(a) - middle.indexOf(b)).slice(0, wanted));
+  // Quando não cabem todos, fica primeiro o slide de risco ou pendência, depois o único da sua seção.
+  const origin = (slide) => list(slide.units)[0]?.section || slide.refs[0];
+  const place_ = (slide) => (OWN_SLIDE.test(norm(slide.kicker || '')) ? 0 : limited || middle.find((o) => origin(o) === origin(slide)) === slide ? 1 : 2);
+  const kept = new Set([...middle].sort((a, b) => place_(a) - place_(b) || b.strength - a.strength || middle.indexOf(a) - middle.indexOf(b)).slice(0, wanted));
   for (const slide of middle) if (!kept.has(slide)) moved.push(`Slide deixado de fora pelo limite de quantidade: "${slide.title}" (${[...new Set(slide.refs.map((r) => findBlock(r, readable)?.block.loc).filter(Boolean))].slice(0, 2).join(', ')}).`);
-  const main = middle.filter((s) => kept.has(s));
+  let main = middle.filter((s) => kept.has(s));
 
   const strongest = (count) => {
     const affirm = main.filter((s) => !s.neutral && finiteVerb(s.title, lang) === 'yes' && s.type !== 'table' && wordCount(s.title) > 3);
-    const chosen = new Set([...(affirm.length ? affirm : main)].sort((a, b) => b.strength - a.strength).slice(0, count));
+    // Um achado só repetiria o slide anterior: as listas contadas do arquivo ("Pendências") entram ao lado dele.
+    const pool = affirm.length > 1 ? affirm : [...affirm, ...main.filter((s) => s.counted && claimOf(s))];
+    const chosen = new Set([...(pool.length ? pool : main)].sort((a, b) => b.strength - a.strength).slice(0, count));
     return main.filter((s) => chosen.has(s));
   };
-  const borrow = (from) => ({ bullets: from.map((s) => `${(s.claim || s.title).replace(/\.$/, '')}.`), refs: [...new Set(from.flatMap((s) => s.refs))], calc: from.flatMap((s) => list(s.calc)) });
+  function claimOf(slide) {
+    if (!slide.counted) return `${(slide.claim || slide.title).replace(/\.$/, '')}.`;
+    if (slide.proposal && slide.bullets.length < 2) return '';
+    const items = slide.bullets.map((b) => b.replace(/\.$/, ''));
+    // Nome próprio continua com maiúscula; artigo e verbo no infinitivo, não.
+    const inline = (x) => (/^(o|a|os|as|um|uma|the|an|el|la|los|las|un|una)\s/i.test(x) || INFINITIVE.test(norm(x)) ? lowerFirst(x) : x);
+    const limit = slide.proposal && mode === 'read' ? 32 : 25;
+    const written = (n) => `${!slide.proposal ? slide.kicker : n < items.length ? t.someMeasures : t.measuresLabel}: ${items.slice(0, n).map(inline).join('; ')}.`;
+    if (slide.proposal) for (let n = items.length; n > 1; n--) if (wordCount(written(n)) <= limit) return written(n);
+    const text = written(items.length);
+    return wordCount(text) <= limit ? text : '';
+  }
+  /** Achados de outros slides: vêm com os trechos deles, e a origem é a do que se repete aqui. */
+  const borrow = (from) => ({ bullets: from.map((s) => claimOf(s) || `${s.title}.`), units: from.flatMap((s) => list(s.units)), keep: from.flatMap((s) => [s.chart?.tableRef, s.table?.tableRef].filter(Boolean)), borrowed: true, calc: from.flatMap((s) => list(s.calc)) });
+  /** Sumário e fecho feitos de achados: o título é uma frase do arquivo que eles sustentam; sem ela, um título neutro. */
+  const nameAfter = (slide, fallback) => {
+    const { refs } = seal({ ...slide });
+    const [best] = betterTitles({ ...slide, refs, title: '' }, { lang, slides: [...main, ...(summary ? [summary] : [])] }, readable).filter((x) => !used.has(norm(x)))
+      .map((text) => ({ text, score: titleScore(text, lang, 0) })).filter((x) => x.score >= 1).sort((a, b) => b.score - a.score);
+    slide.title = best?.text || fallback;
+    used.add(norm(slide.title));
+    return slide;
+  };
 
   // Fecho: conclusões do próprio texto; sem elas, os achados mais fortes.
   let closing;
   // Ao vivo, da ação fica a primeira frase; responsável e prazo vão para as notas, com o resto.
-  const brief = (x) => (mode === 'live' && x.item && wordCount(x.text) > 10 ? sentences(x.text)[0] : x.text);
+  const brief = (x) => (mode === 'live' && x.item && wordCount(x.text) > 10 ? sentences(x.text)[0].replace(/,\s+(?:já|already|ya)\s[^,]{3,40},/i, '') : x.text);
   // "Próximas ações do time:" só anuncia a lista; não é conclusão nem passo.
-  const all = closings.flatMap((c) => c.texts.filter((x, i) => !(/:$/.test(x.text) && c.texts[i + 1]?.item)).map((x) => ({ ...x, section: c.section })));
+  const all = closings.flatMap((c) => c.texts.filter((x) => !x.lead));
   if (all.length) {
     const isNext = (x) => NEXT_STEP.test(norm(x.section.heading)) || (x.section.path || []).some((h) => NEXT_STEP.test(norm(h))) || /^(recomend|e preciso|deve-se|we recommend)/.test(norm(x.text));
     const next = all.find((x) => /^(decisao|decisoes) (pedida|solicitada|esperada)|^decision (requested|needed)/.test(norm(x.text)))
       || all.find((x) => isNext(x) && DECIDES.test(norm(x.text))) || all.find((x) => isNext(x) && !x.item) || all.find(isNext);
     const steps = all.filter((x) => x.item && isNext(x));
     const conclusions = all.filter((x) => x !== next);
-    const refs = [...new Set(all.map((x) => x.ref))];
-    // O título conta o que o arquivo propõe, inclusive o passo que vai para o painel e os que não couberam.
-    const closingTitle = (bullets, shown) => {
-      const total = steps.length + (next && !steps.includes(next) ? 1 : 0);
-      if (steps.length && bullets.length && bullets.every((x) => steps.includes(x))) return total > bullets.length + 1 ? t.someActions(total, bullets.length + 1) : t.actions(total);
-      const found = bullets.filter((x) => !steps.includes(x)).length;
-      return t.closing(Math.max(1, Math.min(3, found || shown || 1)));
+    // Até três itens, e só os que cabem: o título conta o que ficou.
+    const fitted = (texts) => {
+      const out = texts.slice(0, 3);
+      while (out.length > 1 && total(out.map((x) => ({ text: brief(x) }))) + wordCount(next?.text) > (mode === 'live' ? LIMITS.live.wordsBlock : LIMITS.read.wordsWarn)) out.pop();
+      return out;
     };
-    let best = null;
+    // O título conta o que o arquivo propõe, inclusive o passo que vai para o painel e os que não couberam.
+    const closingTitle = (bullets) => {
+      const count = steps.length + (next && !steps.includes(next) ? 1 : 0);
+      if (steps.length && bullets.length && bullets.every((x) => steps.includes(x))) {
+        const shown = bullets.length + 1;
+        // Passos de mais de um arquivo ou seção: a soma não está escrita em lugar nenhum, e o título só conta os que mostra.
+        if (count > shown) return new Set(steps.map((x) => x.ref)).size > 1 ? t.firstActions(shown) : t.someActions(count, shown);
+        return t.actions(count);
+      }
+      return !bullets.length && next && steps.length < 2 ? t.actions(1) : '';
+    };
+    const start = { type: 'closing', units: all, nextStep: next?.text };
     for (const choice of candidates(conclusions)) {
-      const bullets = conclusions.filter((_, i) => i !== choice.i).slice(0, 3);
-      const slide = { type: 'closing', title: choice.text.replace(/\.$/, ''), refs, bullets: bullets.map(brief), nextStep: next?.text };
-      if ((bullets.length || next) && proves(slide) && !used.has(norm(slide.title))) { best = { slide, bullets, choice }; break; }
+      const slide = { ...start, title: choice.text.replace(/\.$/, ''), bullets: fitted(conclusions.filter((_, i) => i !== choice.i)).map(brief) };
+      if ((slide.bullets.length || next) && proves(slide) && !used.has(norm(slide.title))) { closing = slide; break; }
     }
-    if (!best) {
-      const bullets = conclusions.slice(0, 3);
-      const fallback = bullets.length ? { bullets: bullets.map(brief) } : borrow(strongest(3));
-      best = { bullets, slide: { type: 'closing', refs, ...fallback, title: closingTitle(bullets, fallback.bullets.length), nextStep: next?.text } };
-      best.slide.refs = [...new Set([...refs, ...best.slide.refs])];
+    if (!closing) {
+      const bullets = fitted(conclusions);
+      closing = { ...start, bullets: bullets.map(brief) };
+      closing.title = closingTitle(bullets);
+      if (!closing.title) nameAfter(closing, t.closing(Math.max(1, Math.min(3, bullets.length))));
     }
-    closing = best.slide;
+    // Seção de conclusão que não coube no fecho ganha slide próprio, antes dele.
+    const screen = ` ${flat([closing.title, ...closing.bullets, closing.nextStep].filter(Boolean).join(' '))} `;
+    for (const { section, texts } of closings) {
+      if (texts.some((x) => glimpsed(x, screen))) continue;
+      closing.units = closing.units.filter((x) => x.section !== section);
+      const slides = compose(section, texts);
+      if (limited) moved.push(`"${place(section)}": a seção ficou fora pelo limite de quantidade.`);
+      else { slides.forEach(distinctTitle); main.push(...slides); }
+    }
     if (!closing.bullets.length && main.length) {
-      const found = borrow(strongest(3).filter((s) => norm(s.title) !== norm(closing.title)));
-      Object.assign(closing, { bullets: found.bullets, calc: found.calc, refs: [...new Set([...refs, ...found.refs])] });
+      const room = CAP - wordCount(closing.nextStep);
+      const words = (s) => wordCount(claimOf(s) || s.title);
+      // O pedido fecha o que o arquivo propôs: as medidas entram, se couberem todas; senão, os achados que o sustentam.
+      const plan = main.filter((s) => s.proposal);
+      const measures = plan.length === 1 && closing.nextStep && plan[0].bullets.length <= 3 && plan[0].bullets.reduce((n, b) => n + wordCount(b), 0) <= Math.max(room, mode === 'live' ? 28 : 0) ? plan[0] : null;
+      const from = strongest(3).filter((s) => norm(s.title) !== norm(closing.title));
+      while (mode === 'live' && from.length > 1 && from.reduce((n, s) => n + words(s), 0) > room) from.pop();
+      const found = measures ? { bullets: measures.bullets, calc: list(measures.calc), keep: [], units: measures.units } : borrow(from);
+      if (closing.title === t.actions(1) && found.bullets.length) closing.title = measures ? t.measures(found.bullets.length, true) : t.found(found.bullets.length);
+      Object.assign(closing, { bullets: found.bullets, calc: found.calc, keep: [...found.keep, ...found.units.filter((x) => glimpsed(x, ` ${flat(found.bullets.join(' '))} `)).map((x) => x.ref)] });
     }
-    const rest = all.filter((x) => x !== next && !best.bullets.some((b) => b.text === x.text) && (best.choice?.left || x.text !== best.choice?.text));
-    closing.notes = (mode === 'live' ? all : rest).map((x) => x.text).join(' ');
-    if (rest.length) moved.push(`"${place(closings[0].section)}": ${rest.length} ${rest.length === 1 ? 'frase ficou' : 'frases ficaram'} só nas notas do fecho.`);
     if (!next) gaps.push('Os arquivos trazem conclusão, mas não um próximo passo identificável.');
   } else if (main.length) {
     const from = strongest(3);
-    while (mode === 'live' && from.length > 1 && from.reduce((n, s) => n + wordCount(s.title), 0) > 40) from.pop();
-    closing = { type: 'closing', title: t.closing(from.length), ...borrow(from), notes: mode === 'live' ? from.map((s) => s.notes || s.takeaway || `${s.title}.`).join(' ') : '' };
+    while (mode === 'live' && from.length > 1 && from.reduce((n, s) => n + wordCount(claimOf(s) || s.title), 0) > CAP) from.pop();
+    // Um slide só não precisa de fecho que o repita.
+    if (main.length > 1 || limited) {
+      closing = nameAfter({ type: 'closing', ...borrow(from) }, t.closing(from.length));
+    }
     gaps.push(t.noNext);
   }
 
-  const slides = [{ type: 'cover', title: deckTitle, notes: opening, refs: firstTitle?.headingId ? [firstTitle.headingId] : [] }];
-  if (summary) {
-    const { strength, neutral, claim, ...own } = summary;
-    slides.push(own);
-  } else if (mode === 'read' && main.length + 2 >= 7) {
+  if (!summary && mode === 'read' && main.length + 2 >= 7) {
     const from = strongest(5);
-    if (from.length >= 3) slides.push({ type: 'summary', title: t.essence(base(lang) === 'pt' ? ['', 'um', 'dois', 'três', 'quatro', 'cinco'][from.length] : NUMBER_WORD[base(lang)]?.[from.length] || from.length), ...borrow(from) });
+    const count = base(lang) === 'pt' ? STEP_WORD.pt[from.length] : NUMBER_WORD[base(lang)]?.[from.length] || from.length;
+    if (from.length >= 3) summary = nameAfter({ type: 'summary', ...borrow(from) }, t.essence(count));
   }
-  slides.push(...main.map(({ strength, neutral, claim, about, ...s }) => s));
+  main = main.map(seal);
+  summary &&= seal(summary);
+  closing &&= seal(closing);
+
+  const slides = [{ type: 'cover', title: deckTitle, notes: opening, refs: firstTitle?.headingId ? [firstTitle.headingId] : [] }];
+  if (summary) slides.push(summary);
+  slides.push(...main);
   if (closing) slides.push(closing);
   slides.forEach((s, i) => { s.id = `s${i + 1}`; });
+  // Ao vivo, slide que já traz tudo o que o arquivo diz: as notas ajudam na passagem em vez de repetir a tela.
+  if (mode === 'live') slides.forEach((s, i) => { if (i && !str2(s.notes).trim()) s.notes = slides[i + 1] ? cue(slides[i + 1]) : t.lastWords(s.nextStep); });
   if (!main.length) gaps.push('Os arquivos quase não têm texto corrido nem tabela que sustente slides de conteúdo.');
   return normalizeDeck({ title: deckTitle, subtitle, lang, structure: 'report', gaps, moved, slides }, opts, sources);
 }

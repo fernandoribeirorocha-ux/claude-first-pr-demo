@@ -153,7 +153,7 @@ export const isTotalRow = (table, row) => {
   return TOTAL_LABEL.test(norm(cellText(first)));
 };
 
-const FORECAST_NAME = /(previst|previs(ao|oes)|orcad|orcament|\bmetas?\b|forecast|budget|\btarget|proje(cao|coes|tad)|\bestimad|\bestimativ|planejad|\bplano\b|planned|projected|projection|presupuest|proyec|objetivo)/;
+const FORECAST_NAME = /(previst|previs(ao|oes)|orcad|orcament|\bmetas?\b|forecast|budget|\btarget|proje(cao|coes|tad)|\bestimad|\bestimativ|planejad|\b(valor(es)?|horas?|volumes?) contratad|\bplano\b|planned|projected|projection|presupuest|proyec|objetivo)/;
 export const looksForecast = (name) => FORECAST_NAME.test(norm(name));
 
 // ---------------------------------------------------------------- filtros

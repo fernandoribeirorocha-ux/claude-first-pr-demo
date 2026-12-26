@@ -86,10 +86,10 @@ const EN_VERBS = new Set(`is are was were be has have had do does did will would
 drives drive drove cuts cut leads lead led keeps keep kept makes make made takes take took gives give gave holds hold held wins win won loses lose lost pays pay paid costs cost
 accounts account exceeds exceed remains remain reaches reach falls beats beat meets meet met misses miss requires require reduces reduce saves save increases increase drops drop
 improves improve depends depend delivers deliver concentrates generates generate represents represent supports support allows allow helps help explains explain comes come came goes go went
-spends spend spent brings bring brought sells sell sold buys buy bought sets set stands stand works work moves move changes change starts start ends end proves prove confirms confirm means mean offers offer
+proposes propose proposed belongs belong fits fit serves serve expires expire waits wait asks ask recommends recommend spends spend spent brings bring brought sells sell sold buys buy bought sets set stands stand works work moves move changes change starts start ends end proves prove confirms confirm means mean offers offer
 doubles double tops top runs run ran gets get got sees see saw becomes become became slows slow outpaces outperforms lags beats covers cover creates create`.split(/\s+/));
 const EN_NOUNISH = new Set(`need show rise fall drive cut lead make take hold win pay cost account reach beat miss save increase drop deliver support help change start end work move offer set stand run top double cover
-needs shows falls rises drives cuts leads costs accounts changes starts ends works moves offers sets stands runs tops covers increases drops supports`.split(/\s+/));
+fits fit waits wait asks needs shows falls rises drives cuts leads accounts changes starts ends works moves offers sets stands runs tops covers increases drops supports`.split(/\s+/));
 const ES_VERBS = new Set(`es son fue fueron era está están tiene tienen tuvo hay hubo va van puede pueden debe deben hace hacen hizo cae caen cayó sube suben crece crecen creció
 concentra concentran reduce reducen redujo aumenta aumentan genera generan exige exigen representa representan necesita necesitan supera superan muestra muestran permite permiten cuesta sigue siguen llega llegan paga pagan pierde pierden gana ganan queda quedan pasa pasan`.split(/\s+/));
 
@@ -190,6 +190,7 @@ function takeDates(text, lang) {
   for (const [pattern, read, quarter] of DATE_PATTERNS) {
     rest = rest.replace(pattern, (...args) => {
       const match = args[0];
+      if (base(lang) === 'en' && /\bout$/i.test(match.trim())) return match; // "20 out of 48" não é outubro
       const key = read(args, lang);
       if (key === null || Number.isNaN(key)) return match;
       dates.push({ text: match.trim(), y: Math.floor(key / 10000), m: Math.floor(key / 100) % 100, d: key % 100, quarter: Boolean(quarter) });
@@ -473,7 +474,7 @@ function unknownNames(text, words) {
     const word = match[0];
     if (!/^\p{Lu}/u.test(word) || word.length < 2 || /^[IVXLC]+$/.test(word)) continue;
     const before = text.slice(0, match.index).trimEnd();
-    const starts = !before || /[.!?:;•\-–—“"(«|/]$/.test(before);
+    const starts = !before || /\n\s*$/.test(text.slice(0, match.index)) || /[.!?:;•\-–—“"(«|/]$/.test(before);
     const acronym = /^\p{Lu}{2,}s?$/u.test(word);
     if (starts && !acronym) continue;
     const parts = norm(word).match(/[a-z0-9]+/g) || [];
@@ -491,6 +492,94 @@ export function relates(title, text) {
   const significant = (t) => (norm(t).match(/[a-z]{4,}/g) || []).filter((w) => !EMPTY_WORDS.has(w)).map((w) => root(w).slice(0, 5));
   const known = new Set(significant(title));
   return !known.size || /^(com |por |alem d)?(isso|isto|esse|essa|este|esta|ele|ela|eles|elas|disso|this|that|it|they)\b/.test(norm(text)) || significant(text).some((w) => known.has(w));
+}
+
+// Começo de frase que depende da anterior: solta, não se entende.
+export const LEANS_ON_CONTEXT = /^(isso|isto|d?esses?|d?essas?|este|esta|estes|estas|ele|ela|eles|elas|alem disso|porem|contudo|entretanto|assim|portanto|tambem|ja |mas |e |ou |nesse|nessa|neste|nesta|por isso|com isso|this|that|these|those|it |they |however|also|therefore|moreover|esto|eso|ademas|sin embargo)/;
+// "esses dois contratos", "os fornecedores abaixo": fora do parágrafo, ninguém sabe quais são.
+export const POINTS_ELSEWHERE = /\b(d?esses?|d?essas?|n?esses?|n?essas?|d?aqueles?|d?aquelas?|a seguir|seguintes?|abaixo (sao|estao|e)|acima (sao|estao)|these|those|following|esos|esas)\b/;
+
+// Título de seção em forma de pergunta indireta: "O que propomos", "Como medimos", "Onde está o desperdício".
+const ASKS = /^(o que|como|por ?que|quem|onde|quando|quanto|quantos|quantas|qual|quais|what|how|why|who|where|when|which|que|quien(es)?|donde|cuando|cuanto|cual(es)?)\b/;
+/** A frase só nomeia uma pergunta e não a responde. "O que mais pesa é o frete" e "Quando o frete sobe, a margem cai" têm outra oração, que afirma. */
+export function isQuestion(text, lang) {
+  const plain = norm(text);
+  if (/\?$/.test(plain)) return true;
+  if (!ASKS.test(plain) || /,/.test(plain)) return false;
+  return (String(text).match(/[\p{L}’'-]+/gu) || []).slice(1).filter((w) => finiteVerb(w, lang) === 'yes').length < 2;
+}
+
+/** Título-modelo: diz que há conteúdo, não o que ele afirma. "O documento aponta três riscos" fica de fora, porque conta. */
+const TEMPLATE_TITLE = /^(o (documento|material) (traz \S+ pontos|lista os pontos|trata d|explica (o que|como|por ?que|quem|onde|quando|quanto|qual))|a tabela mostra|the table shows|la tabla muestra|the document explains|el documento explica|o essencial cabe em|os arquivos sustentam|the document (makes \S+ points|lists the points|covers )|the essentials fit in|the files support|el documento (muestra (\S+|los) puntos|trata de)|lo esencial esta en|los archivos permiten)/;
+export const isTemplateTitle = (title) => TEMPLATE_TITLE.test(norm(title));
+
+/**
+ * Frases dos trechos citados que serviriam de título no lugar de um título-modelo. Em slide de conteúdo, frase com número;
+ * em sumário e fecho, frase que ainda não apareceu e que os itens do slide sustentam. As regras (plan.js) usam a mesma lista.
+ */
+export function betterTitles(slide, deck, sources) {
+  const lang = deck.lang;
+  const wide = ['summary', 'closing'].includes(slide.type);
+  const body = slideTexts(slide).filter((t) => t.body).map((t) => t.text);
+  const shown = readNumbers(body.join(' \n '), lang);
+  const used = new Set([...list(deck.slides).map((s) => norm(s.title)), ...(wide ? body.map((b) => norm(b).replace(/[.!?]+$/, '')) : [])]);
+  return list(slide.refs).flatMap((ref) => String(findBlock(ref, sources)?.block.text ?? '').split(/(?<=[.!?])\s+(?=\p{Lu})/u)).map((x) => x.trim().replace(/[.!?]+$/, '')).filter((text) => {
+    const plain = norm(text);
+    const words = wordCount(text);
+    if (words < 4 || words > TITLE_WORDS || /[:;]$/.test(text) || used.has(plain) || LEANS_ON_CONTEXT.test(plain) || POINTS_ELSEWHERE.test(plain) || finiteVerb(text, lang) !== 'yes') return false;
+    const numbers = readNumbers(text, lang);
+    if (!wide) return numbers.length > 0;
+    return !takeDates(text, lang).dates.length && body.some((b) => sharedWords(text, b) >= 2) && numbers.every((n) => shown.some((s) => Math.abs(s.value - n.value) <= tolerance(n)));
+  });
+}
+
+/** "O documento aponta uma pendência", com um item tirado da seção Pendências: o título conta o que está na tela. */
+function countsOne(title, slide, sources) {
+  const noun = norm(title).match(/\b(?:aponta|traz|propoe|shows|muestra) (?:um|uma|one|un|una) (?:open )?([a-z]+)$/)?.[1];
+  if (!noun) return false;
+  return list(slide.refs).some((ref) => {
+    const { source, block } = findBlock(ref, sources) || {};
+    if (!source) return false;
+    const heading = source.blocks.slice(0, source.blocks.indexOf(block)).reverse().find((b) => b.type === 'heading');
+    return sameThing(root(noun), norm(heading?.text || '').match(/[a-z]+/g)?.map(root) || []);
+  });
+}
+
+const contentRoots = (text) => new Set((norm(text).match(/[a-z]{4,}/g) || []).filter((w) => !EMPTY_WORDS.has(w)).map((w) => root(w).slice(0, 5)));
+/** Quantas palavras de conteúdo os dois textos têm em comum. */
+export const sharedWords = (a, b) => { const known = contentRoots(b); return [...contentRoots(a)].filter((w) => known.has(w)).length; };
+
+/** O trecho está na tela: os números dele e a maior parte das palavras aparecem no título ou no corpo. */
+export function isShown(text, slide) {
+  const screen = norm(slideTexts(slide).filter((t) => t.body || t.field === 'título').map((t) => t.text).join(' \n '));
+  const digits = norm(text).match(/\d[\d.,/]*\d|\d/g) || [];
+  if (digits.some((d) => !screen.includes(d))) return false;
+  const words = new Set(norm(text).match(/[a-z]{4,}/g) || []);
+  const known = new Set(screen.match(/[a-z]{4,}/g) || []);
+  return [...words].filter((w) => known.has(w)).length >= words.size * 0.7;
+}
+
+/** O título anuncia uma lista do arquivo ("três mudanças", com três itens logo abaixo): devolve os itens dela. */
+export function announcedList(title, sources, lang) {
+  const said = readNumbers(title, lang).filter((n) => n.worded && n.value > 1 && n.value <= 12);
+  const plain = norm(title).replace(/\s*\(\d+ (de|of) \d+\)$/, '');
+  for (const { block, next, heading } of list(sources).flatMap((s) => {
+    let title_ = '';
+    return list(s.blocks).map((b, i) => { if (b.type === 'heading') title_ = b.text || ''; return { block: b, next: s.blocks[i + 1], heading: title_ }; });
+  })) {
+    const items = list((block.type === 'list' ? block : next)?.items).map((x) => (typeof x === 'string' ? x : x?.text || ''));
+    if (items.length < 2) continue;
+    const lead = String(block.text || '').split(/(?<=[.!?])\s+/).pop();
+    const byLead = block.type !== 'list' && /:\s*$/.test(lead);
+    for (const n of said) {
+      if (n.value !== items.length) continue;
+      const [noun] = countedWords(title.slice(n.index + n.token.length), lang);
+      if (!noun) continue;
+      const from = byLead ? norm(lead) : block.type === 'list' ? norm(heading) : '';
+      if (from && sameThing(noun, from.match(/[a-z]+/g)?.map(root) || []) && (!byLead || plain.split(' ').filter((w) => from.includes(w)).length >= plain.split(' ').length * 0.7)) return items;
+    }
+  }
+  return null;
 }
 
 /** Título de síntese ("Três condições...") cobre os blocos pelo número; frase copiada do arquivo precisa reaparecer, com a data, em um deles. */
@@ -531,10 +620,15 @@ export function checkDeck(deck, sources, scenes, opts = {}) {
   const limits = LIMITS[mode];
   const pool = sourcePool(sources);
   const lang = deck.lang || opts.lang || sources?.[0]?.lang || 'pt-BR';
-  const context = { deck, sources: sources || [], opts, mode, limits, pool, lang, report };
+  const context = { deck, sources: sources || [], opts, mode, limits, pool, lang, report, echoed: [] };
 
   checkStory(slides, context);
   for (const slide of slides) checkSlide(slide, context);
+  if (context.echoed.length) {
+    // Um aviso só, com todos os slides: a correção é a mesma.
+    const at = context.echoed.map((id) => slides.findIndex((s) => s.id === id) + 1);
+    report('R9', 'warn', context.echoed[0], `As notas ${at.length > 1 ? `dos slides ${at.slice(0, -1).join(', ')} e ${at[at.length - 1]} ` : ''}repetem o que está na tela. Deixe na tela os termos-chave e nas notas a explicação.`);
+  }
   if (scenes?.length) checkScenes(scenes, slides, context);
 
   if (!deck.lang) report('R25', 'block', null, 'O idioma da apresentação não foi definido. Escolha o idioma para que o leitor de tela leia certo.');
@@ -552,6 +646,8 @@ export function checkDeck(deck, sources, scenes, opts = {}) {
   return out.map((f, i) => [f, i]).sort((a, b) => order[a[0].level] - order[b[0].level] || a[1] - b[1]).map(([f]) => f);
 }
 
+const PART = /\s*\((\d+) (?:de|of) (\d+)\)$/;
+
 function checkStory(slides, { mode, report, opts, pool }) {
   const titles = new Map();
   const alike = new Map(); // primeiro slide parecido => os que o repetem
@@ -566,7 +662,9 @@ function checkStory(slides, { mode, report, opts, pool }) {
         const otherWords = new Set(other.split(' ').filter((w) => w.length > 3));
         const shared = [...words].filter((w) => otherWords.has(w)).length;
         const union = new Set([...words, ...otherWords]).size;
-        if (union >= 4 && shared / union >= 0.8 && isContent(slide) && isContent(otherSlide)) {
+        // Partes numeradas da mesma lista ("1 de 2") repetem o título de propósito.
+        const parts = PART.test(slide.title) && PART.test(otherSlide.title);
+        if (!parts && union >= 4 && shared / union >= 0.8 && isContent(slide) && isContent(otherSlide)) {
           const first = [...alike].find(([head, rest]) => head === otherSlide || rest.includes(otherSlide))?.[0] || otherSlide;
           alike.set(first, [...(alike.get(first) || []), slide]);
           break;
@@ -629,6 +727,13 @@ function checkSlide(slide, ctx) {
     if (content) {
       const verb = finiteVerb(title, lang);
       if (verb === 'no') report('R3', 'block', id, `O título ${quote(title)} é um assunto, não uma afirmação. Escreva uma frase com verbo, dizendo o que se conclui do slide.`);
+      else if (isQuestion(title, lang)) report('R3', 'warn', id, `O título ${quote(title)} só faz a pergunta. Escreva a resposta que o slide prova.`);
+      else if (isTemplateTitle(title)) {
+        const [better] = betterTitles(slide, ctx.deck, sources);
+        // Sumário e fecho podem só contar o que reúnem; slide de conteúdo precisa afirmar.
+        if (better) report('R3', 'warn', id, `O título ${quote(title)} só anuncia o assunto. O trecho citado afirma algo que serve de título: ${quote(better, 110)}.`);
+        else if (!['summary', 'closing'].includes(slide.type)) report('R3', 'warn', id, `O título ${quote(title)} só anuncia o assunto. Escreva o que se conclui do slide.`);
+      }
       else if (verb === 'unsure') report('R3', 'warn', id, `Não achei um verbo conjugado no título ${quote(title)}. Se ele não afirma nada, reescreva como frase completa.`);
     }
   }
@@ -668,7 +773,7 @@ function checkSlide(slide, ctx) {
     if (visible.length >= 12 && said.size) {
       const unique = [...new Set(visible)];
       const shared = unique.filter((w) => said.has(w)).length / unique.length;
-      if (shared > 0.8 && said.size < unique.length * 1.6) report('R9', 'warn', id, 'As notas repetem o que está na tela. Deixe na tela os termos-chave e nas notas a explicação.');
+      if (shared > 0.8 && said.size < unique.length * 1.6) ctx.echoed.push(id);
     }
   }
 
@@ -689,7 +794,17 @@ function checkSlide(slide, ctx) {
 
   const parts = [...list(slide.bullets), ...list(slide.blocks).map((b) => `${b?.label ?? ''} ${b?.text ?? ''}`), ...list(slide.steps).map((b) => `${b?.label ?? ''} ${b?.text ?? ''}`)].filter((t) => String(t ?? '').trim());
   if (content && !['summary', 'closing'].includes(slide.type) && parts.length === 1 && !chart?.value && !table?.value && !list(slide.kpis).length && !list(slide.columns).length && !slide.takeaway
-    && wordCount(parts[0]) <= 25 && !readNumbers(title, lang).length && !relates(title, parts[0])) report('R5', 'warn', id, `O corpo tem um único item e ele não retoma o título: ${quote(parts[0], 60)}. Acrescente a prova do título, junte com outro slide ou escreva um título que cubra o que está escrito.`);
+    && wordCount(parts[0]) <= 25 && !readNumbers(title, lang).length && !countsOne(title, slide, sources) && !relates(title, parts[0])) report('R5', 'warn', id, `O corpo tem um único item e ele não retoma o título: ${quote(parts[0], 60)}. Acrescente a prova do título, junte com outro slide ou escreva um título que cubra o que está escrito.`);
+
+  // Título que anuncia uma lista do arquivo: os itens dela, e só eles, são os itens do slide.
+  const promised = content && parts.length ? announcedList(title, sources, lang) : null;
+  if (promised) {
+    const items = [...parts, slide.nextStep].filter(Boolean);
+    const part = title.match(PART);
+    const found = promised.filter((x) => isShown(x, { bullets: items })).length;
+    const wrong = part ? items.length > promised.length || items.some((x) => !promised.some((y) => isShown(y, { bullets: [x] }))) : found > 0 && (found < promised.length || items.length !== promised.length);
+    if (wrong) report('R5', 'warn', id, `O título anuncia ${promised.length} itens, e o corpo mostra ${found} deles em ${items.length} ${items.length === 1 ? 'linha' : 'linhas'}. Mostre os ${promised.length}, sem misturar outra frase à lista, ou troque o título.`);
+  }
 
   // Blocos rotulados: o título precisa ser retomado por algum deles.
   const cards = list(slide.blocks).filter((b) => b?.label && b?.text).map((b) => `${b.label} ${b.text}`);
@@ -935,6 +1050,11 @@ function checkTrace(slide, ctx, chart, table) {
         report('R20', 'warn', id, `O número ${label} (${field}) só casa com os arquivos por um arredondamento de mais de 5%. Escreva o valor com mais uma casa.`);
         continue;
       }
+      // "12,400" vem de um arquivo em inglês e a apresentação está em português: é o mesmo texto da fonte.
+      if (/[.,]/.test(n.digits || '') && ctx.sources.some((s) => base(s.lang) !== base(lang)) && new RegExp(`(?<![\\d.,])${escapeRegex(norm(n.digits))}(?![\\d]|[.,]\\d)`).test(pool.text)) {
+        report('R20', 'warn', id, `O número ${label} (${field}) está no formato de outro idioma. Reescreva-o no idioma da apresentação.`);
+        continue;
+      }
       if (best.includes('unit')) {
         report('R20', 'warn', id, `O número ${label} (${field}) existe nos arquivos, mas com outra unidade. Confira se é ${n.percent ? 'mesmo uma porcentagem' : 'mesmo esse valor em dinheiro'}.`);
         continue;
@@ -942,9 +1062,9 @@ function checkTrace(slide, ctx, chart, table) {
       report('R20', 'block', id, `O número ${label} (${field}) não está nos arquivos nem numa conta registrada. Corrija, registre a conta ou retire.`);
     }
 
-    for (const match of text.matchAll(/[“"«]([^“”"«»]{8,400})[”"»]/g)) {
+    for (const match of text.matchAll(/[“"«]([^“”"«»]*)[”"»]/g)) {
       const said = match[1];
-      if (wordCount(said) < 3) continue;
+      if (said.length < 8 || said.length > 400 || wordCount(said) < 3) continue;
       const pieces = said.split(/\s*(?:\[\.\.\.\]|\[…\]|…|\.\.\.)\s*/).map((p) => norm(p).replace(/^[^a-z0-9]+|[^a-z0-9%]+$/g, '')).filter(Boolean);
       if (!pieces.every((p) => pool.text.includes(p) || userText.includes(p))) report('R20', 'block', id, `A citação ${quote(said, 60)} (${field}) não está escrita assim nos arquivos. Copie o trecho exato ou retire as aspas.`);
     }

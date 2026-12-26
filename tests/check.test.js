@@ -242,3 +242,27 @@ test('R14: gráfico sem rótulo e sem eixo bloqueia', () => {
   assert.equal(r14({ visible: true }, []).length, 0);
   assert.equal(r14({ visible: false }, [{ s: 0, i: 0 }]).length, 0);
 });
+
+test('título-modelo em slide de conteúdo avisa sempre, com ou sem frase melhor para sugerir', () => {
+  has(run({ title: 'O documento traz dois pontos sobre o prazo' }), 'R3', 'warn', /só anuncia.*O valor total foi de/);
+  const plain = [{ ...sources[0], blocks: [{ id: 'A1.b2', type: 'para', loc: 'p. 1', text: 'A equipe se reuniu.' }] }];
+  const found = checkDeck(deckOf(slide({ title: 'O documento trata de reuniões', blocks: [{ label: 'Reunião', text: 'A equipe se reuniu.' }] })), plain, null, { mode: 'read' });
+  has(found, 'R3', 'warn', /só anuncia o assunto. Escreva o que se conclui/);
+});
+
+test('título que só faz a pergunta da seção avisa', () => {
+  has(run({ title: 'O documento trata de o que propomos' }), 'R3', 'warn', /só (anuncia|faz)/);
+  has(run({ title: 'Por que o frete subiu' }), 'R3', 'warn', /só faz a pergunta/);
+});
+
+test('título que anuncia uma lista do arquivo precisa dos itens dela', () => {
+  const items = ['Envio da previsão de demanda aos fornecedores.', 'Confirmação da data de entrega.', 'Reunião quinzenal com os fornecedores.'];
+  const listed = [{ ...sources[0], blocks: [{ id: 'A1.b2', type: 'para', loc: 'p. 1', text: 'Foram 1.240 pedidos no ano. A melhora veio de três mudanças feitas em março:' }, { id: 'A1.b3', type: 'list', loc: 'p. 1', items: items.map((text) => ({ text })) }] }];
+  const check = (bullets) => checkDeck(deckOf(slide({ title: 'A melhora veio de três mudanças feitas em março', refs: ['A1.b2', 'A1.b3'], blocks: undefined, bullets })), listed, null, { mode: 'live' }).filter((f) => f.slideId === 's2' && /anuncia 3 itens/.test(f.msg));
+  assert.equal(check(items).length, 0);
+  assert.equal(check(['Foram 1.240 pedidos no ano.', ...items.slice(0, 2)]).length, 1);
+});
+
+test('palavra comum no começo de um parágrafo das notas não é nome desconhecido', () => {
+  none(run({ notes: 'O prazo caiu.\nAlta de 48 dias.\nFonte: relatorio 2.docx, p. 1' }).filter((f) => /nome/.test(f.msg)), 'R20');
+});

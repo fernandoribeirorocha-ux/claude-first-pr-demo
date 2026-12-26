@@ -581,6 +581,8 @@ function setOption(key, value) {
   if (state.deck && ['mode', 'author', 'date'].includes(key)) {
     remember(`option-${key}`);
     state.deck[key] = value;
+    // As regras repartem o texto entre tela e notas conforme o modo; trocar depois não refaz essa divisão.
+    if (key === 'mode' && state.origin === 'rules') notify('O roteiro foi montado para o outro modo. Para refazer tela e notas neste, volte ao material e use "Gerar pelas regras, sem IA". O roteiro atual será trocado, e Desfazer o recupera.');
   }
   state.options[key] = value;
   builtFile = null;

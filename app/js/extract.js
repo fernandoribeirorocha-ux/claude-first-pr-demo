@@ -909,11 +909,26 @@ async function readText(bytes, ctx) {
   const lines = text.split('\n');
   let section = '';
   let i = 0;
+  // "1. Andamento" colado ao parágrafo: título, desde que o arquivo repita esse padrão.
+  const glued = (n) => !lines[n - 1]?.trim() && /^\s*\d+(?:\.\d+)*[.)]\s+\p{Lu}/u.test(lines[n]) && isPlainTitle(lines[n].trim()) && lines[n].trim().split(/\s+/).length <= 9
+    && Boolean(lines[n + 1]?.trim()) && !NUMBERED.test(lines[n + 1]) && /^\s*(?:\p{Lu}|[-*•])/u.test(lines[n + 1]);
+  const withTitles = lines.filter((_, n) => glued(n)).length > 1;
+  const first = lines.findIndex((l) => l.trim());
   while (i < lines.length) {
     if (!lines[i].trim()) { i++; continue; }
     const start = i;
     while (i < lines.length && lines[i].trim()) i++;
-    const chunk = lines.slice(start, i);
+    let chunk = lines.slice(start, i);
+    // A primeira linha, sozinha e sem ponto, dá nome ao arquivo.
+    if (withTitles && start === first && chunk.length === 1 && chunk[0].trim().length <= 90 && !/[.;,:]$/.test(chunk[0].trim())) {
+      ctx.add({ type: 'heading', level: 1, loc: `linha ${start + 1}`, text: clean(chunk[0]) });
+      continue;
+    }
+    if (withTitles && glued(start)) {
+      section = shorten(clean(chunk[0]));
+      ctx.add({ type: 'heading', level: 2, loc: `seção ${section}`, text: clean(chunk[0]) });
+      chunk = chunk.slice(1);
+    }
     const loc = () => (section ? `seção ${section}` : `linha ${start + 1}`);
     let paragraph = [];
     let items = [];

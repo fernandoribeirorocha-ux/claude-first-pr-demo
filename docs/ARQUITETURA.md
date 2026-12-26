@@ -71,9 +71,27 @@ O conteúdo dos arquivos é dado, nunca instrução: os prompts o delimitam e di
 - Categoria sem valor não é desenhada (salvo no tempo); a legenda diz quantas são.
 - Numa lista, "rótulo: texto" vira duas colunas só quando todas as linhas têm rótulo.
 - Realizado e previsto que não se somam (percentual, prazo): o gráfico compara as duas colunas e o título aponta a categoria com a maior distância.
-- Uma ou duas frases soltas ao lado de uma tabela viram a conclusão do gráfico da mesma seção. Sem tabela, duas frases independentes ficam lado a lado sob um título que cobre as duas.
+- Uma ou duas frases soltas ao lado de uma tabela viram a conclusão do gráfico da mesma seção. Sem tabela, duas frases independentes ficam no mesmo slide: a que tem número é o título, e só sem número há um título que cobre as duas.
 - "Resumo executivo" do próprio documento, com três a cinco itens, é o slide de resumo no modo Documento.
 - O número em destaque usa como rótulo, numa contagem sem unidade, o substantivo que o acompanha ("Registros duplicados"); num valor com unidade ou moeda, o sujeito da frase ("Diferença acumulada"). Nunca o nome da seção; sem rótulo, não há destaque. Resultado e meta na mesma frase viram dois números.
+- Título, corpo, origem e notas de um slide das regras saem de dois passos, ambos em `heuristicDeck` (`plan.js`): `compose` escolhe título e corpo juntos, a partir da seção; `seal` olha o que ficou na tela e escreve `refs`, `notes` e `moved`. Nenhum outro passo escreve esses campos. O que eles garantem, nos dois modos:
+  - Título que anuncia N itens tem os N no corpo e nada misturado a eles. Frase solta vira conclusão ou vai para as notas; se os itens não cabem, a lista segue em outro slide ("1 de 2").
+  - Nenhuma seção some da tela: o grupo que passa do limite de palavras vira mais slides. Risco, pendência, problema e decisão têm slide próprio e aparecem inteiros. Só o limite de quantidade (pedido pela pessoa ou 12 slides) deixa slides de fora, o que é registrado em `deck.moved`, e esses são os últimos a sair.
+  - A linha de origem cita só os trechos visíveis. O que ficou nas notas aparece em `deck.moved`.
+  - Título-modelo ("O documento trata de...", "A tabela mostra...") só quando a seção não tem nenhuma frase que sirva; a R3 avisa sempre em slide de conteúdo, com a frase melhor quando há uma. "O documento aponta dois riscos" conta os itens e é aceito.
+  - Título de seção que faz uma pergunta ("O que propomos", "Por que o frete subiu") fica acima do título do slide e nunca vira título nem entra numa frase-modelo (`isQuestion`, em `check.js`).
+  - Seção só com frases no infinitivo é lista de ações: "O material propõe três medidas". Sem conclusão no arquivo, o fecho retoma as medidas ao lado do pedido.
+  - Parágrafo ou lista de que nada chegou à tela abre outro slide, se tiver mais de uma frase e der um título com fato; senão fica nas notas e em `deck.moved`.
+  - Frase sobre o método ("Acompanhamos 640 notas") só vira título se a seção não tiver outra. Rótulo de número não termina em palavra de ligação (`LINK_WORD`).
+  - Frase cujo corpo restante não fala da mesma coisa volta inteira ao corpo, por último, para provar o título.
+  - Frase de título não se repete como primeira linha do corpo, salvo na seção de uma frase só. "Os dois fornecedores abaixo são a exceção:" vira título com os nomes da lista.
+- Ao vivo, se todo o texto do arquivo já está na tela, as notas anunciam o próximo slide ("A seguir: ..."). Só citam o título dele se os números se conferem fora daquele slide; com número calculado ou título-modelo, citam a seção. O último slide lembra o pedido.
+- "Próximas ações do time:" seguido de lista, no meio de uma seção, é lido como seção de próximos passos. Em .txt, linhas numeradas coladas ao parágrafo são títulos de seção.
+- Tabela que não vira gráfico tem no título quem tem o maior valor. Tabela de outra aba leva o nome da aba. Planilha sem título usa na capa o título da tabela ou os nomes das abas; só depois o nome do arquivo.
+- Ao vivo, gráfico de barras com nomes de mais de 26 letras mostra no máximo cinco.
+- "Decisões" com verbo conjugado conta o que já foi decidido e não entra no fecho; com infinitivo ("Aprovar...") ou "Decisões necessárias", entra.
+- Baralho de um achado só não ganha fecho que o repita, salvo se a pessoa pediu uma quantidade de slides.
+- Tabela com percentual de entregas no prazo ou aprovação: o gráfico mostra também quem tem o menor.
 - No fecho, o item de decisão ("O comitê decide...") vai para o painel e o título conta todos os passos, inclusive o do painel.
 - Dois valores comparados na mesma frase usam as mesmas casas e a mesma escala, com as casas necessárias para se distinguirem e combinarem com o percentual citado ("R$ 1,64 milhão" e "R$ 1,55 milhão", não "R$ 1,6 milhão" duas vezes).
 - Colunas agrupadas usam rótulo curto (`labelFmt`), com moeda e escala escritas acima (`unitNote`: "Em R$ mil"). Se nem assim todos os valores cabem, o eixo de valores aparece, a partir de zero. Gráfico sem rótulo e sem eixo bloqueia (R14).
@@ -85,3 +103,5 @@ O conteúdo dos arquivos é dado, nunca instrução: os prompts o delimitam e di
 ## Testes
 
 `npm test` roda `node --test tests/*.test.js`. `tests/e2e.test.js` serve o aplicativo e o percorre no Chromium: só regras e IA simulada, nos dois modos, e arquivos difíceis. As respostas da IA vêm de `tests/fixtures/ia-exemplo.js`, escritas à mão. Cada percurso grava `deck.pptx` e `previa-NN.png` em `tests/out/` (fora do git). `sh tests/imagens.sh` converte os arquivos em `arquivo-NN.png` com LibreOffice e pdftoppm, para comparar com a prévia.
+
+`tests/invariantes.test.js` confere as garantias de `compose` e `seal` em todos os arquivos de `tests/fixtures` (os de `tests/fixtures/diretor` vieram de uma revisão) e no exemplo, nos dois modos, com medidas próprias.
