@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Apresentador</title>
+<meta name="claude:search" content="Ferramenta que transforma arquivos (Word, PDF, Excel, CSV, PowerPoint ou texto) em uma apresentação .pptx editável, com títulos que afirmam, gráficos nativos e a origem de cada número. A pessoa solta os arquivos, escolhe entre documento e apresentação ao vivo, revisa o roteiro de títulos, edita os slides ao lado da prévia e exporta o PowerPoint.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<!-- media=print evita que a página espere a fonte; sem rede, ficam as fontes do sistema. -->
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500&display=swap">
+<script defer src="vendor/jszip.min.js"></script>
+<script defer src="vendor/mammoth.browser.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body data-view="material">
+
+<header class="top">
+  <h1>Apresentador</h1>
+  <nav aria-label="Partes do trabalho">
+    <button type="button" id="nav-material" data-goto="material" aria-current="step">Material</button>
+    <button type="button" id="nav-roteiro" data-goto="roteiro" disabled>Roteiro</button>
+    <button type="button" id="nav-slides" data-goto="slides" disabled>Slides</button>
+  </nav>
+  <div class="top-actions">
+    <button type="button" class="quiet" id="undo" disabled aria-keyshortcuts="Control+Z">Desfazer</button>
+    <button type="button" class="quiet" id="redo" disabled aria-keyshortcuts="Control+Shift+Z">Refazer</button>
+  </div>
+</header>
+
+<div id="progress" class="progress" hidden>
+  <span class="bar" aria-hidden="true"></span>
+  <p><span id="progress-text" role="status" aria-live="polite"></span> <span id="progress-detail" aria-hidden="true"></span></p>
+  <button type="button" id="stop">Parar</button>
+</div>
+<div id="notice" class="notice" role="alert" hidden>
+  <p id="notice-text"></p>
+  <button type="button" class="quiet" id="notice-close">Fechar</button>
+</div>
+
+<main>
+  <section id="setup" aria-label="Material e pedido">
+
+    <div class="group" id="files-group">
+      <h2>Arquivos</h2>
+      <ul id="file-list" class="files"></ul>
+      <div class="row">
+        <label class="button" for="file-input" id="file-label">Escolher arquivos</label>
+        <input type="file" id="file-input" class="visually-hidden" multiple>
+        <button type="button" class="quiet" id="use-example">Usar exemplo</button>
+        <button type="button" class="quiet" id="reset" hidden>Começar de novo</button>
+      </div>
+    </div>
+
+    <form id="options" autocomplete="off">
+      <fieldset class="group modes">
+        <legend>Como a apresentação será usada</legend>
+        <label><input type="radio" name="mode" id="mode-read" value="read" checked>
+          <span><b>Documento</b> Para ler sem ninguém explicando: o texto do slide basta.</span></label>
+        <label><input type="radio" name="mode" id="mode-live" value="live">
+          <span><b>Ao vivo</b> Para projetar e falar: pouco texto na tela, explicação nas notas.</span></label>
+      </fieldset>
+
+      <div class="group fields">
+        <label for="audience">Quem vai ver
+          <input type="text" id="audience" name="audience" placeholder="Diretoria de operações"></label>
+        <label for="objective">O que essa pessoa deve decidir ou entender
+          <textarea id="objective" name="objective" rows="2" placeholder="Aprovar a renegociação dos contratos"></textarea></label>
+        <div class="pair">
+          <label for="structure">Estrutura
+            <select id="structure" name="structure">
+              <option value="auto">Automática</option>
+              <option value="report">Relatório ou decisão</option>
+              <option value="proposal">Proposta de mudança</option>
+              <option value="pitch">Pitch para investidor</option>
+            </select></label>
+          <label for="slideCount">Número de slides
+            <input type="number" id="slideCount" name="slideCount" min="3" max="60" inputmode="numeric" placeholder="Automático"></label>
+        </div>
+      </div>
+
+      <fieldset class="group">
+        <legend>Tema</legend>
+        <div id="themes" class="swatches"></div>
+      </fieldset>
+
+      <details class="group" id="more-options">
+        <summary>Autor, data e instruções</summary>
+        <div class="fields">
+          <div class="pair">
+            <label for="author">Autor <input type="text" id="author" name="author"></label>
+            <label for="date">Data <input type="text" id="date" name="date" placeholder="dd/mm/aaaa"></label>
+          </div>
+          <label for="instructions">Instruções extras
+            <textarea id="instructions" name="instructions" rows="3" placeholder="Comece pelo resultado do trimestre e deixe a metodologia no anexo"></textarea></label>
+          <label class="check"><input type="checkbox" id="thanks" name="thanks"> Incluir slide de agradecimento</label>
+        </div>
+      </details>
+    </form>
+
+    <div class="cta">
+      <button type="button" class="primary" id="generate-ai" disabled>Gerar roteiro com IA</button>
+      <button type="button" id="generate-rules" disabled>Gerar pelas regras, sem IA</button>
+      <p class="hint" id="generate-hint"></p>
+    </div>
+    <details id="chat-story" data-chat="storyline">
+      <summary>Usar outro chat</summary>
+      <p class="hint">Copie o pedido, cole no chat que preferir e traga a resposta. O texto dos arquivos vai junto no pedido.</p>
+      <button type="button" data-chat-copy>Copiar pedido</button>
+      <p class="hint" data-chat-status role="status"></p>
+      <label data-chat-manual hidden>Pedido completo <textarea rows="4" readonly data-chat-prompt></textarea></label>
+      <label>Resposta em JSON <textarea rows="4" id="chat-story-answer" data-chat-answer spellcheck="false"></textarea></label>
+      <button type="button" data-chat-use>Usar resposta</button>
+    </details>
+  </section>
+
+  <section id="stage" aria-label="Área de trabalho">
+
+    <div id="view-material">
+      <div id="dropzone" class="blank-slide">
+        <div>
+          <p class="display">Solte aqui os arquivos da apresentação</p>
+          <p>Word, PDF, Excel, CSV, PowerPoint ou texto. Podem ser vários: um relatório e a planilha dele, por exemplo.</p>
+          <p class="hint" id="privacy">Os arquivos são lidos neste navegador.</p>
+        </div>
+      </div>
+      <div id="readout" hidden>
+        <h2 class="display">O que foi lido</h2>
+        <div id="readout-list"></div>
+      </div>
+    </div>
+
+    <div id="view-roteiro">
+      <div class="view-head">
+        <h2 class="display">Roteiro</h2>
+        <p>Leia só os títulos, em sequência. Eles devem contar a história inteira. Os slides são montados depois que você aprovar.</p>
+      </div>
+      <ol id="story" class="story"></ol>
+      <button type="button" id="story-add">Adicionar slide</button>
+      <div id="gaps" hidden>
+        <h3>Lacunas</h3>
+        <p class="hint">A estrutura pede estes pontos e os arquivos não trazem. Nada foi inventado no lugar.</p>
+        <ul id="gaps-list"></ul>
+      </div>
+      <div class="approve">
+        <button type="button" class="primary" id="approve">Aprovar e montar os slides</button>
+        <p class="hint" id="approve-hint"></p>
+      </div>
+      <details id="chat-bodies" data-chat="bodies" hidden>
+        <summary>Montar os slides usando outro chat</summary>
+        <p class="hint">O segundo pedido leva o roteiro aprovado e pede o conteúdo de cada slide.</p>
+        <button type="button" data-chat-copy>Copiar pedido</button>
+        <p class="hint" data-chat-status role="status"></p>
+        <label data-chat-manual hidden>Pedido completo <textarea rows="4" readonly data-chat-prompt></textarea></label>
+        <label>Resposta em JSON <textarea rows="4" id="chat-bodies-answer" data-chat-answer spellcheck="false"></textarea></label>
+        <button type="button" data-chat-use>Usar resposta</button>
+      </details>
+    </div>
+
+    <div id="view-slides">
+      <div class="deck-bar">
+        <label for="deck-mode">Modo
+          <select id="deck-mode"><option value="read">Documento</option><option value="live">Ao vivo</option></select></label>
+        <label for="deck-theme">Tema <select id="deck-theme"></select></label>
+        <div class="export">
+          <p id="export-status" role="status"></p>
+          <button type="button" class="quiet" id="export-anyway" hidden>Exportar mesmo assim</button>
+          <button type="button" id="save-again" hidden>Salvar arquivo</button>
+          <button type="button" class="primary" id="export">Exportar .pptx</button>
+        </div>
+      </div>
+
+      <div class="deck">
+        <ol id="thumbs" class="thumbs" aria-label="Slides. Setas mudam de slide, Alt com setas reordena, Delete exclui."></ol>
+
+        <div class="canvas">
+          <div id="preview" class="preview" role="group" aria-label="Prévia do slide"></div>
+          <div class="slide-actions">
+            <button type="button" class="quiet" id="prev-slide">Anterior</button>
+            <span id="slide-position"></span>
+            <button type="button" class="quiet" id="next-slide">Próximo</button>
+            <span class="spacer"></span>
+            <button type="button" class="quiet" id="move-up">Mover para trás</button>
+            <button type="button" class="quiet" id="move-down">Mover para a frente</button>
+            <button type="button" class="quiet" id="duplicate">Duplicar</button>
+            <button type="button" class="quiet" id="delete">Excluir</button>
+          </div>
+          <label class="notes" for="notes">Notas do apresentador
+            <textarea id="notes" rows="4"></textarea></label>
+          <form id="revise" class="revise">
+            <label for="revise-text">Pedir ajuste deste slide à IA</label>
+            <div class="row">
+              <input type="text" id="revise-text" placeholder="Compare com o ano anterior e encurte o título">
+              <button type="submit" id="revise-go">Pedir ajuste</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="inspector">
+          <div role="tablist" aria-label="Painéis do slide">
+            <button type="button" role="tab" id="tab-edit" aria-controls="panel-edit" aria-selected="true">Editar</button>
+            <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Qualidade</button>
+            <button type="button" role="tab" id="tab-origin" aria-controls="panel-origin" aria-selected="false" tabindex="-1">Origem</button>
+          </div>
+          <div role="tabpanel" id="panel-edit" aria-labelledby="tab-edit"></div>
+          <div role="tabpanel" id="panel-quality" aria-labelledby="tab-quality" hidden></div>
+          <div role="tabpanel" id="panel-origin" aria-labelledby="tab-origin" hidden></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <h2 id="dialog-title" class="display"></h2>
+  <div id="dialog-body"></div>
+  <div class="row">
+    <button type="button" class="primary" id="dialog-ok"></button>
+    <button type="button" id="dialog-cancel">Voltar</button>
+  </div>
+</dialog>
+
+<noscript><p class="notice">O Apresentador precisa de JavaScript para ler os arquivos e montar os slides.</p></noscript>
+</body>
+</html>
