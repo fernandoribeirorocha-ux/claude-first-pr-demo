@@ -1,0 +1,40 @@
+Relatório de encerramento da fase 1
+Implantação do ERP na Cooperativa Piraju
+
+Cooperativa Agroindustrial Piraju
+Rua das Palmeiras, 480
+Distrito Industrial
+Piraju - SP
+
+Data: 11/12/2026
+Autor: Célia Moura
+
+Contexto
+A fase 1 colocou compras, estoque e recebimento no ERP em 02/11/2026. Três
+unidades entraram juntas: Piraju, Avaré e Ourinhos. Fartura ficou para a fase 2
+por falta de rede no armazém.
+
+Resultados
+O tempo médio de recebimento caiu de 52 para 31 minutos por caminhão. O estoque
+Físico e o contábil passaram a bater em 9 dos 12 armazéns.
+As divergências somaram R$ 640 mil em novembro.
+
+Problemas em aberto
+- Balança de Ourinhos ainda não integra com o ERP
+- 14 usuários operam com perfil genérico
+- Três armazéns seguem sem inventário cíclico
+
+Decisões
+A fase 2 só começa depois que os três armazéns restantes fecharem o inventário.
+Fartura recebe a rede até 29/01/2027.
+
+Próximos passos
+1. Integrar a balança de Ourinhos até 15/01/2027 (Rui Tavares)
+2. Eliminar os perfis genéricos até 22/01/2027 (Lia Prates)
+3. Concluir o inventário dos três armazéns até 05/02/2027 (Célia Moura)
+
+Atenciosamente,
+
+Célia Moura
+Gerente de Projeto
+Consultoria Horizonte

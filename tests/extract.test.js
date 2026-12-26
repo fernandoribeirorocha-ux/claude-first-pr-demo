@@ -126,6 +126,8 @@ test('txt: títulos, parágrafo refeito e lista', async () => {
 test('txt: subtítulo comum colado ao texto vira seção; assinatura e linha quebrada, não', async () => {
   assert.deepEqual(outline((await extract('diretor/fechamento.txt'))[0]), ['Ata da reunião de fechamento contábil', 'Situação', 'Causas', 'Decisões', 'Responsáveis', 'Em aberto']);
   assert.deepEqual(outline((await extract('diretor/visita.txt'))[0]), ['Visita técnica à planta de Itajubá', 'Situação encontrada', 'Problemas', 'Próximos passos']);
+  assert.deepEqual(outline((await extract('diretor/kickoff.txt'))[0]), ['Ata de kickoff do projeto WMS', 'Participantes', 'Situação', 'Decisões', 'Próximos passos']);
+  assert.deepEqual(outline((await extract('diretor/t_linhas.txt'))[0]), ['Plano de treinamento', 'Público', 'Datas', 'Custo']);
   assert.ok(outline((await extract('textos/prosa.txt'))[0]).length <= 1);
   assert.ok(!outline((await extract('diretor/reuniao.txt'))[0]).some((t) => /Otávio Nunes/.test(t)));
 });

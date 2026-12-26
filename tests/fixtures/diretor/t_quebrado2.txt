@@ -1,0 +1,14 @@
+Diagnóstico
+
+Compras
+O processo de compras tem 7 etapas e nenhuma alçada definida no
+sistema. O gestor aprova por e-mail.
+
+Estoque e Fiscal
+
+O inventário anual achou 312 itens divergentes.
+
+A equipe pede três coisas
+
+- acesso ao ERP
+- treinamento

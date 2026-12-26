@@ -1526,6 +1526,11 @@ export function heuristicDeck(sources, opts = {}) {
         if (at) at.notes = [at.notes, ...spoken].filter(Boolean).join(' ');
         return;
       }
+      if (namesFile(section) && !target.length && section.blocks.every((b) => b.front) && sections.some((s) => s !== section && s.blocks.length)) {
+        opening = [opening, ...units.map((u) => u.text)].filter(Boolean).join('\n');
+        moved.push(`A identificação do documento ficou nas notas da capa: ${units.map((u) => u.text).join('; ')}.`);
+        return;
+      }
       // "Data: ...", "Participantes: ..." logo abaixo do título identificam o documento: notas da capa, uma por linha.
       if (namesFile(section) && !target.length && sections.some((s) => s !== section && s.blocks.length)) {
         const at = units.findIndex((u) => u.item || !IDENTIFIES.test(u.text) || !presentsTheFile(u.text));
@@ -1576,7 +1581,11 @@ export function heuristicDeck(sources, opts = {}) {
     // Só vai ao painel a frase que o autor rotulou ("Decisão pedida: ...").
     const asked = lastText.bullets.findLastIndex((b) => ASKED.test(norm(b)));
     if (asked > 0) [lastText.nextStep] = lastText.bullets.splice(asked, 1);
-  } else if (!closing.length) gaps.push('Os arquivos não têm seção de recomendação, decisão ou próximos passos. O baralho termina no último conteúdo, sem fecho.');
+  } else if (!closing.length) {
+    const inside = written.find((section) => section.heading && CLOSES.test(norm(section.heading)));
+    gaps.push(inside ? `A seção "${inside.heading}" está no meio do arquivo e ficou na ordem dele. O baralho termina no último conteúdo, sem fecho.`
+      : 'Os arquivos não têm seção de recomendação, decisão ou próximos passos. O baralho termina no último conteúdo, sem fecho.');
+  }
 
   // ---------- quantidade
 

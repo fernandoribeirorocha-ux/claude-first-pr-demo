@@ -344,6 +344,9 @@ export function resolveChart(spec, sources, lang = 'pt-BR') {
     const months = [...new Set(keyed.map((k) => Math.floor(k.key / 10000) * 12 + (Math.floor(k.key / 100) % 100)))];
     // Poucas ocorrências por mês continuam sendo ocorrências, mesmo somadas.
     regular = Math.max(...months) - Math.min(...months) === months.length - 1 && (regular || keyed.length >= months.length * 3);
+  } else if (isTime && regular && days.size > 2 && keyed.every((k) => k.key >= 10000 && k.key % 100 === 1)) {
+    // O Excel guarda "jan/26" como 01/01/2026: todo primeiro dia do mês é mês, não dia.
+    for (const k of keyed) { k.label = monthLabel(k.key, lang); k.written = k.label; }
   } else if (isTime && keyed.every((k) => k.key >= 10000 && k.key % 100)) {
     const years = new Set(keyed.map((k) => Math.floor(k.key / 10000))).size > 1;
     for (const k of keyed) { k.written = k.label; k.label = dayLabel(k.key, years, /^en(-us)?$/i.test(lang)); }

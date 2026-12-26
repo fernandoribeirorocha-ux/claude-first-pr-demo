@@ -23,10 +23,11 @@ const VIDRARIA = ['diretor/vidraria.docx', 'diretor/cenarios.xlsx'];
 const IVAI = ['diretor/ivai.docx', 'diretor/paradas.csv'];
 const IBIRA = ['diretor/ibira.docx', 'diretor/ibira.xlsx'];
 const REUNIAO = ['diretor/reuniao.txt', 'diretor/rotas.csv'];
-const TEXTS = [...['status', 'textil', 'serra', 'longo', 'ipe', 'boavista', 'orvalho', 'vidraria', 'araucaria', 'ivai', 'ibira'].map((f) => `diretor/${f}.docx`), 'diretor/ata.md', 'diretor/fechamento.txt', 'diretor/visita.txt', 'ata.txt', 'nota.md', 'sem-titulos.docx',
+const TEXTS = [...['status', 'textil', 'serra', 'longo', 'ipe', 'boavista', 'orvalho', 'vidraria', 'araucaria', 'ivai', 'ibira'].map((f) => `diretor/${f}.docx`), 'diretor/ata.md', 'diretor/fechamento.txt', 'diretor/visita.txt', 'diretor/kickoff.txt', 'diretor/piraju.txt', 'diretor/t_linhas.txt', 'ata.txt', 'nota.md', 'sem-titulos.docx',
   ...['clinica.md', 'hotel.md', 'mina.md', 'obra.txt', 'pricing.md', 'prosa.txt', 'rh.md', 'school.md'].map((f) => `textos/${f}`), EXAMPLE[0]];
 const TABLES = [...['horas.csv', 'plural.csv', 'chamados.csv', 'defeitos.csv', 'fretes.csv', 'custos.xlsx', 'forn.xlsx', 'notas.xlsx', 'saldo.csv', 'faturas.csv', 'cenarios.xlsx', 'paradas.csv', 'rotas.csv', 'ibira.xlsx', 'fechamento.csv', 'filiais.csv', 'filiais2.csv', 'sistemas.csv', 'incidentes.csv'].map((f) => `diretor/${f}`), 'textos/lojas.csv', 'sales-us.csv', 'dificil.xlsx', 'vendas-1252.csv', 'ambiguo.csv', EXAMPLE[1]];
 const INPUTS = [
+  ['diretor/kickoff.txt'], ['diretor/kickoff2.txt'], ['diretor/piraju.txt', 'diretor/piraju.csv'], ['diretor/t_linhas.txt'], ['diretor/t_email.txt'], ['diretor/bi.csv'], ['diretor/d_br1.xlsx'],
   ['diretor/fechamento.txt', 'diretor/fechamento.csv'], ['diretor/visita.txt'], ['diretor/filiais.csv'], ['diretor/filiais2.csv'], ['diretor/sistemas.csv', 'diretor/incidentes.csv'],
   IPE, BOAVISTA, ORVALHO, VIDRARIA, IVAI, IBIRA, REUNIAO, ['diretor/reuniao.txt'], ['diretor/araucaria.docx', 'diretor/faturas.csv'], ...TEXTS.filter((f) => /^textos|ipe|boavista|orvalho|vidraria|araucaria/.test(f)).map((f) => [f]), ['textos/lojas.csv'], ['textos/mina.md', 'textos/lojas.csv'],
   EXAMPLE, SERRA, ['diretor/serra.docx'], ['diretor/status.docx'], ['diretor/textil.docx', 'diretor/chamados.csv'], ['diretor/textil.docx'],
@@ -254,4 +255,29 @@ test('tabela de planilha sem formato: dinheiro e quantidade com separador de mil
   const { rows } = resolveTable({ tableRef: cells.id }, sources);
   assert.ok(rows.flat().includes('1.450.000'), JSON.stringify(rows));
   assert.ok(!rows.flat().some((t) => /^\d{5,}$/.test(t)));
+});
+
+test('ata sem ponto final: cada linha é um item, a seção é a certa e o fecho são os próximos passos', async () => {
+  const sources = await extract(['diretor/kickoff.txt']);
+  for (const mode of ['read', 'live']) {
+    const deck = heuristicDeck(sources, { mode });
+    const all = JSON.stringify(deck.slides);
+    assert.doesNotMatch(all, /em Itu A integração|Participantes Joana|Prestes Ivo/);
+    const last = deck.slides.at(-1);
+    assert.equal(last.type, 'closing');
+    assert.match(JSON.stringify(last), /Ivo levanta os endereços até 15\/01\/2027/);
+    assert.ok(!deck.gaps.some((g) => /não têm seção/.test(g)));
+  }
+  const [piraju] = await extract(['diretor/piraju.txt']);
+  assert.doesNotMatch(JSON.stringify(piraju.blocks), /Gerente de Projeto|Atenciosamente/);
+  assert.match(piraju.warnings.join(' '), /assinatura/);
+  const deck = heuristicDeck([piraju], { mode: 'read' });
+  assert.match(deck.slides[0].notes, /Rua das Palmeiras, 480[\s\S]*Autor: Célia Moura/);
+  assert.doesNotMatch(JSON.stringify(deck.slides.slice(1)), /Palmeiras|Autor/);
+});
+
+test('todo primeiro dia do mês é mês', async () => {
+  const sources = await extract(['diretor/d_br1.xlsx']);
+  const text = JSON.stringify(heuristicDeck(sources, { mode: 'live' }).slides.map((x) => [x.title, x.takeaway]));
+  assert.doesNotMatch(text, /01\/\d\d\/2026/);
 });

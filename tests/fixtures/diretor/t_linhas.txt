@@ -1,0 +1,18 @@
+Plano de treinamento
+
+Público
+Compradores
+Almoxarifes
+Fiscais
+
+Datas
+12/01/2027 compras
+14/01/2027 estoque
+
+Custo
+O treinamento custa R$ 640 mil. A primeira turma tem 25 pessoas.
+
+São Paulo, 10 de dezembro de 2026
+
+Marcos Lima
+Diretor de TI
