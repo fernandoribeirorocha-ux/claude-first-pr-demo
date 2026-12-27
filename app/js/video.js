@@ -1,7 +1,10 @@
 // Grava o filme em MP4, quadro a quadro, no próprio aparelho. Nada é enviado a servidor.
 import { FILM } from './film.js';
 
-const SIZES = { 1080: [1920, 1080, 'avc1.640028', 7e6], 720: [1280, 720, 'avc1.64001f', 4e6] };
+const SIZES = { 1080: [1920, 1080, 'avc1.640028', 5.5e6], 720: [1280, 720, 'avc1.64001f', 3e6] };
+
+/** Tamanho aproximado do arquivo, em MB. */
+export const weightOf = (seconds, size) => Math.round((seconds * (SIZES[size][3] + 160000)) / 8e6);
 
 /** O que este navegador consegue gravar; null quando não grava vídeo. */
 export async function videoSupport(size = 1080) {

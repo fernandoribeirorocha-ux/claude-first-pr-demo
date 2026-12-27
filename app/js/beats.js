@@ -10,7 +10,7 @@ export const textOf = (el) => (el.kind === 'text' ? el.paras.map((p) => p.runs.m
 export const wordsIn = (text) => String(text).split(/\s+/).filter(Boolean).length;
 
 /** Altura ou largura que o texto ocupa de fato; a caixa costuma ser maior que ele. */
-const span = (el, axis) => {
+export const span = (el, axis) => {
   const [from, size] = axis === 'y' ? [el.y, el.h] : [el.x, el.w];
   if (axis === 'y' && el.kind === 'text') {
     const need = Math.min(size, ((el.lines || 1) * el.size * 1.2) / 72);
@@ -47,7 +47,18 @@ export function beatsOf(scene) {
   const body = loose.filter((e) => e.kind !== 'shape' && !kicker.includes(e) && !aside.includes(e));
   const wide = body.filter((e) => e.w > 7.2);
   let groups = [];
-  if (SIDE_BY_SIDE.includes(scene.type)) {
+  const visuals = body.filter((e) => e.kind !== 'text');
+  if (visuals.length === 1) {
+    // Unidade e legenda ficam logo acima do gráfico e entram com ele; número e leitura ao lado vêm depois.
+    const [v] = visuals;
+    const across = (e) => e.x < v.x + v.w - 0.1 && e.x + e.w > v.x + 0.1;
+    const own = body.filter((e) => e !== v && across(e) && e.y < v.y + 0.1 && v.y - span(e, 'y')[1] < 0.9);
+    const aloneOnRow = body.filter((e) => e !== v && !own.includes(e) && across(e));
+    const beside = body.filter((e) => e !== v && !own.includes(e) && !across(e));
+    const rows = bands(aloneOnRow, 'y');
+    groups = [...rows.filter((r) => r.from < v.y), { els: [...own, v] }, ...(beside.length ? [{ els: beside }] : []), ...rows.filter((r) => r.from >= v.y)];
+  }
+  if (!groups.length && SIDE_BY_SIDE.includes(scene.type)) {
     const cols = bands(body.filter((e) => !wide.includes(e)), 'x');
     if (cols.length > 1) groups = [...cols, ...bands(wide, 'y')];
   }

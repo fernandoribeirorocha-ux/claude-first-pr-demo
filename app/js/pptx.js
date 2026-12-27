@@ -369,9 +369,15 @@ function mediaXml(ctx, scene, nextId, link) {
   const cut = (v) => Math.round(v * 100000);
   const video = link.video ? `<a:videoFile r:link="${link.video}"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="${link.media}"/></p:ext></p:extLst>` : '';
   const page = { x: 0, y: 0, w: SLIDE.w, h: SLIDE.h };
+  const shade = (color, share) => {
+    const { clear } = media;
+    if (!clear || share !== media.field) return alpha(ctx, color, share);
+    const stop = (pos, a) => `<a:gs pos="${Math.round(pos * 100000)}">${alpha(ctx, color, a).replace(/<\/?a:solidFill>/g, '')}</a:gs>`;
+    return `<a:gradFill rotWithShape="1"><a:gsLst>${stop(0, clear.top)}${stop(clear.until, share)}${stop(1, share)}</a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill>`;
+  };
   const veil = (el, color, share) => {
     const n = nextId();
-    return `<p:sp><p:nvSpPr><p:cNvPr id="${n}" name="Véu ${n}">${DECORATIVE}</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${box(el)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${alpha(ctx, color, share)}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody>${bodyPr('middle')}<a:lstStyle/><a:p><a:endParaRPr lang="${ctx.lang}" dirty="0"/></a:p></p:txBody></p:sp>`;
+    return `<p:sp><p:nvSpPr><p:cNvPr id="${n}" name="Véu ${n}">${DECORATIVE}</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${box(el)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${shade(color, share)}<a:ln><a:noFill/></a:ln></p:spPr><p:txBody>${bodyPr('middle')}<a:lstStyle/><a:p><a:endParaRPr lang="${ctx.lang}" dirty="0"/></a:p></p:txBody></p:sp>`;
   };
   const xml = `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${media.kind === 'video' ? 'Vídeo' : 'Imagem'} de fundo ${id}" descr="${esc(`Fundo: ${media.name}`)}">${link.video ? '<a:hlinkClick r:id="" action="ppaction://media"/>' : ''}</p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr>${video}</p:nvPr></p:nvPicPr>`
     + `<p:blipFill><a:blip r:embed="${link.image}"/><a:srcRect l="${cut(crop.x)}" t="${cut(crop.y)}" r="${cut(crop.x)}" b="${cut(crop.y)}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${box(page)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`

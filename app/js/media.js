@@ -1,4 +1,5 @@
 import { SLIDE, contrast, isBleed } from './config.js';
+import { span } from './beats.js';
 
 // Imagem e vídeo de fundo escolhidos pela pessoa. Ficam no navegador e entram no arquivo; nada é enviado a servidor.
 
@@ -96,10 +97,17 @@ export async function readMedia(file) {
   }
 }
 
+/** Na capa e na divisória, a parte acima do texto fica quase sem véu: { top, until }, em fração da altura. */
+function clearing(scene) {
+  const texts = scene.elements.filter((el) => el.kind === 'text');
+  const until = Math.min(...texts.map((el) => span(el, 'y')[0])) / SLIDE.h - 0.03;
+  return until > 0.2 ? { top: 0.25, until } : null;
+}
+
 /** Recorte que cobre o slide sem distorcer, e os véus que mantêm o texto legível. */
 export function mediaLayer(scene, item) {
   const ratio = item.width / item.height;
   const target = 16 / 9;
   const crop = ratio > target ? { x: (1 - target / ratio) / 2, y: 0 } : { x: 0, y: (1 - ratio / target) / 2 };
-  return { id: item.id, kind: item.kind, name: item.name, href: item.posterUrl, crop, ...veilOf(scene, item.tones), ...(coversPage(scene) ? { veil: 0 } : {}) };
+  return { id: item.id, kind: item.kind, name: item.name, href: item.posterUrl, crop, ...veilOf(scene, item.tones), ...(coversPage(scene) ? { veil: 0, clear: clearing(scene) } : {}) };
 }

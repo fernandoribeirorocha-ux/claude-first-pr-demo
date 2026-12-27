@@ -151,8 +151,8 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     const keepsBody = visual || ['cover', 'closing', 'credits', 'section'].includes(scene.type) || total <= 26;
     if (cut === 'trailer') {
       // Trailer: o título e a prova dele. O resto fica para o filme completo.
-      const proof = beats.find((b) => b.kind !== 'title' && b.kind !== 'source');
-      const keep = ['cover', 'closing', 'credits'].includes(scene.type) ? beats : keepsBody && proof ? [beats[0], proof] : beats.slice(0, 1);
+      const proof = beats.find((b) => b.kind === 'chart') || beats.find((b) => b.kind !== 'title' && b.kind !== 'source');
+      const keep = scene.type === 'closing' && total > 45 ? [beats[0], beats.findLast((b) => b.kind !== 'source')] : ['cover', 'closing', 'credits'].includes(scene.type) ? beats : keepsBody && proof ? [beats[0], proof] : beats.slice(0, 1);
       beats = keep.filter((b) => b.kind !== 'source');
     }
     return { scene, beats, visual, titleOnly: beats.length === 1, slide: slideOf.get(scene.slideId), media: media.get(scene.slideId), veil: media.has(scene.slideId) ? veilOf(scene, media.get(scene.slideId).tones) : null };
@@ -161,6 +161,13 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     // Continuação de tabela e divisória não cabem num trailer; o anexo também não.
     const seen = new Set();
     shots = shots.filter((s) => s.scene.type === 'credits' || (!['agenda', 'appendix', 'section'].includes(s.scene.type) && !seen.has(s.scene.slideId) && seen.add(s.scene.slideId)));
+  }
+
+  if (cut === 'trailer') {
+    // Título que é só um assunto ("Riscos") não diz nada sozinho.
+    const bare = (s) => s.titleOnly && s.scene.type !== 'cover' && s.scene.type !== 'closing' && s.beats[0].els.filter((e) => e.role === 'title').every((e) => wordsIn(textOf(e)) <= 4 && !/\d/.test(textOf(e)));
+    const said = shots.filter((s) => !bare(s));
+    if (said.length >= 4) shots = said;
   }
 
   const cols = Math.ceil(Math.sqrt(shots.length));
@@ -222,13 +229,16 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     beats.forEach((beat, k) => {
       beat.at = onTick(at);
       beat.dur = REVEAL[beat.kind] + (beat.kind === 'item' ? Math.min(0.6, beat.pieces.length * 0.07) : 0);
+      // Número que conta só pode dar lugar à próxima ideia, ou parar, depois de chegar ao valor.
+      const counted = cinema ? beat.pieces.findLastIndex((p) => p.el.role === 'number') : -1;
+      if (counted >= 0) beat.dur = Math.max(beat.dur, counted * 0.07 + COUNT + 0.1);
       const chart = beat.pieces.find((p) => p.el.kind === 'chart');
       const others = beat.els.filter((e) => e.kind !== 'shape');
       beat.focus = (chart && chartFocus(chart.el, chart)) || (k === 0 ? ink : boxOf(others.length ? others : beat.els));
       if (shot.card) beat.focus = { x: W * 0.2, y: H * 0.4, w: W * 0.6, h: H * 0.2 };
       cues.push({ t: beat.at, type: beat.kind === 'title' ? (scene.type === 'cover' ? 'opening' : 'title') : beat.kind, strong: beat.kind === 'chart' });
       const quiet = beat.kind === 'source' ? 0.3 : beat.kind === 'chart' ? (cut === 'trailer' ? 2.8 : 3.4) : beat.kind === 'table' ? Math.min(9, 2.2 + beat.words * 0.12) : Math.max(1.4, read(beat.words, cut === 'trailer'));
-      at = beat.at + Math.max(quiet, beat.dur * 0.8);
+      at = beat.at + Math.max(quiet, counted >= 0 ? beat.dur + 0.1 : beat.dur * 0.8);
       if (k === 0 && close !== full && beats.length > 1) {
         keys.push({ t: at, dur: TICK * 3, ...full, kind: 'pull' });
         at += TICK * 1.5;
@@ -351,6 +361,8 @@ function counting(text, e) {
 }
 
 /** Texto que sobe por trás de uma linha invisível, uma linha depois da outra. */
+const COUNT = 1.3; // segundos que um número leva até o valor
+
 function risingText(ctx, root, t, at, { gap = 0.09, dur = 0.7, mask = true, count = 0 } = {}) {
   const walk = (p) => {
     if (p.tag !== 'text') { p.children?.forEach(walk); return; }
@@ -475,7 +487,7 @@ function drawShot(ctx, shot, t, film) {
           else { ctx.save(); ctx.globalAlpha *= (film.cinema ? e : out3(prog(t, beat.at, 0.4))) * (shot.media && isBleed(el) ? shot.veil.field : 1); piece(ctx, p, 1); ctx.restore(); }
         }
       } else if (el.role === 'title') risingText(ctx, root, t, at, { gap: 0.12, dur: shot.scene.type === 'cover' ? 1.1 : 0.8 });
-      else if (el.role === 'number') risingText(ctx, root, t, at, { dur: 0.7, count: film.cinema ? 1.3 : 0 });
+      else if (el.role === 'number') risingText(ctx, root, t, at, { dur: 0.7, count: film.cinema && !film.settled ? COUNT : 0 });
       else risingText(ctx, root, t, at, { mask: false, gap: 0.05, dur: 0.6 });
     });
     ctx.restore();
@@ -573,7 +585,10 @@ function painter(film) {
       ctx.fillRect(0, 0, w, h);
       if (shot.media && !recap) drawMedia(ctx, shot, t, w, h);
       // Feixe do projetor, pintado pequeno e ampliado: a borda fica macia.
-      const sx = w * (0.86 - 0.1 * Math.sin(ambient * 0.11));
+      // A lâmpada muda de lugar a cada dois slides, junto com a câmera.
+      const post = (i) => [0.88, 0.7, 0.98, 0.79][Math.floor(Math.max(0, i) / 2) % 4];
+      const swing = inOut(prog(t, shot.enter, Math.max(0.01, shot.start - shot.enter)));
+      const sx = w * (mixN(post(shot.index - 1), post(shot.index), swing) - 0.05 * Math.sin(ambient * 0.11));
       const sy = -h * 0.3;
       const angle = Math.atan2(ly - sy, lx - sx);
       const reach = Math.hypot(lx - sx, ly - sy) * 1.25;

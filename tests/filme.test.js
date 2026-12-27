@@ -75,6 +75,19 @@ test('tempos: ordem, leitura e paradas', async () => {
   assert.ok(short.duration < full.duration * 0.75);
 });
 
+test('a legenda entra com o gráfico, e o trailer mostra o gráfico', async () => {
+  const text = (role, words, x, y, w, h) => ({ kind: 'text', role, x, y, w, h, size: 14, lines: 1, valign: 'top', paras: [{ runs: [{ text: words }] }] });
+  const [title, unit, legend, value, caption] = [text('title', 'O gasto caiu', 0.6, 0.5, 11, 0.8), text('label', 'Em R$ mil', 0.6, 1.5, 3, 0.25), text('label', 'Realizado', 0.8, 1.8, 1, 0.25), text('number', 'R$ 1.398 mil', 9, 1.5, 3, 0.6), text('body', 'dez/25', 9, 2.2, 3, 0.3)];
+  const square = { kind: 'shape', shape: 'rect', x: 0.6, y: 1.85, w: 0.12, h: 0.12 };
+  const chart = { kind: 'chart', x: 0.6, y: 2.2, w: 7.7, h: 4.3, data: { categories: ['a'] } };
+  const beats = beatsOf({ type: 'chart', elements: [title, unit, square, legend, value, caption, chart] });
+  assert.deepEqual(beats.map((b) => b.kind), ['title', 'chart', 'item']);
+  assert.deepEqual(new Set(beats[1].els), new Set([unit, square, legend, chart]));
+  assert.deepEqual(new Set(beats[2].els), new Set([value, caption]));
+  const film = await prepareFilm(deck, sources, options, { cut: 'trailer' });
+  assert.ok(film.shots.find((s) => s.scene.type === 'chart').beats.some((b) => b.kind === 'chart'));
+});
+
 test('cores do filme mantêm contraste de leitura', () => {
   for (const { colors: c, id } of Object.values(FILM_THEMES)) {
     for (const k of ['ink', 'text', 'muted', 'accent']) assert.ok(contrast(c[k], c.bg) >= 4.5, `${id}.${k}`);
@@ -153,6 +166,31 @@ test('som e imagem: volume, silêncio da virada, quadro igual a si mesmo e víde
   assert.deepEqual(page.failures, []);
 });
 
+test('nas paradas de quem conduz, todo número já está no valor final', async (t) => {
+  const page = await open(t);
+  const wrong = await page.evaluate(async ({ deck, sources, options }) => {
+    const { prepareFilm } = await import('./js/film.js');
+    const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 360 });
+    const ctx = canvas.getContext('2d');
+    const said = [];
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function spy(text, ...rest) { said.push(text); return fillText.call(this, text, ...rest); };
+    const film = await prepareFilm(deck, sources, options, {});
+    const numbers = new Set(deck.slides.flatMap((s) => s.kpis || []).map((k) => k.value));
+    const wrong = [];
+    for (const { shot, t } of film.stops.filter((s) => film.shots[s.shot].scene.type === 'kpi')) {
+      const beats = film.shots[shot].beats.filter((b) => b.at <= t && b.els.some((e) => e.role === 'number'));
+      const due = beats.flatMap((b) => b.els.filter((e) => e.role === 'number').map((e) => e.paras[0].runs[0].text));
+      said.length = 0;
+      film.draw(ctx, t);
+      wrong.push(...due.filter((n) => !said.includes(n)).map((n) => `${n} em ${t.toFixed(2)}`));
+    }
+    return { wrong, numbers: numbers.size };
+  }, { deck, sources, options });
+  assert.deepEqual(wrong.wrong, []);
+  assert.equal(wrong.numbers, 3);
+});
+
 async function toSlides(page) {
   await page.click('#use-example');
   await page.waitForFunction(() => !document.querySelector('#generate-rules').disabled);
@@ -167,7 +205,7 @@ test('sala de cinema: assistir, conduzir por clique, gravar e fechar', async (t)
   await toSlides(page);
   await page.click('#watch');
   await page.waitForFunction(() => !document.querySelector('#cinema-play').disabled);
-  assert.match(await page.textContent('#cinema-status'), /planos/);
+  assert.match(await page.textContent('#cinema-status'), /planos|trilha/);
   await page.uncheck('#cinema-sound');
   await page.click('#cinema-play');
   await page.waitForFunction(() => Number(document.querySelector('#cinema-seek').value) > 0.8);

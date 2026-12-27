@@ -253,7 +253,12 @@ export function renderScene(scene, opts = {}) {
     if (media.veil) node('rect', { x: 0, y: 0, width: SLIDE.w * U, height: SLIDE.h * U, fill: hex(scene.bg), opacity: media.veil }, svg);
   }
   for (const el of scene.elements) {
-    if (media && isBleed(el)) node('rect', { x: el.x * U, y: el.y * U, width: el.w * U, height: el.h * U, fill: hex(el.fill), opacity: media.field }, svg);
+    if (media?.clear && isBleed(el)) {
+      const id = `veu-${scene.slideId}-${Math.random().toString(36).slice(2, 8)}`;
+      const gradient = node('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, svg);
+      for (const [offset, opacity] of [[0, media.clear.top], [media.clear.until, media.field], [1, media.field]]) node('stop', { offset, 'stop-color': hex(el.fill), 'stop-opacity': opacity }, gradient);
+      node('rect', { x: el.x * U, y: el.y * U, width: el.w * U, height: el.h * U, fill: `url(#${id})` }, svg);
+    } else if (media && isBleed(el)) node('rect', { x: el.x * U, y: el.y * U, width: el.w * U, height: el.h * U, fill: hex(el.fill), opacity: media.field }, svg);
     else if (el.kind === 'text') drawText(svg, el, measure);
     else if (el.kind === 'shape') drawShape(svg, el);
     else if (el.kind === 'table') drawTable(svg, el, measure);

@@ -1,7 +1,7 @@
 // A sala de cinema: assiste ao filme, conduz a apresentação parada a parada e grava o vídeo.
 import { prepareFilm, shotAt, STYLES, CUTS } from './film.js';
 import { renderScore } from './score.js';
-import { recordFilm, videoSupport } from './video.js';
+import { recordFilm, videoSupport, weightOf } from './video.js';
 
 const $ = (id) => document.getElementById(id);
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -25,6 +25,7 @@ export async function openCinema(opts) {
   let scale = 1;
   let idle = 0;
   let composing = null;
+  let composer = null;
 
   const say = (id, text) => { $(id).textContent = text; };
   const now = () => (source ? audio.currentTime : performance.now() / 1000);
@@ -38,6 +39,8 @@ export async function openCinema(opts) {
 
   function paint(ambient = me.t) {
     if (!me.film) return;
+    // Parado, todo número aparece no valor final, nunca no meio da contagem.
+    me.film.settled = !me.playing;
     me.film.draw(ctx, me.t, ambient);
     const shot = shotAt(me.film, me.t);
     $('cinema-seek').value = String(me.t);
@@ -112,13 +115,7 @@ export async function openCinema(opts) {
       // O contexto de áudio precisa nascer dentro do clique.
       audio ||= new AudioContext();
       audio.resume?.();
-      if (!me.score) {
-        status('Compondo a trilha.');
-        const film = me.film;
-        await compose();
-        if (me.closed || film !== me.film) return;
-        status('');
-      }
+      if (!me.score) join();
     }
     me.playing = true;
     me.stop = null;
@@ -162,9 +159,23 @@ export async function openCinema(opts) {
     paint();
   }
 
+  /** O filme não espera a trilha: ela entra no ponto certo quando fica pronta. */
+  async function join() {
+    const { film } = me;
+    status('Compondo a trilha. O filme já pode começar, e o som entra em instantes.');
+    await compose();
+    if (me.closed || film !== me.film || me.recording) return;
+    if (me.score) status(summary());
+    if (me.playing) startClock();
+  }
+
+  const summary = () => `${me.film.shots.length} planos.${me.canRecord ? ` O vídeo terá perto de ${weightOf(me.film.duration, prefs.size)} MB.` : ''}${calm ? ' Seu aparelho pede menos movimento: a câmera fica parada.' : ''}`;
+
   function compose() {
     const film = me.film;
-    composing ||= renderScore(film).then((score) => { if (film === me.film) me.score = score; }, (error) => {
+    if (!composing) composer = new AbortController();
+    composing ||= renderScore(film, { signal: composer.signal }).then((score) => { if (film === me.film) me.score = score; }, (error) => {
+      if (error.name === 'AbortError') return;
       console.warn(error);
       status('A trilha não pôde ser composta neste navegador. O filme segue sem som.');
       prefs.sound = false;
@@ -179,6 +190,7 @@ export async function openCinema(opts) {
     me.film = null;
     me.score = null;
     me.pending = null;
+    composer?.abort();
     composing = null;
     render();
     status('Preparando o filme.');
@@ -190,8 +202,9 @@ export async function openCinema(opts) {
       $('cinema-seek').max = String(film.duration);
       size();
       cover();
-      status(`${film.shots.length} planos. ${calm ? 'Seu aparelho pede menos movimento: a câmera fica parada.' : ''}`);
+      status(summary());
       render();
+      if (prefs.sound && !prefs.conduct) join();
     } catch (error) {
       console.error(error);
       status(`O filme não pôde ser montado: ${error.message}.`);
@@ -227,6 +240,7 @@ export async function openCinema(opts) {
     halt();
     const controller = new AbortController();
     me.recording = controller;
+    me.film.settled = false;
     render();
     const began = performance.now();
     try {
@@ -256,8 +270,9 @@ export async function openCinema(opts) {
     const { pending: result } = me;
     try {
       const said = await opts.save(result.blob, result.name);
+      const old = result.video === 'vp9' ? ' Este navegador só grava imagem em VP9: abra no Chrome, no Edge ou no VLC, porque o PowerPoint e o QuickTime podem não aceitar.' : '';
       const mb = (result.blob.size / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-      status(`${said} ${mb} MB.${result.audio === 'opus' ? ' Este navegador só grava som em Opus: toca no Chrome, no Edge e no VLC, mas pode ficar mudo no PowerPoint e no QuickTime.' : ''}`);
+      status(`${said} ${mb} MB.${old}${result.audio === 'opus' ? ' Este navegador só grava som em Opus: toca no Chrome, no Edge e no VLC, mas pode ficar mudo no PowerPoint e no QuickTime.' : ''}`);
       me.pending = null;
     } catch (error) {
       console.error(error);
@@ -279,15 +294,14 @@ export async function openCinema(opts) {
   on($('cinema-seek'), 'input', (e) => { me.t = Number(e.target.value); me.stop = null; if (me.playing) startClock(); render(); paint(); });
   on($('cinema-style'), 'change', (e) => set('style', e.target.value, true));
   on($('cinema-cut'), 'change', (e) => set('cut', e.target.value, true));
-  on($('cinema-size'), 'change', (e) => { me.pending = null; set('size', e.target.value); });
+  on($('cinema-size'), 'change', (e) => { me.pending = null; set('size', e.target.value); if (me.film && !me.recording) status(summary()); });
   on($('cinema-sound'), 'change', async (e) => {
     me.pending = null;
     set('sound', e.target.checked);
-    if (!me.playing) return;
-    if (prefs.sound && !me.score) { status('Compondo a trilha.'); await compose(); status(''); }
+    if (prefs.sound && !me.score && me.film) join();
     if (me.playing) startClock();
   });
-  on($('cinema-conduct'), 'change', (e) => { set('conduct', e.target.checked); halt(); });
+  on($('cinema-conduct'), 'change', (e) => { set('conduct', e.target.checked); halt(); if (me.film && !prefs.conduct && prefs.sound && !me.score) join(); });
   on($('cinema-full'), 'click', async () => {
     try { if (document.fullscreenElement) await document.exitFullscreen(); else await $('cinema-room').requestFullscreen(); } catch { status('A tela cheia não está disponível aqui. O filme ocupa a janela.'); }
   });
@@ -311,6 +325,7 @@ export async function openCinema(opts) {
   on(dialog, 'cancel', (e) => { if (me.recording) { e.preventDefault(); me.recording.abort(); } });
   on(dialog, 'close', () => {
     me.closed = true;
+    composer?.abort();
     me.recording?.abort();
     halt();
     audio?.close();
