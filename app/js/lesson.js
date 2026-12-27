@@ -50,15 +50,16 @@ const itemsOf = (slide) => (slide.type === 'process' ? slide.steps : slide.type 
 /** Rótulo de cada grupo da figura: { group, label }. Null se algum grupo não tem rótulo do slide. */
 function labelsOf(scene, slide) {
   const groups = [...new Set(scene.elements.map((e) => e.group).filter((g) => g !== undefined))].sort((a, b) => a - b);
-  const names = itemsOf(slide).map((i) => i.label).filter(Boolean);
+  const items = itemsOf(slide).filter((i) => i.label);
   const out = groups.map((group) => {
     const texts = scene.elements.filter((e) => e.group === group && e.kind === 'text').map((e) => plain(textOf(e)));
-    return { group, label: names.find((n) => texts.some((t) => t === plain(n))) || names.find((n) => texts.some((t) => t.startsWith(plain(n)))) };
+    const item = items.find((i) => texts.some((t) => t === plain(i.label))) || items.find((i) => texts.some((t) => t.startsWith(plain(i.label))));
+    return { group, label: item?.label, whole: plain(`${item?.label} ${item?.text || ''}`) };
   });
   return out.length >= 3 && out.length <= 6 && out.every((o) => o.label) ? out : null;
 }
 
-/** Onde cabem pausas: [{ afterSlideId, sourceSlideId, group, label }]. No máximo três, e nenhuma em apresentação curta. */
+/** Onde cabem pausas: [{ afterSlideId, sourceSlideId, group, label, whole }], em que whole é o texto inteiro da peça escondida. No máximo três, e nenhuma em apresentação curta. */
 export function recallPlan(scenes, deck) {
   const content = deck.slides.filter((s) => !FRAME.includes(s.type));
   if (content.length < 6) return [];
@@ -85,16 +86,17 @@ export function recallPlan(scenes, deck) {
     return best ? [{ ...best, order, weight: block.length }] : [];
   });
   return [...plan].sort((a, b) => b.weight - a.weight || a.order - b.order).slice(0, 3).sort((a, b) => a.order - b.order)
-    .map(({ afterSlideId, sourceSlideId, group, label }) => ({ afterSlideId, sourceSlideId, group, label }));
+    .map(({ afterSlideId, sourceSlideId, group, label, whole }) => ({ afterSlideId, sourceSlideId, group, label, whole }));
 }
 
 /** A mesma figura com uma peça a menos. show: 'both' (filme), 'question' ou 'answer' (dois slides do .pptx). */
-export function recallScene(scene, { group, label }, { lang = 'pt', title = '', theme, show = 'both', part = null }) {
+export function recallScene(scene, { group, label, whole }, { lang = 'pt', title = '', theme, show = 'both', part = null }) {
   // No arquivo, cada slide tem título próprio: o leitor de tela e a lista de tópicos dependem disso.
   const place = part && part[1] > 1 ? `${part[0]} ${say(OF, lang)} ${part[1]}` : '';
   const heading = show === 'answer' ? `${say(ANSWER, lang)}${place && ` ${place}`}: ${label}` : `${say(ASK, lang)}${place && ` (${place})`}`;
   const say1 = (el, text, align) => ({ ...el, paras: [{ ...el.paras[0], runs: [{ text }], ...(align ? { align } : {}) }], lines: 1, overflow: false });
-  const secret = (e) => e.group === group && e.kind === 'text' && !/^\d+$/.test(textOf(e).trim()); // o número e o desenho ficam, como pista
+  // Só o texto da peça se esconde: o número, o desenho e uma legenda que entre junto ficam.
+  const secret = (e) => { const text = plain(textOf(e)); return e.group === group && e.kind === 'text' && !/^\d+$/.test(text) && (whole.includes(text) || text.includes(whole)); };
   const answers = scene.elements.filter(secret);
   const head = scene.elements.find((e) => e.role === 'title');
   const C = theme.colors;

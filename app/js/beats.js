@@ -103,6 +103,12 @@ export function beatsOf(scene) {
     at.els.unshift(shape);
   }
   for (const beat of beats) if (beat.shapes) { beat.els = [...beat.shapes, ...beat.els]; delete beat.shapes; }
+  // Dentro de uma ideia, as formas seguem a ordem do slide: o disco atrás, o desenho por cima.
+  const order = new Map(scene.elements.map((e, i) => [e, i]));
+  for (const beat of [head, ...beats]) {
+    const under = beat.els.filter((e) => e.kind === 'shape' && !e.dots);
+    beat.els = [...under.sort((a, b) => order.get(a) - order.get(b)), ...beat.els.filter((e) => !under.includes(e))];
+  }
   const source = scene.elements.filter((e) => e.role === 'source');
   return [...(head.els.length ? [head] : []), ...beats, ...(source.length ? [{ kind: 'source', els: source }] : [])];
 }

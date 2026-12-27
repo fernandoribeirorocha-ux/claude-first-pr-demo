@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { layoutDeck } from '../app/js/layout.js';
+import { recallPlan, recallScene } from '../app/js/lesson.js';
 import { beatsOf, textOf, span } from '../app/js/beats.js';
 import { checkDeck } from '../app/js/check.js';
 import { normalizeDeck, heuristicDeck, bodies, reviseSlide } from '../app/js/plan.js';
-import { THEMES } from '../app/js/config.js';
+import { THEMES, getTheme } from '../app/js/config.js';
 import { extractFiles } from '../app/js/extract.js';
 import { buildPptx, auditPptx } from '../app/js/pptx.js';
 import { prepareFilm } from '../app/js/film.js';
@@ -280,4 +281,15 @@ test('é ou não é: texto que não cabe vira cartões ou lista, com o aviso', (
   assert.notEqual(scene.form, 'contraste');
   const read = sceneOf(concept(CASE.map(([l, t]) => [l, Array(5).fill(t).join(' ')]), { visual: { form: 'contraste' } }));
   assert.deepEqual([read.form, read.formMissed], ['icones', 'contraste']);
+});
+
+test('pausa para lembrar sobre raias: some só o texto do passo, e a legenda fica', () => {
+  const deck = deckOf(flow([0, 1, 1, 2, 0]), ...['b', 'd', 'e', 'f', 'g'].map((id) => ({ id, type: 'bullets', title: `Ponto ${id}`, refs: [], notes: '', bullets: ['Um', 'Dois'] })));
+  const scenes = layoutDeck(deck, [], options);
+  const [plan] = recallPlan(scenes, deck);
+  assert.equal(plan.label, 'Conferir');
+  const scene = recallScene(scenes[1], plan, { title: 'x', theme: getTheme('petroleo'), show: 'question' });
+  assert.ok(say(scene).includes('3 passagens entre áreas'));
+  assert.ok(!say(scene).includes('Conferir'));
+  assert.ok(scene.elements.find((e) => e.mask).w < 2);
 });

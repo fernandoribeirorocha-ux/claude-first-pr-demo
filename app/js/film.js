@@ -101,6 +101,7 @@ function inkOf(pieces) {
   const walk = ({ tag, a, children }) => {
     if (tag === 'text') add(a.x, a.y - a['font-size'] * 0.75, a.textLength || a['font-size'] * 0.6, a['font-size']);
     else if (tag === 'rect') add(a.x, a.y, a.width, a.height);
+    else if (tag === 'ellipse') add(a.cx - a.rx, a.cy - a.ry, a.rx * 2, a.ry * 2);
     else if (tag === 'line') add(Math.min(a.x1, a.x2), Math.min(a.y1, a.y2), Math.abs(a.x2 - a.x1), Math.abs(a.y2 - a.y1));
     else if (tag === 'path' && a.d) { const f = flowOf({ a }); add(...f.box); } else if (tag === 'path') { const [cx, cy, radius] = a['data-arc'].split(' ').map(Number); add(cx - radius, cy - radius, radius * 2, radius * 2); }
     children?.forEach(walk);

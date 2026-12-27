@@ -174,7 +174,7 @@ export async function openCinema(opts) {
     if (me.playing) startClock();
   }
 
-  const summary = () => `${me.film.shots.length} planos.${me.canRecord ? ` O vídeo terá perto de ${weightOf(me.film.duration, prefs.size)} MB.` : ''}${calm ? ' Seu aparelho pede menos movimento: a câmera fica parada.' : ''}${me.film.missed.length ? ` A figura escolhida não coube na letra do filme em ${me.film.missed.map((t) => `"${t}"`).join(', ')}: ali aparece outra forma. Frases mais curtas trazem a figura de volta.` : ''}`;
+  const summary = () => `${me.film.shots.length} planos.${me.canRecord ? ` O vídeo terá perto de ${weightOf(me.film.duration, prefs.size)} MB.` : ''}${calm ? ' Seu aparelho pede menos movimento: a câmera fica parada.' : ''}${me.film.missed.length ? ` ${me.film.missed.length === 1 ? 'Uma figura não coube' : `${me.film.missed.length} figuras não couberam`} na letra do filme e ${me.film.missed.length === 1 ? 'mudou' : 'mudaram'} de forma: ${me.film.missed.map((t) => `"${t.length > 40 ? `${t.slice(0, 38).trimEnd()}…` : t}"`).slice(0, 2).join(', ')}${me.film.missed.length > 2 ? ' e outras' : ''}. Encurte as frases.` : ''}`;
 
   function compose() {
     const film = me.film;

@@ -343,6 +343,15 @@ const aula = {
 const filmOf = (style, more = {}) => prepareFilm(aula, sources, options, { style, cut: 'completo', ...more });
 const tick = 60 / 84 / 2;
 
+test('dentro de uma ideia, as formas são pintadas na ordem do slide', () => {
+  const scenes = layoutDeck(aula, sources, { ...options, figures: 'auto' });
+  assert.ok(scenes.some((s) => s.type === 'section' && s.elements.some((e) => e.icon)));
+  for (const scene of scenes) for (const beat of beatsOf(scene)) {
+    const at = beat.els.filter((e) => e.kind === 'shape' && !e.dots).map((e) => scene.elements.indexOf(e));
+    assert.deepEqual(at, [...at].sort((a, b) => a - b), scene.type);
+  }
+});
+
 test('foco: a ideia já lida baixa até onde o texto ainda se lê, e o Sóbrio não muda', async () => {
   for (const style of ['quadro', 'lousa', 'cinema', 'sobrio']) {
     const film = await filmOf(style);

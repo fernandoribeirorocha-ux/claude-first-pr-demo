@@ -12,7 +12,11 @@ O caminho é este:
 
 ## As figuras
 
-Com **Figuras: Com figuras** (o padrão), cada ideia ganha um desenho escolhido pelo assunto, e o slide ganha a forma que explica a relação entre as ideias: lista com figuras, cartões, trilha, degraus, ciclo, mapa de ideias, funil, pirâmide (do topo à base ou da base ao topo), antes e depois, linha do tempo, iceberg, espinha de peixe, conjuntos, matriz de quatro quadrantes ou árvore. Um percentual que é parte de um todo ("71% dos pedidos") ganha cem pontos, com 71 acesos. A forma vem do pedido da IA ou das palavras do título; sem indício, o app usa trilha, cartões, mapa ou lista. Pirâmide só sai sozinha quando a lista deixa claro por qual ponta começa.
+Com **Figuras: Com figuras** (o padrão), cada ideia ganha um desenho escolhido pelo assunto, e o slide ganha a forma que explica a relação entre as ideias: lista com figuras, cartões, trilha, degraus, ciclo, mapa de ideias, funil, pirâmide (do topo à base ou da base ao topo), antes e depois, linha do tempo, iceberg, espinha de peixe, conjuntos, matriz de quatro quadrantes, árvore, raias ou "é ou não é". Um percentual que é parte de um todo ("71% dos pedidos") ganha cem pontos, com 71 acesos. A forma vem do pedido da IA ou das palavras do título; sem indício, o app usa trilha, cartões, mapa ou lista. Pirâmide só sai sozinha quando a lista deixa claro por qual ponta começa.
+
+- **Raias** mostram quem faz cada passo e contam as passagens entre áreas. Saem de uma tabela com etapa e responsável, ou do campo *Quem faz* no painel Editar. O app nunca inventa responsável.
+- **É ou não é** põe lado a lado o conceito, um exemplo e um caso parecido que não se enquadra, com o critério que decide.
+- **A conta** abre um indicador passo a passo ("48 − 42 = 6", "6 ÷ 48 = 12,5%") quando os números estão nos arquivos e a aritmética fecha.
 
 No painel Editar, **Figura** troca a forma e o desenho de cada ideia (116 desenhos). Se o texto não couber na forma pedida, o app usa outra e avisa: diagrama pede frases curtas. No `.pptx`, os desenhos são formas nativas, com cor e tamanho editáveis.
 
