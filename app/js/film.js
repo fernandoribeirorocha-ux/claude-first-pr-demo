@@ -274,7 +274,9 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
   const duration = onTick(t + 1.2);
   cues.push({ t: shots.at(-1).end - 1, type: 'end' });
 
-  const film = { shots, keys, cues, duration, recapAt, wall, cinema, board, lively, still, theme, style, cut, tick: TICK, title: deck.title || shots[0]?.slide?.title || '' };
+  // Forma que a pessoa escolheu e que não coube na letra do filme: a tela avisa.
+  const missed = [...new Set(scenes.filter((s) => s.formMissed).map((s) => slideOf.get(s.slideId)?.title).filter(Boolean))];
+  const film = { missed, shots, keys, cues, duration, recapAt, wall, cinema, board, lively, still, theme, style, cut, tick: TICK, title: deck.title || shots[0]?.slide?.title || '' };
   film.draw = painter(film);
   /** Pontos em que quem apresenta para e fala: o fim de cada entrada, menos a da fonte. */
   film.stops = shots.flatMap((s) => {

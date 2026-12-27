@@ -194,14 +194,21 @@ test('expressões do ERP chamam o desenho certo', () => {
 test('datas, causas, iceberg, conjuntos, SWOT e organograma chamam o diagrama certo', () => {
   const formOf = (title, labels) => layoutDeck({ ...deck, slides: [{ id: 'p', type: 'blocks', title, refs: [], notes: '', blocks: labels.map((label) => ({ label, text: 'Texto curto.' })) }] }, [], { theme: 'petroleo', mode: 'read', figures: 'auto' })[0].form;
   assert.equal(formOf('A obra de Freud', ['1900', '1905', '1923']), 'tempo');
-  assert.equal(formOf('Marcos', ['Jan/2027', 'Março de 2027', 'Dezembro']), 'tempo');
+  assert.equal(formOf('Marcos', ['Jan/2027', 'Março de 2027', 'Dezembro de 2027']), 'tempo');
   assert.equal(formOf('Primeira tópica', ['Consciente', 'Pré-consciente', 'Inconsciente']), 'iceberg');
   assert.equal(formOf('O sonho', ['Conteúdo manifesto', 'Conteúdo latente']) === 'iceberg', false);
   assert.equal(formOf('Causas do atraso', ['Cadastro', 'Frete', 'Aprovação']), 'espinha');
   assert.equal(formOf('Freud e Klein', ['Freud', 'Klein', 'Em comum']), 'venn');
   assert.equal(formOf('Análise do projeto', ['Forças', 'Fraquezas', 'Oportunidades', 'Ameaças']), 'matriz');
-  assert.equal(formOf('Organograma', ['Diretoria', 'Compras', 'Vendas']), 'arvore');
+  assert.equal(formOf('Organograma', ['Gerente do projeto', 'Compras', 'Vendas']), 'arvore');
   // Mesmas palavras, outro assunto.
+  for (const [title, labels, not] of [
+    ['Quem decide o quê', ['Marketing', 'Outros', 'Setor'], 'tempo'], ['Entregas', ['2026', '2025', '2024'], 'tempo'], ['Meses com mais pedidos', ['Dezembro', 'Março', 'Julho'], 'tempo'],
+    ['Organograma da área', ['Compras', 'Logística', 'Almoxarifado'], 'arvore'], ['Organograma da diretoria', ['Diretoria', 'Gerência', 'Coordenação', 'Analistas'], 'arvore'],
+    ['Causas e soluções', ['Causa', 'Solução', 'Responsável'], 'espinha'], ['O que mudou por causa da reforma', ['Impostos', 'Sistema', 'Equipe'], 'espinha'], ['Como tratar as causas', ['Cadastro', 'Contrato', 'Portal'], 'espinha'],
+    ['Iceberg da cultura', ['Valores', 'Crenças', 'Comportamento visível'], 'iceberg'], ['Atendimento', ['Diferenças', 'Sintomas em comum', 'Tratamento'], 'venn'],
+  ]) assert.notEqual(formOf(title, labels), not, title);
+  assert.equal(formOf('Quatro causas explicam o atraso', ['Cadastro', 'Frete', 'Aprovação']), 'espinha');
   assert.notEqual(formOf('Custos por área', ['Marketing', 'Setor fiscal', 'Diário oficial']), 'tempo');
   assert.notEqual(formOf('Causas e consequências', ['Cadastro', 'Frete', 'Aprovação']), 'espinha');
   assert.notEqual(formOf('Pontos fortes', ['Forças', 'Equipe', 'Prazo', 'Custo']), 'matriz');
@@ -218,7 +225,14 @@ test('cem pontos só para parte de um todo, com a conta certa', () => {
     assert.deepEqual(dots, [[false, true]]);
     assert.ok(scene.elements.every((e) => !e.overflow));
   }
-  for (const [value, label, title] of [['12%', 'de redução no custo'], ['130%', 'do total'], ['8%', 'Margem líquida'], ['12%', 'do custo', 'O custo caiu']]) assert.notEqual(sceneOf(value, label, 'read', title).form, 'pontos', `${value} ${label}`);
+  for (const [value, label, title] of [['20%', 'da meta superada', 'A equipe superou a meta'], ['12%', 'do previsto acima do orçamento'], ['25%', 'de acréscimo no contrato'], ['8%', 'de reajuste no aço'], ['35%', 'de ganho de produtividade'], ['15%', 'taxa Selic'], ['10%', 'de multa por atraso'], ['5%', 'de tolerância'], ['18%', 'taxa de ICMS'], ['12%', 'de redução no custo'], ['130%', 'do total'], ['8%', 'Margem líquida'], ['12%', 'do custo', 'O custo caiu']]) assert.notEqual(sceneOf(value, label, 'read', title).form, 'pontos', `${value} ${label}`);
+});
+
+test('quase tudo e quase nada não viram tudo nem nada', () => {
+  for (const [value, n] of [['99,6%', 99], ['0,4%', 1], ['100%', 100]]) {
+    const scene = layoutDeck({ ...deck, slides: [{ id: 'k', type: 'kpi', title: 'As notas', refs: [], notes: '', kpis: [{ value, label: 'das notas aceitas' }] }] }, [], { theme: 'petroleo', mode: 'read', figures: 'auto' })[0];
+    assert.equal(scene.elements.find((e) => e.lit).dots, n);
+  }
 });
 
 test('numa sequência, os desenhos não se misturam com números', () => {
@@ -233,4 +247,15 @@ test('título numerado sobre lista de datas abre seção e vira linha do tempo',
   const forms = layoutDeck(made, sources, { theme: 'petroleo', mode: 'read', figures: 'auto' }).map((s) => [s.form, made.slides.find((x) => x.id === s.slideId)?.title]);
   assert.ok(forms.some(([form, title]) => form === 'iceberg' && title === 'Primeira tópica'), JSON.stringify(forms));
   assert.ok(forms.some(([form, title]) => form === 'tempo' && title === 'Obras de Freud'), JSON.stringify(forms));
+});
+
+test('a espinha de seis causas cabe no filme; a forma que não cabe é avisada', async () => {
+  const { prepareFilm } = await import('../app/js/film.js');
+  const long = make('espinha', 6);
+  long.id = 'longa';
+  long.title = 'Seis causas longas';
+  long.blocks.forEach((b) => { b.text = 'Esta frase é longa demais para caber ao lado do osso. '.repeat(3).trim(); });
+  const film = await prepareFilm({ ...deck, slides: [deck.slides[0], make('espinha', 6), long] }, [], { theme: 'petroleo', mode: 'read', figures: 'auto' }, { style: 'quadro' });
+  assert.equal(film.shots[1].scene.form, 'espinha');
+  assert.deepEqual(film.missed, ['Seis causas longas']);
 });

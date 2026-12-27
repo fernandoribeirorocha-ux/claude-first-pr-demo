@@ -142,6 +142,7 @@ const FILM_MODE = {
   ...MODES.live, id: 'live', name: 'Filme',
   title: { size: 34, min: 28, maxLines: 2 },
   body: { size: 28, min: 18, max: 34 },
+  figure: 15, // dentro de um diagrama a letra pode descer mais: melhor que trocar a figura escolhida
   label: { size: 18, min: 15 },
   table: { size: 20, min: 14, max: 24, maxRows: 10, maxCols: 6 },
   source: { size: 12, min: 11 },

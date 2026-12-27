@@ -710,14 +710,14 @@ function closingScene(shared, given) {
 
 // ---------------------------------------------------------------- indicadores
 
-// Porcentagem que é parte de um todo ("71% dos pedidos"). Variação ("caiu 12%") não é: cem pontos diriam outra coisa.
-const CHANGE = /cresc|aument|redu[zcç]|reduç|queda|\bcai|caiu|subi|sobe|varia|\balta\b|baixa|economi|margem|juros|inflaç|desconto|retorno|growth|increas|decreas|\bdrop|\bfell|\brose|\bup\b|\bdown\b|discount|margin|return/i;
-const WHOLE = /^(d[aeo]s?|of|de los|de las|del)\b|\b(taxa|parcela|participação|proporção|no prazo|em dia|do total|share|rate|on time|of total)\b/i;
+// Porcentagem que é parte de um todo ("71% dos pedidos"). Variação, taxa ou meta não são: cem pontos diriam outra coisa.
+const CHANGE = /cresc|aument|redu[zcç]|queda|\bcai|caiu|subi|sobe|varia|\balta\b|baixa|economi|margem|juros|inflaç|desconto|retorno|super|acima|abaixo|\ba mais\b|\ba menos\b|mais (car|barat|r[áa]pid|lent)|acr[ée]scim|reajust|ganho|perda|multa|toler[âa]nc|\bmeta|previst|or[çc]ad|growth|increas|decreas|\bdrop|\bfell|\brose|\bup\b|\bdown\b|discount|margin|return|above|below|faster|slower|target|budget/i;
+const WHOLE = /^(d[ao]s|de los|de las|of (the|all)) \p{L}+s\b|^d[ao] total\b|^of (the )?total\b|^(participação|parcela|share)\b|^(no prazo|em dia|on time)\b/iu;
 function shareOf(k, slide) {
   const m = /^(\d{1,3})(?:[.,](\d+))?\s?%$/.exec(String(k.value).trim());
   const value = m ? Number(`${m[1]}.${m[2] || 0}`) : NaN;
   const said = [k.label, k.context, slide.title, slide.takeaway].filter(Boolean).join(' ');
-  return value > 0 && value <= 100 && WHOLE.test(String(k.label || '').trim()) && !CHANGE.test(said) ? Math.round(value) : null;
+  return value > 0 && value <= 100 && WHOLE.test(String(k.label || '').trim()) && !CHANGE.test(said) ? (value === 100 ? 100 : Math.min(99, Math.max(1, Math.round(value)))) : null; // nem zero nem cheio sem ser
 }
 
 /** Um número só, com cem pontos ao lado: a parte acesa é a porcentagem. Falso se o texto não couber na coluna. */

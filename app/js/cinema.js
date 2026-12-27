@@ -169,7 +169,7 @@ export async function openCinema(opts) {
     if (me.playing) startClock();
   }
 
-  const summary = () => `${me.film.shots.length} planos.${me.canRecord ? ` O vídeo terá perto de ${weightOf(me.film.duration, prefs.size)} MB.` : ''}${calm ? ' Seu aparelho pede menos movimento: a câmera fica parada.' : ''}`;
+  const summary = () => `${me.film.shots.length} planos.${me.canRecord ? ` O vídeo terá perto de ${weightOf(me.film.duration, prefs.size)} MB.` : ''}${calm ? ' Seu aparelho pede menos movimento: a câmera fica parada.' : ''}${me.film.missed.length ? ` A figura escolhida não coube na letra do filme em ${me.film.missed.map((t) => `"${t}"`).join(', ')}: ali aparece outra forma. Frases mais curtas trazem a figura de volta.` : ''}`;
 
   function compose() {
     const film = me.film;

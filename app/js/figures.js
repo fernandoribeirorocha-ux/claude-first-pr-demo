@@ -42,6 +42,7 @@ const DENIES = /^(sem|nao|nenhum|nenhuma|nunca|without|not|never|sin)\b/;
 
 // Expressões em que a primeira palavra, sozinha, levaria a outro desenho.
 const PHRASES = [
+  [/^(o que (tem|ha) )?em comum\b|^(ambos|ambas)$|^in common$/, 'merge'], [/^puls(ao|oes)\b/, 'flame'],
   [/\bbancos? de dados\b/, 'database'], [/\bbancos? de horas\b/, 'clock'], [/\bcaixas? de entrada\b/, 'mail'], [/\blead time\b/, 'clock'],
   [/\bgrupos? de (artigos|itens|produtos|materiais)\b/, 'boxes'], [/\bagentes? de carga\b/, 'truck'], [/\blivre associacao\b|\bassociacao livre\b/, 'message-circle'],
   [/\bartigos? cientificos?\b/, 'book-open'], [/\bfluxos? de caixa\b|\bcash flow\b/, 'coins'],
@@ -119,9 +120,28 @@ function pyramidOrder(items) {
 const STEPS = /^((as|os|the|las|los) )?((\d+|duas|dois|tres|quatro|cinco|seis|three|four|five|six|cuatro|cinco) )?(fases|etapas|passos|passo a passo|sequencia|jornada|fluxo|pasos|stages|steps|phases)\b|\b(stages|steps|phases|workflow|journey)$/;
 const NOT_STEPS = /fluxos? de (caixa|informac)|cash flow|flujo de caja|concluid|pendente|cancelad|em falso|completed|pending/;
 
-// Rótulo que é data: a lista é uma linha do tempo.
-const WHEN = /^((em )?(1[5-9]|20)\d\d\b|(jan|fev|feb|mar|abr|apr|mai|may|jun|jul|ago|aug|set|sep|out|oct|nov|dez|dec)[a-z]*([ /.-]+(de )?\d{2,4})?$|\d{1,2}[/.]\d{2,4}|q[1-4]\b|[1-4][oº°.]? ?(tri|sem|quarter)|(semana|week|dia|day|mes|month) \d)/;
-const COMMON = /em comum|\bambos\b|\bambas\b|intersec|interse|\bboth\b|in common|shared|en comun/;
+// Rótulo que é data: a lista é uma linha do tempo, desde que esteja em ordem. Ranking de meses e "do mais novo ao mais antigo" não são.
+const MONTHS = ['jan|janeiro|january|enero|ene', 'fev|fevereiro|feb|february|febrero', 'mar|marco|march|marzo', 'abr|abril|apr|april', 'mai|maio|may|mayo', 'jun|junho|june|junio', 'jul|julho|july|julio', 'ago|agosto|aug|august', 'set|setembro|sep|sept|september|septiembre', 'out|outubro|oct|october|octubre', 'nov|novembro|november|noviembre', 'dez|dezembro|dec|december|dic|diciembre'].map((m) => new RegExp(`^(${m})$`));
+/** Data como número que cresce com o tempo, ou null. */
+function whenOf(label) {
+  const text = plain(label).trim().replace(/^em /, '');
+  const year = /^((?:1[5-9]|20)\d\d)(?:\s*[-–a]\s*\d{2,4})?$/.exec(text);
+  if (year) return { kind: 'ano', at: Number(year[1]) * 12 };
+  const month = /^([a-z]+)\.?(?:[ /.-]+(?:de )?(\d{2}|\d{4}))?$/.exec(text);
+  const m = month ? MONTHS.findIndex((re) => re.test(month[1])) : -1;
+  if (m >= 0) return { kind: month[2] ? 'ano' : 'mes', at: (month[2] ? (Number(month[2]) % 2000 + 2000) * 12 : 0) + m };
+  const slash = /^(\d{1,2})[/.](\d{4})$/.exec(text);
+  if (slash && Number(slash[1]) <= 12) return { kind: 'ano', at: Number(slash[2]) * 12 + Number(slash[1]) - 1 };
+  const part = /^(?:q([1-4])|([1-4])[oº°.]? ?(?:tri|sem|quarter)[a-z]*|(semana|week|dia|day|mes|month) (\d{1,3}))$/.exec(text);
+  return part ? { kind: part[3] || 'parte', at: Number(part[1] || part[2] || part[4]) } : null;
+}
+function inTime(items) {
+  const dates = items.map((i) => whenOf(i.label));
+  return dates.every((d, i) => d && d.kind === dates[0].kind && (!i || d.at > dates[i - 1].at));
+}
+const COMMON = /^(o que (tem|ha) )?em comum$|^(ambos|ambas|both|shared|in common|en comun|intersecao|interseccao|intersection)$/;
+const CAUSES = /^((as|os|the|las) )?((\d+|duas|tres|quatro|cinco|seis|two|three|four|five|six) )?((principais|possiveis|provaveis|main|root|possible) )?(causas?|causes?)( raiz)? (d[aeo]s?|of|para|por tras)\b|\bishikawa\b|espinha de peixe|fishbone|causas? explica|^causa raiz\b/;
+const CHIEF = /^((diretor|gerent|coordenador|presidente|patrocinador|supervisor|chefe|lider|ceo|cio|cfo|manager|director|sponsor|head)[a-z]*|diretoria|presidencia|gerencia|coordenacao)\b/;
 const SWOT = [/^(forcas?|strengths?|fortalezas?)\b/, /^(fraquezas?|weakness|debilidades?)/, /^(oportunidades?|opportunit)/, /^(ameacas?|threats?|amenazas?)/];
 
 function candidates(st, items) {
@@ -141,12 +161,13 @@ function candidates(st, items) {
   if (labelled && whole) {
     const title = plain(slide.title);
     const names = items.map((i) => plain(i.label).trim());
-    if (names.every((n) => WHEN.test(n))) out.push('tempo');
-    if (/iceberg/.test(title) || (/^(consciente|manifest|visive|conscious|visible)/.test(names[0]) && names.some((n) => /^(inconsciente|latente|invisive|unconscious|latent|hidden)/.test(n)))) out.push('iceberg');
-    if (/\b(ishikawa|espinha de peixe|fishbone|causas?|causes)\b/.test(title) && !/consequenc|efeito|effect/.test(title)) out.push('espinha');
-    if (names.filter((n) => COMMON.test(n)).length === 1) out.push('venn');
+    if (inTime(items)) out.push('tempo');
+    if ((/iceberg/.test(title) && !items.slice(1).some((i) => /\bse ve\b|visive|aparente|visible|\bseen\b/.test(plain(`${i.label} ${i.text}`)))) || (/^(consciente|manifest|visive|conscious|visible)/.test(names[0]) && names.some((n) => /^(inconsciente|latente|invisive|unconscious|latent|hidden)/.test(n)))) out.push('iceberg');
+    if (CAUSES.test(title.trim()) && !/consequenc|efeito|effect|\bsoluc|solution|\bacoes\b|\bacao\b|\btratar\b/.test([title, ...names].join(' ')) && !names.some((n) => /^responsave/.test(n))) out.push('espinha');
+    if (names.filter((n) => COMMON.test(n)).length === 1 && !names.some((n) => /^(diferenc|difference|tratamento|semelhanc)/.test(n))) out.push('venn');
     if (/\b(swot|fofa|eisenhower|quadrantes?|quadrants?|matriz bcg|bcg matrix)\b/.test(title) || SWOT.every((re) => names.some((n) => re.test(n)))) out.push('matriz');
-    if (/organograma|org chart|organization chart|organigrama/.test(title)) out.push('arvore');
+    // O título não prova quem manda: só com um cargo de chefia no começo e nenhum outro abaixo.
+    if (/organograma|org chart|organization chart|organigrama/.test(title) && CHIEF.test(names[0]) && !names.slice(1).some((n) => CHIEF.test(n))) out.push('arvore');
   }
   const steps = labelled && whole && STEPS.test(plain(slide.title).trim()) && !NOT_STEPS.test(plain([slide.title, ...items.map((i) => i.label)].join(' ')));
   if (slide.type === 'process' || steps) out.push('trilha');
@@ -219,7 +240,7 @@ function fitText(st, items, w, h, { center = false } = {}) {
   const need = (s, item, width = w) => (item.label ? st.need(item.label, width, { size: s, bold: true }).h + (item.text ? 0.06 : 0) : 0) + (item.text ? st.need(item.text, width, { size: s }).h : 0);
   const widest = (s, text, bold) => Math.max(0, ...String(text || '').split(/\s+/).map((t) => st.measure(t, { font: st.theme.fonts.body, size: s, bold })));
   const test = (s) => items.every((item) => widest(s, item.label, true) <= w * 0.9 && widest(s, item.text, false) <= w * 0.9) && items.every((item, i) => need(s, item) <= (Array.isArray(h) ? h[i] : h) - 0.02);
-  const size = st.bodySize(test);
+  const size = st.bodySize(test, st.M.figure ? { min: st.M.figure } : {});
   return test(size) ? { size, center, need: (item) => need(size, item) } : null;
 }
 
@@ -386,7 +407,7 @@ const DRAW = {
     const { C } = st;
     const n = items.length;
     const h = box.h / n;
-    const [w, fit] = roomy(st, [Math.min(5.2, box.w * 0.44), 4], (v) => fitText(st, items, box.w - v - 0.75, h - 0.3));
+    const [w, fit] = roomy(st, [Math.min(5.2, box.w * 0.44), 4, 3.2], (v) => fitText(st, items, box.w - v - 0.75, h - 0.12));
     if (!fit) return false;
     const cx = box.x + w / 2;
     const tx = box.x + w + 0.75;
@@ -412,7 +433,7 @@ const DRAW = {
       const icon = Math.min(size * (i ? 0.56 : 0.44), 0.85);
       const on = i === 0 ? (contrast(C.accent, fill) >= 3 ? C.accent : C.ink) : contrast(C.onAccent, fill) >= 3 ? C.onAccent : C.ink;
       st.icon(icons[i], cx - icon / 2, y + (i ? (size - icon) / 2 : size * 0.94 - icon), icon, on, fill);
-      idea(st, item, tx, y + 0.08, box.x + box.w - tx, size - 0.16, fit, { valign: 'middle', strong: i === accent });
+      idea(st, item, tx, y, box.x + box.w - tx, size, fit, { valign: 'middle', strong: i === accent });
     });
     return true;
   },
@@ -420,12 +441,12 @@ const DRAW = {
   espinha(st, items, box, { icons }) {
     const { C } = st;
     const cols = Math.ceil(items.length / 2);
-    const head = 1.5;
+    const head = cols > 2 ? 1.2 : 1.5;
     const h = Math.min(box.h, 5);
     const cw = (box.w - head - 0.35) / cols;
-    const rib = 0.75;
-    const w = cw - rib - 0.25;
-    const [disc, fit] = roomy(st, [0.9, 0.72, 0.6], (d) => fitText(st, items, w, h / 2 - d - 0.45));
+    const rib = cols > 2 ? 0.45 : 0.75;
+    const w = cw - rib - 0.22;
+    const [disc, fit] = roomy(st, [0.9, 0.72, 0.6, 0.5], (d) => fitText(st, items, w, h / 2 - d - 0.42));
     if (!fit) return false;
     const y = box.y + h / 2;
     const end = box.x + box.w - head;
