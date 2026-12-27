@@ -1,6 +1,6 @@
 // O filme da apresentação: um plano-sequência. Os slides ficam numa parede escura, a câmera viaja de um ao outro e a luz para
 // no que está sendo dito. Tudo é função do tempo: o mesmo quadro sai no player e no arquivo de vídeo.
-import { iconFor, ICON_NAMES } from './figures.js';
+import { iconFor, ICON_NAMES, saidByHeader } from './figures.js';
 import { veilOf, coversPage } from './media.js';
 import { SLIDE, FONTS, FILM_THEMES, getTheme, isBleed } from './config.js';
 import { layoutDeck, approxMeasure } from './layout.js';
@@ -145,7 +145,7 @@ function shortFigures(deck) {
       const id = icons[i] ? null : [iconFor(item.label), iconFor(item.text)].find((x) => x && !used.has(x));
       if (id) { icons[i] = id; used.add(id); }
     });
-    return { ...slide, visual: { ...slide.visual, icons }, [key]: items.map((i) => ({ ...i, text: '' })) };
+    return { ...slide, visual: { ...slide.visual, icons }, [key]: items.map((i) => ({ ...i, text: slide.type === 'blocks' && saidByHeader(i.label) ? i.text : '' })) };
   }) };
 }
 
@@ -262,6 +262,8 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
       cues.push({ t: beat.at, type: beat.kind === 'title' ? (scene.type === 'cover' ? 'opening' : 'title') : beat.kind, strong: beat.kind === 'chart' });
       const quiet = beat.kind === 'source' ? 0.3 : beat.kind === 'chart' ? (cut === 'trailer' ? 2.8 : 3.4) : beat.kind === 'table' ? Math.min(9, 2.2 + beat.words * 0.12) : shot.brief && k ? Math.max(k === beats.length - 1 ? 1.4 : 0.9, read(beat.words, true) - 0.5) : Math.max(1.4, read(beat.words, cut === 'trailer'));
       at = beat.at + Math.max(quiet, counted >= 0 ? beat.dur + 0.1 : beat.dur * 0.8);
+      // "É ou não é": a pessoa decide antes de o selo do caso parecido aparecer.
+      if (scene.form === 'contraste' && beat.group === 2 && cut !== 'trailer') at += 1.5;
       if (k === 0 && close !== full && beats.length > 1) {
         keys.push({ t: at, dur: TICK * 3, ...full, kind: 'pull' });
         at += TICK * 1.5;
@@ -392,7 +394,9 @@ function drawFree(ctx, root, t, at, film) {
     ctx.translate((el.x + el.w / 2) * 100, (el.y + el.h / 2) * 100);
     ctx.scale(k, k);
     ctx.translate(-(el.x + el.w / 2) * 100, -(el.y + el.h / 2) * 100);
+    const pulse = el.act && film.lively && !film.settled && !film.still && act(ctx, el, t - at - 0.9);
     for (const p of root.children) piece(ctx, p, 1);
+    if (pulse) ctx.restore();
     ctx.restore();
     return;
   }
@@ -421,7 +425,7 @@ const ACTS = {
 const ACT_OF = new Map(Object.entries(ACTS).flatMap(([act, ids]) => ids.map((id) => [ICON_NAMES[id], act])));
 const ACT = 1.1;
 function act(ctx, el, t) {
-  const kind = ACT_OF.get(el.icon);
+  const kind = el.act || ACT_OF.get(el.icon);
   if (!kind || t <= 0 || t >= ACT) return false;
   const p = t / ACT;
   const [cx, cy, size] = [(el.x + el.w / 2) * 100, (el.y + el.h / 2) * 100, el.w * 100];

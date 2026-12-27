@@ -1,5 +1,6 @@
 // Verificação das regras R2-R25 (docs/PADRAO.md) sobre o deck e as cenas já diagramadas.
 import { findNumbers, findWordNumbers, parseNumber } from './numbers.js';
+import { saysContrast } from './figures.js';
 import {
   norm, root, cites, findBlock, resolveChart, resolveTable, evalExpr, exprLiterals, tableFacts, timeKey,
   cellText, looksForecast, isTimeColumn, isTotalRow, isNumericColumn, MAX_CATEGORIES, MAX_PIE_SLICES,
@@ -356,6 +357,12 @@ export function sourcePool(sources) {
   };
   poolCache.set(key, pool);
   return pool;
+}
+
+/** O nome está escrito nos arquivos (ou no texto extra dado), como palavra inteira. */
+export function writtenIn(name, sources, extra = '') {
+  const flat = (text) => ` ${unaccent(text).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  return flat(name).trim() !== '' && flat(`${sourcePool(sources).text} . ${extra}`).includes(flat(name));
 }
 
 /** A frase em que está a posição dada. */
@@ -884,10 +891,29 @@ function checkSlide(slide, ctx) {
   checkTrace(slide, ctx, chart?.value, table?.value);
   if (content && !list(slide.refs).length && sources.length) report('R20', 'warn', id, 'O slide não aponta para nenhum trecho dos arquivos. Indique a origem ou confirme que ele deve ficar.');
   for (const ref of list(slide.refs)) if (sources.length && !findBlock(ref, sources)) report('R20', 'warn', id, `A referência "${ref}" não existe nos arquivos lidos. Corrija ou apague.`);
+  if (sources.length) {
+    const strange = [...new Set(list(slide.steps).map((s) => String(s?.who ?? '').trim()).filter((who) => who && !writtenIn(who, sources)))];
+    if (strange.length) report('R20', 'warn', id, `Quem faz: ${strange.map((w) => quote(w, 40)).join(', ')} não ${strange.length > 1 ? 'aparecem' : 'aparece'} nos arquivos. Confira o nome da área ou do papel.`);
+  }
+  checkCases(slide, ctx);
   const visibleText = slideTexts(slide).map((t) => t.text).join(' ');
   if (/(lembr|remember|ret[eé]m|retain|aprend|recuerd)/i.test(visibleText) && /\b10\s?%/.test(visibleText) && /\b20\s?%/.test(visibleText) && /\b30\s?%/.test(visibleText)) {
     report('R20', 'warn', id, 'A escala "lembramos 10% do que lemos, 20% do que ouvimos" não tem apoio em pesquisa. Atribua a frase a quem a escreveu ou retire-a.');
   }
+}
+
+/** "É ou não é": o exemplo e o caso parecido precisam ter apoio nos trechos citados. Só avisa: a pessoa pode ter escrito o caso. */
+function checkCases(slide, { sources, report }) {
+  const blocks = list(slide.blocks);
+  if (slide.type !== 'blocks' || blocks.length < 3 || blocks.length > 4 || !(slide.visual?.form === 'contraste' || (!slide.visual?.form && saysContrast(blocks)))) return;
+  const cited = list(slide.refs).map((ref) => findBlock(ref, sources)?.block).filter(Boolean);
+  if (!cited.length) return; // slide sem origem já tem aviso próprio
+  const known = contentRoots(cited.flatMap((b) => [b.text, ...list(b.items).map((i) => (typeof i === 'string' ? i : i?.text)), ...(b.table?.columns || []).map((c) => c.name), ...(b.table?.rows || []).flat().map(cellText)]).join(' \n '));
+  const lost = blocks.slice(1, 3).filter((b) => {
+    const said = [...contentRoots(b.text || b.label)];
+    return said.length && said.filter((w) => known.has(w)).length / said.length < 0.6;
+  });
+  if (lost.length) report('R20', 'warn', slide.id, `Não achei este caso no arquivo. Confira se ele é seu ou se foi inventado. ${lost.map((b) => quote(b.text || b.label, 60)).join('; ')}`);
 }
 
 const sentenceCount = (text) => String(text ?? '').split(/(?<=[.!?])\s+(?=\p{Lu})/u).filter((t) => t.trim()).length;
