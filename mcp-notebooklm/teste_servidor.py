@@ -66,6 +66,27 @@ class Teste(unittest.IsolatedAsyncioTestCase):
 
     def tearDown(self): servidor.abrir = self.original
 
+    async def test_pedido_do_apresentador(self):
+        avisos = []
+        self.addCleanup(setattr, servidor, "avisar", servidor.avisar)
+        servidor.avisar = lambda **d: avisos.append(d)
+        ligar(Falso(espera=2))
+        pedido = dict(titulo="Luto", arquivos=[str(self.aula)], instrucoes="Para alunos", formato="detalhado", pasta=str(self.pasta))
+        self.assertEqual(await servidor.atender(dict(pedido)), 0)
+        self.assertEqual(Path(avisos[-1]["pronta"]["pptx"]).read_text(), "pptx")
+        self.assertEqual([a["etapa"] for a in avisos[:-1]], ["Enviando o material ao NotebookLM", "O NotebookLM está montando os slides"])
+        @asynccontextmanager
+        async def vencido():
+            raise FileNotFoundError("storage_state.json")
+            yield
+        servidor.abrir = vencido
+        self.assertEqual(await servidor.atender(dict(pedido)), 1)
+        self.assertTrue(avisos[-1]["login"])
+        ligar(Falso(limite=True))
+        self.assertEqual(await servidor.atender(dict(pedido)), 1)
+        self.assertIn("limite", avisos[-1]["erro"])
+        self.assertFalse(avisos[-1]["login"])
+
     async def test_do_arquivo_ao_pptx(self):
         falso = Falso(espera=1)
         ligar(falso)

@@ -43,7 +43,7 @@ const ASK = { pt: 'O que falta aqui?', en: 'What is missing here?', es: '¿Qué 
 const ANSWER = { pt: 'Resposta', en: 'Answer', es: 'Respuesta' };
 const OF = { pt: 'de', en: 'of', es: 'de' };
 const NOTE = { pt: (a) => `Espere alguns segundos antes de avançar. Resposta: ${a}.`, en: (a) => `Wait a few seconds before moving on. Answer: ${a}.`, es: (a) => `Espere unos segundos antes de avanzar. Respuesta: ${a}.` };
-const SOURCES = ['trilha', 'degraus', 'ciclo', 'funil', 'piramide', 'base', 'tempo', 'iceberg', 'espinha', 'mapa', 'arvore', 'cartoes', 'raias'];
+const SOURCES = ['trilha', 'degraus', 'ciclo', 'funil', 'piramide', 'base', 'tempo', 'iceberg', 'espinha', 'mapa', 'arvore', 'cartoes', 'raias', 'camadas', 'espectro', 'ponte', 'engrenagens'];
 const FRAME = ['cover', 'agenda', 'section', 'closing', 'appendix', 'credits'];
 const itemsOf = (slide) => (slide.type === 'process' ? slide.steps : slide.type === 'blocks' ? slide.blocks : null) || [];
 

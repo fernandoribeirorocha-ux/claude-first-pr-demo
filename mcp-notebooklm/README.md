@@ -2,6 +2,8 @@
 
 Liga o Claude ao NotebookLM (que o Google passou a chamar de Gemini Notebook) para gerar apresentações: você aponta os arquivos, o NotebookLM faz os slides e o `.pptx` e o `.pdf` caem na sua pasta Downloads.
 
+O botão **Gerar no NotebookLM** do Apresentador usa este mesmo servidor e dispensa a instalação abaixo, que serve para pedir slides em conversa com o Claude.
+
 ## Instalar, uma vez
 
 Roda no seu computador, porque precisa do seu login do Google. Pelo celular ou pelo claude.ai no navegador, sozinho, não funciona.

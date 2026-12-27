@@ -4,6 +4,7 @@ import { mix, contrast } from './config.js';
 import { span } from './beats.js';
 import { ICONS } from './icon-words.js';
 import { PATHS } from '../vendor/icones.js';
+import { moreForms, moreCues, measured } from './figures-more.js';
 
 const plain = (text) => String(text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -28,6 +29,13 @@ export const FORMS = {
   arvore: { name: 'Árvore (a primeira ideia comanda as outras)', min: 3, max: 6 },
   raias: { name: 'Raias (quem faz o quê)', min: 3, max: 8 },
   contraste: { name: 'É ou não é (exemplo e caso parecido)', min: 3, max: 4 },
+  medidas: { name: 'Números em barras (os da própria frase)', min: 1, max: 6 },
+  camadas: { name: 'Círculos, um dentro do outro (do núcleo para fora)', min: 3, max: 5 },
+  espectro: { name: 'Régua (de um extremo ao outro)', min: 3, max: 5 },
+  ponte: { name: 'Ponte (de hoje ao objetivo)', min: 3, max: 5 },
+  engrenagens: { name: 'Engrenagens (uma move a outra)', min: 2, max: 4 },
+  balanca: { name: 'Balança (dois lados)', min: 2, max: 2 },
+  decisao: { name: 'Decisão (pergunta e caminhos)', min: 3, max: 4 },
 };
 
 // ---------------------------------------------------------------- ícones
@@ -178,12 +186,25 @@ function candidates(st, items) {
     // O título não prova quem manda: só com um cargo de chefia no começo e nenhum outro abaixo.
     if (/organograma|org chart|organization chart|organigrama/.test(title) && CHIEF.test(names[0]) && !names.slice(1).some((n) => CHIEF.test(n))) out.push('arvore');
   }
+  if (labelled && whole) out.push(...moreCues(plain(slide.title), items, items.map((i) => plain(i.label).trim())));
+  // Frase com números que se comparam: as barras explicam mais que um desenho do assunto.
+  const numbers = slide.type === 'process' ? 0 : measured(items, st.deck.lang);
+  if (numbers * 2 >= items.length) out.push('medidas');
   const steps = labelled && whole && STEPS.test(plain(slide.title).trim()) && !NOT_STEPS.test(plain([slide.title, ...items.map((i) => i.label)].join(' ')));
   if (slide.type === 'process' || steps) out.push('trilha');
   if (slide.type === 'blocks' && labelled && !steps) {
     // Facetas de um mesmo tema: cartões e mapa se revezam para o baralho não repetir a mesma página.
     st.shared.turns = (st.shared.turns || 0) + 1;
     out.push(...(short && st.shared.turns % 2 === 0 ? ['mapa', 'cartoes'] : ['cartoes']));
+  }
+  if (numbers) out.push('medidas');
+  // Frases curtas sem rótulo: cartões e lista se revezam, para o baralho não repetir a mesma página.
+  // Frase que termina em dois-pontos anuncia as outras: ela comanda, não é uma ideia a mais.
+  const leads = items.map((i) => !i.label && /:\s*$/.test(i.text));
+  if (!labelled && leads[0] && !leads.includes(true, 1)) out.push('arvore');
+  if (!labelled && short && !leads.includes(true) && items.length >= 3 && items.length <= 4 && slide.type !== 'summary') {
+    st.shared.rows = (st.shared.rows || 0) + 1;
+    if (st.shared.rows % 2) out.push('cartoes');
   }
   return [...out, 'icones'];
 }
@@ -606,7 +627,7 @@ const DRAW = {
     const kids = box.y + head + 0.62;
     st.group = 0;
     st.badge(icons[0], x0, box.y + (head - disc) / 2, disc, true);
-    idea(st, root, x0 + disc + 0.25, box.y, wide, head, fit, { valign: 'middle', strong: true });
+    idea(st, root, x0 + disc + 0.25, box.y, wide, head, { size: fit.size, need: () => (root.label ? st.need(root.label, wide, { size: fit.size, bold: true }).h + (root.text ? 0.06 : 0) : 0) + (root.text ? st.need(root.text, wide, { size: fit.size }).h : 0) }, { valign: 'middle', strong: true });
     const bus = box.y + head + 0.3;
     const mid = x0 + disc / 2;
     st.line(mid, box.y + (head + disc) / 2 + 0.05, 0, bus - box.y - (head + disc) / 2 - 0.05, C.neutrals[0], 2);
@@ -790,6 +811,8 @@ const DRAW = {
     return true;
   },
 };
+
+Object.assign(DRAW, moreForms({ fitText, roomy, idea, shapeAt, curve, arrowHead, discOf, iconOf }));
 
 /** Ciclo e mapa: as ideias em volta de um centro, com o texto para fora. */
 function around(st, items, box, { icons, accent }, loop) {

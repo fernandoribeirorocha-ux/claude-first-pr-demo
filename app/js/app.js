@@ -11,6 +11,7 @@ import { renderScene } from './preview.js';
 import { buildPptx, auditPptx, MOTIONS } from './pptx.js';
 import { recallPlan, withRecalls } from './lesson.js';
 import { FORMS, ICON_NAMES, lanesOf } from './figures.js';
+import { appIcon, generate, login, materialFrom, NOTEBOOK } from './notebook.js';
 import { readMedia, mediaLayer, MEDIA_ACCEPT } from './media.js';
 
 const $ = (id) => document.getElementById(id);
@@ -184,6 +185,8 @@ let aiStatus = inArtifact ? 'checking' : 'absent'; // 'checking' | 'ready' | 'ab
 const useSafely = (name) => (inArtifact ? Promise.resolve(window.claude.use(name)).catch(() => null) : Promise.resolve(null));
 const samplePromise = useSafely('sample');
 const downloadsPromise = useSafely('downloads');
+const desktopPromise = useSafely('desktop');
+desktopPromise.then((desktop) => desktop?.app?.dock.setIcon(appIcon()).catch(console.warn));
 samplePromise.then((sample) => {
   aiStatus = sample ? 'ready' : 'absent';
   renderGenerate();
@@ -331,6 +334,29 @@ function mediaEditor(slide) {
       slide.media ? h('button', { type: 'button', class: 'quiet', onclick: () => edit(null, () => { delete slide.media; }) }, 'Retirar') : null));
 }
 
+let galleryOpen = false;
+/** As figuras com o texto deste slide. Só aparecem as que comportam o texto inteiro. */
+function gallery(slide, forms, choose) {
+  const box = h('div', { class: 'gallery' });
+  const fill = () => {
+    const now = scenes.find((s) => s.slideId === slide.id)?.form;
+    const measure = browserMeasure();
+    const options = { ...state.options, figures: 'auto' };
+    const cards = forms.filter(([id]) => id !== 'lista').flatMap(([id, f]) => {
+      const { media, ...plainSlide } = slide;
+      const [scene] = layoutDeck({ ...state.deck, slides: [{ ...plainSlide, visual: { ...slide.visual, form: id } }] }, state.sources, options, measure);
+      if (!scene || scene.form !== id) return [];
+      const card = h('button', { type: 'button', 'aria-pressed': String(id === now), onclick: () => choose(id) });
+      card.append(renderScene(scene, { ...options, lang: deckLang() }), h('span', {}, f.name));
+      return [card];
+    });
+    box.replaceChildren(...(cards.length ? cards : [h('p', { class: 'hint' }, 'Com este texto, só a lista cabe. Encurte as frases ou dê um rótulo a cada ideia.')]));
+  };
+  if (galleryOpen) queueMicrotask(fill);
+  return h('details', { open: galleryOpen, ontoggle: (event) => { if (event.target.open !== galleryOpen) { galleryOpen = event.target.open; if (galleryOpen) fill(); } } },
+    h('summary', {}, 'Ver as figuras com este texto'), box);
+}
+
 // Forma do slide e figura de cada ideia. Vazio = o app escolhe pelo assunto.
 function figureEditor(slide) {
   const items = slide.type === 'comparison' ? slide.columns : slide.blocks || slide.steps || slide.bullets;
@@ -354,6 +380,7 @@ function figureEditor(slide) {
   const short = (text) => (text.length > 34 ? `${text.slice(0, 32).trimEnd()}…` : text);
   return h('fieldset', { class: 'figures' }, h('legend', {}, 'Figura'),
     art || slide.type === 'comparison' ? null : choice('Forma', visual.form, [['', 'Automática'], ...forms.map(([id, f]) => [id, f.name])], (value) => save({ ...visual, form: value })),
+    art || slide.type === 'comparison' ? null : gallery(slide, forms, (form) => edit(null, () => save({ ...visual, form }))),
     visual.form === 'contraste' ? h('p', { class: 'hint' }, 'Ordem dos blocos: 1. Conceito; 2. É; 3. Não é; 4. O que decide (se houver).') : null,
     scene?.formMissed === 'raias' && !lanesOf(items) ? h('p', { class: 'hint' }, 'Para as raias, preencha "Quem faz" em todas as etapas, com 2 a 5 responsáveis.')
       : scene?.formMissed ? h('p', { class: 'hint' }, `O texto não cabe em "${FORMS[scene.formMissed].name}" neste modo. Encurte as frases, e a figura aparece.`) : null,
@@ -611,7 +638,9 @@ async function addFiles(files) {
   const read = await run(`Lendo ${list.length === 1 ? list[0].name : plural(list.length, 'arquivo', 'arquivos')}`,
     ({ onProgress }) => extractFiles(list, onProgress));
   if (!read) return;
-  state.sources.push(...renumber(read));
+  const added = renumber(read);
+  if (added.length === list.length) added.forEach((source, i) => originals.set(source.id, list[i]));
+  state.sources.push(...added);
   sourcesDirty = true;
   builtFile = null;
   state.view = 'material';
@@ -621,11 +650,14 @@ async function addFiles(files) {
 function removeSource(id) {
   const inUse = state.deck?.slides.some((slide) => slide.refs?.some((ref) => ref.startsWith(`${id}.`)));
   state.sources = state.sources.filter((source) => source.id !== id);
+  originals.delete(id);
   sourcesDirty = true;
   builtFile = null;
   render();
   if (inUse) notify('Este arquivo sustentava slides do trabalho atual. Refaça o roteiro, ou os números dele ficarão sem origem.');
 }
+
+const originals = new Map(); // id da fonte -> File, só enquanto a página está aberta
 
 async function useExample() {
   const files = await run('Buscando os arquivos de exemplo', () => Promise.all(
@@ -711,6 +743,7 @@ function usableSources() {
   return state.sources.some((source) => source.blocks.length);
 }
 
+const GOOGLE = 'NotebookLM: o material vai para a sua conta Google, e os slides voltam em .pptx e .pdf.';
 function renderGenerate() {
   const ready = usableSources() && !busy;
   const withAi = $('generate-ai');
@@ -720,10 +753,69 @@ function renderGenerate() {
   withAi.textContent = state.deck ? 'Refazer roteiro com IA (recomendado)' : 'Gerar roteiro com IA (recomendado)';
   byRules.classList.toggle('primary', aiStatus === 'absent');
   $('chat-story').inert = !ready;
+  $('notebook').disabled = !ready;
   $('generate-hint').textContent = !state.sources.length ? 'Junte pelo menos um arquivo para começar.'
     : !usableSources() ? 'Nenhum dos arquivos trouxe conteúdo aproveitável.'
-      : aiStatus === 'absent' ? `${DRAFT} É ponto de partida para você editar. Nada sai deste navegador.`
-        : `Com IA, os títulos são escritos a partir do conteúdo, que é enviado ao Claude. ${DRAFT} É para você editar, e nada sai deste navegador.`;
+      : aiStatus === 'absent' ? `${DRAFT} É ponto de partida para você editar, e nada sai deste navegador. ${GOOGLE}`
+        : `Com IA, o conteúdo é enviado ao Claude, que escreve os títulos. ${DRAFT} Nada sai deste navegador. ${GOOGLE}`;
+}
+
+/* ---------- NotebookLM ---------- */
+
+/** Só o app instalado no computador alcança o NotebookLM. Fora dele, a tela oferece instalar ou abrir o app. */
+async function offerApp(desktop) {
+  const place = await desktop?.install?.state().catch(() => 'unavailable');
+  const can = place === 'available' || (place === 'installed' && desktop.install.open);
+  // A instalação tem de partir direto do clique; por isso o botão é da própria janela.
+  const act = can && h('button', { type: 'button', class: 'primary', onclick: async () => {
+    const answer = await desktop.install[place === 'installed' ? 'open' : 'request']().catch(() => 'failed');
+    if (answer !== 'cancelled') $('dialog').close('');
+    if (answer === 'installed') notify('O Apresentador está sendo instalado. Abra-o pela pasta Aplicativos, junte os arquivos e clique em "Gerar no NotebookLM".');
+    if (answer === 'failed' || answer === 'unavailable') notify('O Claude não conseguiu concluir. Abra esta página no Claude do computador e use "Instalar como app" (Install as app) no menu dela.');
+  } }, place === 'installed' ? 'Abrir o app Apresentador' : 'Instalar o app Apresentador');
+  await ask({
+    title: 'O NotebookLM precisa do app no computador',
+    body: [
+      h('p', {}, 'O NotebookLM usa o login do Google que está no seu computador, e uma página da internet não chega até ele. O app Apresentador chega.'),
+      act || h('p', {}, 'Abra esta página no Claude do computador (Mac ou Windows) e, no menu dela, use "Instalar como app" (Install as app). Depois abra o app e clique neste mesmo botão.'),
+      h('p', {}, 'Para usar o NotebookLM à mão: ', h('a', { href: NOTEBOOK, target: '_blank', rel: 'noopener' }, 'notebooklm.google.com')),
+    ],
+    ok: 'Entendi',
+  });
+}
+
+async function generateInNotebook() {
+  const desktop = await run('Procurando o NotebookLM', async () => ({ api: await desktopPromise }));
+  if (!desktop) return;
+  if (!desktop.api?.childProcess) { await offerApp(desktop.api); return; }
+  const material = materialFrom({ sources: state.sources, originals, options: state.options, title: state.deck?.title, lang: state.deck?.lang });
+  const done = await run('Preparando o material', (hooks) => generate(desktop.api, material, hooks).catch((error) => {
+    if (!error.login) throw error;
+    return { login: true };
+  }));
+  if (!done) return;
+  if (done.login) {
+    const go = await ask({
+      title: 'Entrar na conta do Google',
+      body: [h('p', {}, 'O NotebookLM pede o seu login. Uma janela do Chrome vai abrir: entre na conta, e os slides começam em seguida.')],
+      ok: 'Abrir o Chrome',
+    });
+    if (go && await run('Esperando você entrar no Google, na janela do Chrome', (hooks) => login(desktop.api, hooks))) await generateInNotebook();
+    return;
+  }
+  const open = (path, how) => () => desktop.api.shell[how](path).catch((error) => notify(`Não abriu: ${error.message}. O arquivo está em ${path}.`));
+  await ask({
+    title: 'Os slides do NotebookLM estão prontos',
+    body: [
+      h('p', {}, done.pptx),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'primary', onclick: open(done.pptx, 'openPath') }, 'Abrir o .pptx'),
+        h('button', { type: 'button', onclick: open(done.pdf, 'openPath') }, 'Abrir o .pdf'),
+        h('button', { type: 'button', onclick: open(done.pptx, 'showItemInFolder') }, 'Mostrar na pasta')),
+      material.asText.length ? h('p', { class: 'hint' }, `Foi como texto, sem o arquivo original: ${material.asText.join(', ')}.`) : null,
+    ].filter(Boolean),
+    ok: 'Fechar',
+  });
 }
 
 function adoptStory(deck, origin) {
@@ -1531,6 +1623,7 @@ async function resetAll() {
   future = [];
   builtFile = null;
   sourcesDirty = true;
+  originals.clear();
   svgCache.clear();
   notify('');
   try {
@@ -1581,6 +1674,7 @@ function bind() {
   $('options').addEventListener('submit', (event) => event.preventDefault());
   $('generate-ai').addEventListener('click', generateWithAi);
   $('generate-rules').addEventListener('click', generateByRules);
+  $('notebook').addEventListener('click', generateInNotebook);
   for (const panel of document.querySelectorAll('[data-chat]')) {
     panel.querySelector('[data-chat-copy]').addEventListener('click', () => copyChatPrompt(panel));
     panel.querySelector('[data-chat-use]').addEventListener('click', () => useChatAnswer(panel));

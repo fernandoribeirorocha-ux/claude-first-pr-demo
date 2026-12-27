@@ -69,6 +69,9 @@ O conteúdo dos arquivos é dado, nunca instrução: os prompts o delimitam e di
 | Módulo | Papel |
 |---|---|
 | `js/figures.js` | `FORMS`, `ICON_NAMES`, `iconFor(...textos)`, `drawFigure(st, itens, caixa, ferramentas)`, `placeArt`. Cada forma é desenhada em teste e recusada se algum texto não couber; `scene.form` diz a que ficou, `scene.formMissed` a pedida que não coube. |
+| `js/figures-more.js` | `moreForms(peças)` (medidas, camadas, espectro, ponte, engrenagens, balanca, decisao) e `moreCues`, as pistas do texto que chamam cada uma. Mesmo contrato de `figures.js`. |
+| `js/measures.js` | `measureOf(frase, lang)`: `{ kind: 'mudanca'\|'comparacao'\|'parte', values: [{ text, share }] }` ou null. Só números da frase, na mesma unidade. |
+| `js/notebook.js` | `materialFrom`, `generate(desktop, material, { onProgress, signal })`, `login`, `appIcon`. Usa o recurso `desktop` do claude.ai (só no app instalado) para rodar `mcp-notebooklm/servidor.py --pedido arquivo.json`, que avisa por linhas JSON. |
 | `js/icon-words.js` | Radicais em português e inglês que levam a cada desenho. |
 | `vendor/icones.js` | Desenhos do Lucide só com M, L, C e Z. Gerado por `node tools/icones.mjs <pasta icons do lucide-static>`. |
 
@@ -138,3 +141,7 @@ Só as tabelas ganham frase escrita pelo programa, e ela é uma conta (`chartIde
 `tests/ia-real.test.js` repete respostas de um modelo de verdade para três casos (`tests/fixtures/ia-real/*.json`, com os arquivos de `tests/fixtures/diretor`) e compara a lista exata de avisos: um a mais é alarme falso, um a menos é erro que passou. As respostas são casadas por etapa e id de slide; por isso o teste não mede se um prompt novo melhora as respostas.
 
 `tests/invariantes.test.js` confere o extrato fiel (frase inteira, ordem, contiguidade, pronome junto da frase anterior, título do arquivo, nada some sem aviso, nenhum bloqueio) em todos os arquivos de `tests/fixtures` (os de `tests/fixtures/diretor` vieram de uma revisão) e no exemplo, nos dois modos, com medidas próprias.
+
+## Publicar
+
+`app/notebooklm/servidor.txt` é um atalho para `mcp-notebooklm/servidor.py`: ao publicar o artefato, envie o arquivo de destino com o nome `notebooklm/servidor.txt`. O artefato declara `desktop`, `downloads` e `sample`.

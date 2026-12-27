@@ -9,7 +9,10 @@ pode mudar o serviço sem aviso. Nada é apagado no NotebookLM, e nenhum arquivo
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import re
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -26,6 +29,7 @@ LOGIN = 'uvx --from "notebooklm-py[browser]==0.8.7" notebooklm login --browser c
 TIPOS = {".pdf", ".docx", ".pptx", ".txt", ".md", ".csv", ".epub"}
 FORMATOS = {"detalhado": SlideDeckFormat.DETAILED_DECK, "apresentador": SlideDeckFormat.PRESENTER_SLIDES}
 TAMANHOS = {"padrao": SlideDeckLength.DEFAULT, "curto": SlideDeckLength.SHORT}
+VOLTAS = 60  # esperas seguidas no pedido do Apresentador: 45 minutos
 ESPERA = 45  # segundos por chamada: abaixo do limite dos programas que usam MCP
 
 mcp = FastMCP(
@@ -169,5 +173,32 @@ async def refazer_slide(
         return {"situacao": "gerando", "caderno": caderno, "apresentacao": s.task_id}
 
 
+def avisar(**dados: Any) -> None:
+    print(json.dumps(dados, ensure_ascii=False), flush=True)
+
+
+async def atender(pedido: dict[str, Any]) -> int:
+    """Pedido do botão do Apresentador: gera, espera e baixa. Cada linha da saída é um aviso em JSON para a tela."""
+    try:
+        avisar(etapa="Enviando o material ao NotebookLM")
+        pasta = pedido.pop("pasta", "~/Downloads")
+        feito = await gerar_apresentacao(**pedido)
+        chaves = {k: feito[k] for k in ("caderno", "apresentacao", "titulo")}
+        avisar(etapa="O NotebookLM está montando os slides", caderno=feito["caderno"])
+        for _ in range(VOLTAS):
+            r = await acompanhar_apresentacao(**chaves, pasta=pasta)
+            if r["situacao"] == "pronta":
+                avisar(pronta={"pptx": r["pptx"], "pdf": r["pdf"]}, caderno=feito["caderno"])
+                return 0
+        raise ToolError("O NotebookLM ainda não terminou. O caderno continua lá: abra o NotebookLM para ver os slides quando ficarem prontos.")
+    except ToolError as erro:
+        avisar(erro=str(erro), login=LOGIN in str(erro))
+    except Exception as erro:  # a tela precisa de uma frase, não de uma pilha
+        avisar(erro=explicar(erro), login=False)
+    return 1
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--pedido"]:
+        sys.exit(asyncio.run(atender(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")))))
     mcp.run(show_banner=False)
