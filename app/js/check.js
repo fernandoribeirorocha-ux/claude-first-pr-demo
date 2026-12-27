@@ -1,7 +1,7 @@
 // Verificação das regras R2-R25 (docs/PADRAO.md) sobre o deck e as cenas já diagramadas.
 import { findNumbers, findWordNumbers, parseNumber } from './numbers.js';
 import {
-  norm, root, cites, findBlock, resolveChart, resolveTable, evalExpr, exprLiterals, tableFacts, timeKey,
+  norm, root, cites, findBlock, resolveChart, resolveTable, evalExpr, exprLiterals, slideCalc, tableFacts, timeKey,
   cellText, looksForecast, isTimeColumn, isTotalRow, isNumericColumn, MAX_CATEGORIES, MAX_PIE_SLICES,
 } from './data.js';
 
@@ -468,7 +468,7 @@ function maskNonClaims(text, pool) {
 const maskOrdinals = (text) => text.replace(/\d+\s?[ºª](?![\p{L}\p{N}])|\d+°(?!\s?[CF]\b)|\b\d+(?:st|nd|rd|th)\b/gu, blank);
 
 // Texto visível e notas de um slide, com o nome do campo para a mensagem.
-export function slideTexts(slide) {
+export function slideTexts(slide, lang = 'pt-BR') {
   const out = [];
   const add = (field, text, body = true) => {
     if (text !== undefined && text !== null && String(text).trim()) out.push({ field, text: String(text), body });
@@ -482,6 +482,8 @@ export function slideTexts(slide) {
   for (const b of list(slide.steps)) { add('etapa', b?.label); add('etapa', b?.text); }
   for (const c of list(slide.columns)) { add('coluna', c?.title); for (const i of list(c?.items)) add('coluna', i); }
   for (const k of list(slide.kpis)) { kpi(k); add('indicador', k?.context); }
+  // A conta desenhada põe na tela o significado de cada linha.
+  for (const l of (slide.visual?.form === 'conta' && slideCalc(slide, lang)) || []) add('conta', l.meaning);
   add('conclusão do slide', slide.takeaway);
   add('próximo passo', slide.nextStep);
   add('anotação do gráfico', slide.chart?.annotation);
@@ -1098,7 +1100,7 @@ function checkRatios(text, field, { pool, local, slide, userText, report, id }) 
 function checkTrace(slide, ctx, chart, table) {
   const { report, pool, lang, deck } = ctx;
   const id = slide.id;
-  const texts = slideTexts(slide);
+  const texts = slideTexts(slide, lang);
   if (slide.type === 'cover') {
     if (deck.title && deck.title !== slide.title) texts.push({ field: 'título da capa', text: String(deck.title), body: false });
     if (deck.subtitle) texts.push({ field: 'subtítulo', text: String(deck.subtitle), body: false });

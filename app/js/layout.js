@@ -3,7 +3,7 @@
 import {
   SLIDE, FONTS, FONT_WIDTHS, getTheme, getMode, contrast, mix,
 } from './config.js';
-import { resolveChart, resolveTable } from './data.js';
+import { resolveChart, resolveTable, slideCalc } from './data.js';
 import { drawFigure, itemIcons, placeArt } from './figures.js';
 
 const PT = 72;
@@ -755,6 +755,57 @@ function shareScene(st, k, right, share, top, number) {
   return true;
 }
 
+/** A conta resolvida: uma linha por operação e, embaixo, o que o número quer dizer. Falso se não couber. */
+function calcScene(st, k, lines, top) {
+  const { M, C } = st;
+  const { slide } = st;
+  const font = st.theme.fonts.title;
+  const same = (a, b) => plain(a) === plain(b);
+  const last = lines.length - 1;
+  const meaning = lines.map((l, i) => (i === last && [k.label, k.context, slide.takeaway].some((t) => t && same(t, l.meaning)) ? '' : l.meaning));
+  const wide = meaning.some(Boolean);
+  const runsOf = (l, i) => [l.left, ` ${l.op} `, l.right, ` ${l.equals} `, l.value].map((text, part) => ({ text: text.replace(/ /g, '\u00a0'), color: part === 4 && i === last ? C.accent : C.ink }));
+  const under = [k.label && { text: k.label, bold: true, color: C.ink }, k.context && { text: k.context, color: C.text }, slide.takeaway && { text: slide.takeaway, bold: true, color: C.ink }]
+    .filter(Boolean).map((r, i, all) => ({ runs: [r], ...(i < all.length - 1 ? { spaceAfter: 6 } : {}) }));
+  const uw = Math.min(st.w, 10.4);
+  const small = M.id === 'live' ? Math.round(M.label.size * 1.2) : M.body.max;
+  const h = st.bottom - top;
+  const body = (big) => Math.max(M.body.min, Math.min(M.id === 'live' ? M.body.size : M.body.max, Math.round(big * 0.5)));
+  const plan = (size) => {
+    const big = Math.round(size * 1.35);
+    // O significado fica logo depois da conta mais longa, todos na mesma coluna.
+    const long = Math.max(...lines.map((l, i) => runsOf(l, i).reduce((w, r) => w + st.measure(r.text, { size: i === last ? big : size, bold: true, font }), 0)));
+    const room = wide ? long / SLACK + 0.03 : st.w;
+    const mw = st.w - room - 0.45;
+    // Significado longo ocupa mais de uma linha: a altura acompanha.
+    const heights = lines.map((_, i) => lineHeight(font, i === last ? big : size) * (i === last ? 1.12 : 1.18)).map((v, i) => (meaning[i] && mw > 0 ? Math.max(v, st.need(meaning[i], mw, { size: small }).h + 0.08) : v));
+    const text = under.length ? st.need(under, uw, { size: body(big) }).h + 0.2 : 0;
+    const used = heights.reduce((a, b) => a + b, 0) + text + 0.14;
+    const fits = used <= h
+      && long <= room * SLACK
+      && (!wide || mw >= 2.7);
+    return { size, big, heights, text, used, room, mw, fits };
+  };
+  let p;
+  for (let size = Math.round(M.number.size * 1.5); size >= M.body.size; size -= 2) { p = plan(size); if (p.fits) break; }
+  if (!p?.fits) return false;
+  let y = top + (h - p.used) * 0.3;
+  lines.forEach((l, i) => {
+    const size = i === last ? p.big : p.size;
+    // A linha fecha a soma, como no papel, e entra com o resultado.
+    st.group = i;
+    if (i === last) { st.line(st.x, y + 0.05, st.w, 0, C.rule); y += 0.14; }
+    const { el } = st.text([{ runs: runsOf(l, i) }], st.x, y, p.room, p.heights[i], { size, min: size, maxLines: 1, bold: true, font, color: C.ink, valign: 'middle' });
+    el.step = { from: l.uses }; // o filme escreve a linha à mão e traz cada resultado de onde ele nasceu
+    if (meaning[i]) st.text(meaning[i], st.x + p.room + 0.45, y, p.mw, p.heights[i], { role: 'label', size: small, min: small, color: C.muted, valign: 'middle' });
+    y += p.heights[i];
+  });
+  if (under.length) st.text(under, st.x, y + 0.2, uw, Math.max(p.text - 0.2, 0.2), { size: body(p.big), min: M.body.min });
+  st.group = undefined;
+  st.scene.form = 'conta';
+  return true;
+}
+
 function kpiScene(shared, slide) {
   const st = new Stage(shared, slide, 'kpi');
   const { M, C } = st;
@@ -783,6 +834,13 @@ function kpiScene(shared, slide) {
     const [k] = kpis;
     const right = [k.context, slide.takeaway].filter(Boolean);
     const lw = right.length ? 7.3 : st.w;
+    if (slide.visual?.form === 'conta' && (st.figures || slide.visual.own)) {
+      const from = st.scene.elements.length;
+      const lines = slideCalc(slide, st.deck.lang);
+      if (lines && calcScene(st, k, lines, top)) { st.footer(); return st.finish(); }
+      st.scene.elements.length = from;
+      if (lines) st.scene.formMissed = 'conta';
+    }
     const share = st.figures && slide.visual?.form !== 'lista' ? shareOf(k, slide) : null;
     if (share !== null && shareScene(st, k, right, share, top, number)) { st.footer(); return st.finish(); }
     settle(lineHeight(st.theme.fonts.title, st.oneLine(k.value, lw, M.hero)) + (k.label ? st.need(k.label, lw, { size: M.body.max, bold: true }).h : 0));

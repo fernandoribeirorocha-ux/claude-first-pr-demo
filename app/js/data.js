@@ -1,6 +1,6 @@
 // Leitura dos dados que alimentam gráficos e tabelas. A IA só aponta a tabela e as colunas;
 // os valores saem daqui, direto do arquivo lido.
-import { parseNumber, formatNumber } from './numbers.js';
+import { parseNumber, formatNumber, findNumbers } from './numbers.js';
 
 export const MAX_CATEGORIES = 8;
 export const MAX_PIE_SLICES = 4;
@@ -554,17 +554,25 @@ export function exprLiterals(expr) {
   return tokenize(expr).filter((t) => typeof t === 'object').map((t) => t.number);
 }
 
-/** Calcula + - * / ^ e parênteses. Ponto é decimal; vírgula sozinha também é aceita como decimal. */
-export function evalExpr(expr) {
+/**
+ * O analisador único da conta: devolve o valor e cada operação na ordem em que é feita.
+ * Cada etapa é { left, op, right, value, uses: [etapa que deu o lado esquerdo, a que deu o direito] }.
+ */
+function runExpr(expr) {
   const tokens = tokenize(expr);
+  const steps = [];
+  const apply = (a, op, b, value) => { steps.push({ left: a.value, op, right: b.value, value, uses: [a.step ?? null, b.step ?? null] }); return { value, step: steps.length - 1 }; };
   let position = 0;
   let depth = 0;
   const fail = () => new Error(`A conta "${expr}" está malformada.`);
   function primary() {
     const token = tokens[position++];
     if (token === undefined) throw fail();
-    if (typeof token === 'object') return token.number;
-    if (token === '-') return -power();
+    if (typeof token === 'object') return { value: token.number };
+    if (token === '-') {
+      const of = power();
+      return of.step === undefined ? { value: -of.value } : apply({ value: 0 }, '-', of, -of.value);
+    }
     if (token === '+') return power();
     if (token === '(') {
       if (++depth > 100) throw fail();
@@ -579,29 +587,114 @@ export function evalExpr(expr) {
     const left = primary();
     if (tokens[position] !== '^') return left;
     position++;
-    return left ** power();
+    const right = power();
+    return apply(left, '^', right, left.value ** right.value);
   }
   function product() {
     let left = power();
     while (tokens[position] === '*' || tokens[position] === '/') {
       const operator = tokens[position++];
       const right = power();
-      if (operator === '/' && right === 0) throw new Error(`A conta "${expr}" divide por zero.`);
-      left = operator === '*' ? left * right : left / right;
+      if (operator === '/' && right.value === 0) throw new Error(`A conta "${expr}" divide por zero.`);
+      left = apply(left, operator, right, operator === '*' ? left.value * right.value : left.value / right.value);
     }
     return left;
   }
   function sum() {
     let left = product();
     while (tokens[position] === '+' || tokens[position] === '-') {
-      left = tokens[position++] === '+' ? left + product() : left - product();
+      const operator = tokens[position++];
+      const right = product();
+      left = apply(left, operator, right, operator === '+' ? left.value + right.value : left.value - right.value);
     }
     return left;
   }
-  const value = sum();
+  const { value } = sum();
   if (position !== tokens.length) throw fail();
   if (!Number.isFinite(value)) throw new Error(`A conta "${expr}" não dá um número válido.`);
-  return value;
+  return { value, steps };
+}
+
+/** Calcula + - * / ^ e parênteses. Ponto é decimal; vírgula sozinha também é aceita como decimal. */
+export const evalExpr = (expr) => runExpr(expr).value;
+
+/** As operações da conta, uma a uma, na ordem em que são feitas: [{ left, op, right, value, uses }]. */
+export const stepsOf = (expr) => runExpr(expr).steps;
+
+const SIGNS = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+
+/** O número que um texto curto afirma, com sinal; null se não houver exatamente um. */
+function statedNumber(text, lang) {
+  const found = findNumbers(text, lang).filter((n) => typeof n.value === 'number');
+  if (found.length !== 1) return null;
+  const [n] = found;
+  const minus = /[-−]\s*(?:R\$|US\$|[$€£])?\s*$/.test(String(text).slice(0, n.index)) || /^[-−]/.test(n.text);
+  return { ...n, value: minus ? -Math.abs(n.value) : n.value };
+}
+
+/**
+ * A conta escrita para a plateia: uma linha por operação, [{ left, op, right, equals, value, uses, meaning }], tudo em texto.
+ * `uses` diz de que linha veio cada lado. Null quando não há o que mostrar: a conta não fecha, tem potência ou não dá de 2 a 4 linhas.
+ */
+export function calcLines(calc, lang = 'pt-BR') {
+  let steps;
+  try { steps = stepsOf(calc?.expr); } catch { return null; }
+  const said = statedNumber(calc.text, lang);
+  if (!said || !steps.length || steps.some((s) => !SIGNS[s.op])) return null;
+  // Meia unidade da última casa escrita, a mesma folga do verificador. O sinal também conta.
+  const total = steps.at(-1).value;
+  const half = (0.5 / 10 ** (said.decimals || 0)) * (said.scale || 1);
+  if (Math.abs(total - said.value) > half * 1.0001 + Math.abs(said.value) * 1e-12) return null;
+
+  // "x 100" só troca a escala: some da lista, e a etapa anterior já aparece em porcentagem.
+  const lines = [];
+  const at = []; // etapa -> linha
+  steps.forEach((s, i) => {
+    const from = s.uses[0];
+    const last = i === steps.length - 1;
+    if (said.type === 'percent' && s.op === '*' && s.right === 100 && s.uses[1] === null && from !== null && (last || steps[from].op === '/')) {
+      at[i] = at[from];
+      Object.assign(lines[at[i]], { result: s.value, percent: true });
+      return;
+    }
+    at[i] = lines.length;
+    lines.push({ ...s, result: s.value, uses: s.uses.map((u) => (u === null ? null : at[u])) });
+  });
+  if (lines.length < 2 || lines.length > 4) return null;
+
+  const years = (s) => (s.op === '-') && [s.left, s.right].every((v) => Number.isInteger(v) && v >= 1900 && v <= 2100);
+  const write = (v, { percent, literal, grouping = true } = {}) => {
+    const size = Math.abs(v);
+    // Resultado: duas casas, ou as que faltarem para um valor miúdo não virar zero. Parcela: como está na conta.
+    const places = literal ? 10 : percent ? 1 : size > 0 && size < 0.1 ? Math.min(8, Math.ceil(-Math.log10(size)) + 1) : 2;
+    const text = formatNumber(v, lang, { ...(percent ? { type: 'percent' } : {}), maxDecimals: places, grouping }).replace(/^-/, '−');
+    return { text, rounded: Math.abs(Number(v.toFixed(places)) - v) > Math.max(1, size) * 1e-9 };
+  };
+  const shown = [];
+  const sides = (s) => [s.left, s.right].map((v, k) => (s.uses[k] === null ? write(v, { literal: true, grouping: !years(s) }) : shown[s.uses[k]]));
+  const words = (t) => String(t).trim().split(/\s+/).length;
+  const labels = Array.isArray(calc.labels) && calc.labels.length === lines.length && calc.labels.every((t) => String(t ?? '').trim() && words(t) <= 5) ? calc.labels.map((t) => String(t).trim()) : null;
+  return lines.map((s, i) => {
+    const [left, right] = sides(s);
+    const last = i === lines.length - 1;
+    shown[i] = last ? { text: calc.text, rounded: Math.abs(total - said.value) > Math.max(1, Math.abs(total)) * 1e-9 } : write(s.result, s);
+    const near = left.rounded || right.rounded || shown[i].rounded;
+    return { left: left.text, op: SIGNS[s.op], right: right.text, equals: near ? '≈' : '=', value: shown[i].text, uses: s.uses, meaning: labels ? labels[i] : last ? String(calc.note || '').trim() : '' };
+  });
+}
+
+/** A conta que um slide de indicador único pode mostrar, já em linhas; null se não houver. */
+export function slideCalc(slide, lang = 'pt-BR') {
+  if (slide?.type !== 'kpi' || slide.kpis?.length !== 1) return null;
+  const goal = statedNumber(slide.kpis[0]?.value, lang);
+  if (!goal) return null;
+  for (const calc of slide.calc || []) {
+    const n = statedNumber(calc?.text, lang);
+    if (!n || n.type !== goal.type || Math.abs(n.value - goal.value) > 1e-9 * Math.max(1, Math.abs(goal.value))) continue;
+    const lines = calcLines(calc, lang);
+    if (lines) return lines;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- fatos calculados sobre a tabela

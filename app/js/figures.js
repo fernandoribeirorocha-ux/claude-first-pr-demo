@@ -187,7 +187,7 @@ function candidates(st, items) {
 /** Desenha as ideias numa figura. Devolve a forma usada, ou null se ficou a lista comum. */
 export function drawFigure(st, items, box, tools) {
   const { slide } = st;
-  const wanted = slide.visual?.form;
+  const wanted = FORMS[slide.visual?.form] ? slide.visual.form : undefined; // 'conta' é só do indicador
   if (wanted === 'lista' || (!wanted && !st.figures)) return null;
   const icons = itemIcons(st, items);
   const list = [...(wanted && DRAW[wanted] ? [wanted] : []), ...candidates(st, items)];
