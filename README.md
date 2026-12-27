@@ -12,7 +12,7 @@ O caminho é este:
 
 ## As figuras
 
-Com **Figuras: Com figuras** (o padrão), cada ideia ganha um desenho escolhido pelo assunto, e o slide ganha a forma que explica a relação entre as ideias: lista com figuras, cartões, trilha, degraus, ciclo, mapa de ideias, funil, pirâmide ou antes e depois. A forma vem do pedido da IA ou das palavras do título; sem indício, o app usa trilha, cartões, mapa ou lista.
+Com **Figuras: Com figuras** (o padrão), cada ideia ganha um desenho escolhido pelo assunto, e o slide ganha a forma que explica a relação entre as ideias: lista com figuras, cartões, trilha, degraus, ciclo, mapa de ideias, funil, pirâmide (do topo à base ou da base ao topo) ou antes e depois. A forma vem do pedido da IA ou das palavras do título; sem indício, o app usa trilha, cartões, mapa ou lista. Pirâmide só sai sozinha quando a lista deixa claro por qual ponta começa.
 
 No painel Editar, **Figura** troca a forma e o desenho de cada ideia (116 desenhos). Se o texto não couber na forma pedida, o app usa outra e avisa: diagrama pede frases curtas. No `.pptx`, os desenhos são formas nativas, com cor e tamanho editáveis.
 

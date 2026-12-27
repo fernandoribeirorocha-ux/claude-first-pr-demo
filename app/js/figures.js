@@ -17,7 +17,8 @@ export const FORMS = {
   ciclo: { name: 'Ciclo (volta ao começo)', min: 3, max: 6 },
   mapa: { name: 'Mapa de ideias', min: 3, max: 6 },
   funil: { name: 'Funil (do todo ao essencial)', min: 3, max: 5 },
-  piramide: { name: 'Pirâmide (níveis)', min: 3, max: 5 },
+  piramide: { name: 'Pirâmide (do topo à base)', min: 3, max: 5 },
+  base: { name: 'Pirâmide (da base ao topo)', min: 3, max: 5 },
   virada: { name: 'De um lado ao outro', min: 2, max: 2 },
 };
 
@@ -33,10 +34,19 @@ const iconOf = (id) => (PATHS[id] ? { id, name: ICONS[id][0], d: PATHS[id] } : n
 // "Sem novo sistema" não é novidade nem sistema: frase que nega fica com o número.
 const DENIES = /^(sem|nao|nenhum|nenhuma|nunca|without|not|never|sin)\b/;
 
+// Expressões em que a primeira palavra, sozinha, levaria a outro desenho.
+const PHRASES = [
+  [/\bbancos? de dados\b/, 'database'], [/\bbancos? de horas\b/, 'clock'], [/\bcaixas? de entrada\b/, 'mail'], [/\blead time\b/, 'clock'],
+  [/\bgrupos? de (artigos|itens|produtos|materiais)\b/, 'boxes'], [/\bagentes? de carga\b/, 'truck'], [/\blivre associacao\b|\bassociacao livre\b/, 'message-circle'],
+  [/\bartigos? cientificos?\b/, 'book-open'], [/\bfluxos? de caixa\b|\bcash flow\b/, 'coins'],
+];
+
 /** O assunto dito primeiro manda; entre dois radicais na mesma palavra, o mais longo. */
 export function iconFor(...texts) {
   for (const text of texts) {
     if (DENIES.test(plain(text).trim())) continue;
+    const phrase = PHRASES.find(([re]) => re.test(plain(text)));
+    if (phrase) return phrase[1];
     for (const word of plain(text).split(/[^a-z0-9-]+/)) {
       if (word.length < 2) continue;
       const hit = RULES.find((r) => (r.whole ? word === r.stem : word.startsWith(r.stem)));
@@ -52,6 +62,9 @@ export function itemIcons(st, items, { some = false } = {}) {
   if (!st.figures && !visual.form) return null;
   if (visual.form === 'lista') return null;
   const used = new Set();
+  // "Nível 1", "Nível 2": a própria lista já tem número, e desenho diferente em cada um confunde.
+  const numbered = !visual.icons && items.length > 1 && levels(items).every((v, i) => v === i + 1);
+  if (numbered) return items.map((_, i) => ({ name: String(i + 1) }));
   const found = items.map((item, i) => {
     const chosen = visual.icons?.[i];
     if (chosen && PATHS[chosen]) { used.add(chosen); return chosen; }
@@ -70,6 +83,20 @@ export function itemIcons(st, items, { some = false } = {}) {
 
 const said = (st, items, re) => re.test(plain([st.slide.title, st.slide.kicker, ...items.map((i) => i.label)].join(' ')));
 
+const levels = (items) => items.map((i) => Number(/\d+/.exec(i.label)?.[0] ?? NaN));
+const falling = (items) => { const n = levels(items); return n.every((v, i) => (i ? v < n[i - 1] : v === v)); };
+
+/** De que lado a lista começa. Sem indício claro, nenhuma pirâmide: ela diria uma hierarquia que o texto não diz. */
+function pyramidOrder(items) {
+  const n = levels(items);
+  const [first, last] = [items[0], items.at(-1)].map((i) => plain(i.label));
+  const low = /\b(base|fisiolog|fundament|operacion|basic|physiolog|foundation|operational|bottom)/;
+  const high = /\b(topo|cume|apice|estrateg|president|diretori|autorrealiz|autoatualiz|top|strateg|self-actual|ceo)/;
+  if (low.test(first) || high.test(last) || n.every((v, i) => (i ? v > n[i - 1] : v === 1))) return ['base'];
+  if (high.test(first) || low.test(last) || falling(items)) return ['piramide'];
+  return [];
+}
+
 function candidates(st, items) {
   const { slide } = st;
   const labelled = items.every((i) => i.label);
@@ -80,12 +107,13 @@ function candidates(st, items) {
   if (labelled && whole) {
     if (said(st, items, /\bciclo|\bcycle|retroaliment|melhoria continua|pdca/)) out.push('ciclo');
     if (said(st, items, /\bfunil|\bfunnel|triagem|embudo/)) out.push('funil');
-    if (said(st, items, /piramide|pyramid|hierarqu|\bniveis|\blevels|instancias psiquicas/)) out.push('piramide');
-    if (said(st, items, /maturidade|evolucao|degrau|maturity|escalada/)) out.push('degraus');
+    if (said(st, items, /piramide|pyramid|hierarqu|hierarch|jerarqu/)) out.push(...pyramidOrder(items));
+    if (!falling(items) && said(st, items, /maturidade|evolucao|degrau|maturity|escalada/)) out.push('degraus');
     if (items.length === 2 && said(st, items, /\bantes\b|\bdepois\b|\bbefore\b|\bafter\b|\bhoje\b|\bfuturo\b|\bde\b.*\bpara\b.*/) && said({ slide: {} }, items, /antes|hoje|before|today|atual/)) out.push('virada');
   }
-  if (slide.type === 'process') out.push('trilha');
-  else if (slide.type === 'blocks' && labelled) {
+  const steps = labelled && whole && /\b(fases|etapas|passos|passo a passo|sequencia|jornada|fluxo|stages|steps|phases|workflow|flow|pasos)\b/.test(plain(slide.title)) && !/fluxos? de caixa|cash flow|flujo de caja/.test(plain(slide.title));
+  if (slide.type === 'process' || steps) out.push('trilha');
+  if (slide.type === 'blocks' && labelled && !steps) {
     // Facetas de um mesmo tema: cartões e mapa se revezam para o baralho não repetir a mesma página.
     st.shared.turns = (st.shared.turns || 0) + 1;
     out.push(...(short && st.shared.turns % 2 === 0 ? ['mapa', 'cartoes'] : ['cartoes']));
@@ -272,6 +300,7 @@ const DRAW = {
 
   funil(st, items, box, tools) { return stack(st, items, box, tools, (t) => 1 - 0.68 * t); },
   piramide(st, items, box, tools) { return stack(st, items, box, tools, (t) => t); },
+  base(st, items, box, tools) { return stack(st, items, box, tools, (t) => t, true); },
 
   virada(st, items, box, { icons }) {
     const { C } = st;
@@ -366,7 +395,7 @@ function around(st, items, box, { icons, accent }, loop) {
 }
 
 /** Funil e pirâmide: fatias empilhadas à esquerda, cada uma com o seu texto na mesma altura. */
-function stack(st, items, box, { icons, accent }, width) {
+function stack(st, items, box, { icons, accent }, width, up = false) {
   const { C } = st;
   const n = items.length;
   const gap = 0.07;
@@ -377,10 +406,11 @@ function stack(st, items, box, { icons, accent }, width) {
   const tw = box.x + box.w - tx;
   if (!fit) return false;
   items.forEach((item, i) => {
-    const y = box.y + i * (h + gap);
-    const [a, b] = [width(i / n) * w, width((i + 1) / n) * w];
-    const strong = accent >= 0 ? i === accent : width(1) < 1 ? i === n - 1 : i === 0;
-    const fill = strong ? C.accent : mix(C.accent, C.bg, st.theme.dark ? 0.2 + (0.18 * i) / n : 0.14 + (0.16 * i) / n);
+    const row = up ? n - 1 - i : i; // da base ao topo, a primeira ideia sustenta as outras
+    const y = box.y + row * (h + gap);
+    const [a, b] = [width(row / n) * w, width((row + 1) / n) * w];
+    const strong = accent >= 0 ? i === accent : width(1) < 1 ? row === n - 1 : row === 0;
+    const fill = strong ? C.accent : mix(C.accent, C.bg, st.theme.dark ? 0.2 + (0.18 * row) / n : 0.14 + (0.16 * row) / n);
     st.group = i;
     shapeAt(st, [...(a > 0.02 ? [[cx - a / 2, y], [cx + a / 2, y]] : [[cx, y]]), [cx + b / 2, y + h], [cx - b / 2, y + h]], fill);
     // Na ponta da pirâmide o ícone desce para onde a fatia tem largura.
