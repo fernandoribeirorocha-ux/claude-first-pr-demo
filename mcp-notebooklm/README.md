@@ -11,8 +11,10 @@ Roda no seu computador, porque precisa do seu login do Google. Pelo celular ou p
 3. Entre na conta do Google. Abre uma janela do navegador:
 
    ```
-   uvx --from "notebooklm-py[browser]==0.8.7" notebooklm login
+   uvx --from "notebooklm-py[browser]==0.8.7" notebooklm login --browser chrome
    ```
+
+   Usa o Chrome instalado no computador. Para o Edge, troque `chrome` por `msedge`.
 
 4. Ligue ao Claude, trocando `CAMINHO` pela pasta do repositório.
 
