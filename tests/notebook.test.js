@@ -19,7 +19,7 @@ let server; let browser; let base; let home;
 const UV = `#!/usr/bin/env node
 const fs = require('fs'); const path = require('path'); const args = process.argv.slice(2); const home = path.resolve(__dirname, '../..');
 const say = (o) => console.log(JSON.stringify(o));
-if (args.includes('login')) { fs.writeFileSync(home + '/entrou', ''); process.exit(0); }
+if (args.includes('login')) { if (!fs.existsSync(home + '/recusa')) fs.writeFileSync(home + '/entrou', ''); process.exit(0); }
 const order = JSON.parse(fs.readFileSync(args.at(-1), 'utf8'));
 fs.writeFileSync(home + '/visto.json', JSON.stringify({ args, order, files: order.arquivos.map((f) => fs.readFileSync(f).toString('base64')) }));
 say({ etapa: 'Enviando o material ao NotebookLM' });
@@ -117,6 +117,17 @@ test('no app: pede o login, gera, mostra o arquivo e limpa a cópia de trabalho'
   await page.close();
 });
 
+test('login feito e acesso ainda recusado: explica, sem pedir o login de novo', async () => {
+  const { page } = await open('app');
+  await writeFile(join(home, 'recusa'), '');
+  await page.click('#notebook');
+  await page.getByRole('heading', { name: 'Entrar na conta do Google' }).waitFor();
+  await page.click('#dialog-ok');
+  await page.getByText('o NotebookLM ainda recusou o acesso').waitFor();
+  assert.equal(await page.evaluate(() => document.querySelector('#dialog').open), false);
+  await page.close();
+});
+
 test('Parar encerra o programa', async () => {
   const { page } = await open('app');
   await writeFile(join(home, 'entrou'), '');
@@ -142,6 +153,7 @@ test('sem o uv, diz o que falta', async () => {
 test('fora do app, oferece instalar, abrir ou explica', async () => {
   for (const [kind, state, name, said] of [['page', 'available', 'Instalar o app Apresentador', 'request'], ['page', 'installed', 'Abrir o app Apresentador', 'open'], ['none', '', null, null]]) {
     const { page } = await open(kind, state);
+    assert.equal(await page.textContent('#notebook'), { available: 'Instalar o app para gerar no NotebookLM', installed: 'Abrir o app para gerar no NotebookLM' }[state] || 'Gerar no NotebookLM');
     await page.click('#notebook');
     await page.getByRole('heading', { name: 'O NotebookLM precisa do app no computador' }).waitFor();
     if (name) { await page.getByRole('button', { name }).click(); assert.deepEqual(await page.evaluate(() => window.did), [said]); assert.equal(await page.evaluate(() => document.querySelector('#dialog').open), false); }

@@ -11,7 +11,7 @@ import { renderScene } from './preview.js';
 import { buildPptx, auditPptx, MOTIONS } from './pptx.js';
 import { recallPlan, withRecalls } from './lesson.js';
 import { FORMS, ICON_NAMES, lanesOf } from './figures.js';
-import { appIcon, generate, login, materialFrom, NOTEBOOK } from './notebook.js';
+import { appIcon, generate, login, materialFrom } from './notebook.js';
 import { readMedia, mediaLayer, MEDIA_ACCEPT } from './media.js';
 
 const $ = (id) => document.getElementById(id);
@@ -186,7 +186,14 @@ const useSafely = (name) => (inArtifact ? Promise.resolve(window.claude.use(name
 const samplePromise = useSafely('sample');
 const downloadsPromise = useSafely('downloads');
 const desktopPromise = useSafely('desktop');
-desktopPromise.then((desktop) => desktop?.app?.dock.setIcon(appIcon()).catch(console.warn));
+desktopPromise.then(async (desktop) => {
+  desktop?.app?.dock.setIcon(appIcon()).catch(console.warn);
+  if (desktop?.childProcess) return;
+  // Fora do app instalado o botão não gera nada: o nome diz o que ele faz aqui.
+  const place = await desktop?.install?.state().catch(() => '');
+  if (place === 'available') $('notebook').textContent = 'Instalar o app para gerar no NotebookLM';
+  if (place === 'installed') $('notebook').textContent = 'Abrir o app para gerar no NotebookLM';
+});
 samplePromise.then((sample) => {
   aiStatus = sample ? 'ready' : 'absent';
   renderGenerate();
@@ -776,15 +783,15 @@ async function offerApp(desktop) {
   await ask({
     title: 'O NotebookLM precisa do app no computador',
     body: [
-      h('p', {}, 'O NotebookLM usa o login do Google que está no seu computador, e uma página da internet não chega até ele. O app Apresentador chega.'),
+      h('p', {}, 'Aqui, dentro do Claude, a geração automática não funciona: ela usa o login do Google do seu computador, e só o app Apresentador instalado chega até ele.'),
+      act && h('p', {}, 'No app, junte os arquivos e clique em "Gerar no NotebookLM". Os slides vão para a pasta Downloads.'),
       act || h('p', {}, 'Abra esta página no Claude do computador (Mac ou Windows) e, no menu dela, use "Instalar como app" (Install as app). Depois abra o app e clique neste mesmo botão.'),
-      h('p', {}, 'Para usar o NotebookLM à mão: ', h('a', { href: NOTEBOOK, target: '_blank', rel: 'noopener' }, 'notebooklm.google.com')),
-    ],
+    ].filter(Boolean),
     ok: 'Entendi',
   });
 }
 
-async function generateInNotebook() {
+async function generateInNotebook({ entered = false } = {}) {
   const desktop = await run('Procurando o NotebookLM', async () => ({ api: await desktopPromise }));
   if (!desktop) return;
   if (!desktop.api?.childProcess) { await offerApp(desktop.api); return; }
@@ -794,13 +801,17 @@ async function generateInNotebook() {
     return { login: true };
   }));
   if (!done) return;
+  if (done.login && entered) {
+    notify('Você entrou no Google, mas o NotebookLM ainda recusou o acesso. Abra notebooklm.google.com no Chrome com essa mesma conta, aceite os termos se aparecerem e clique de novo.');
+    return;
+  }
   if (done.login) {
     const go = await ask({
       title: 'Entrar na conta do Google',
-      body: [h('p', {}, 'O NotebookLM pede o seu login. Uma janela do Chrome vai abrir: entre na conta, e os slides começam em seguida.')],
+      body: [h('p', {}, 'O NotebookLM pede o seu login. Uma janela do Chrome vai abrir: entre na conta e espere. Ela se fecha sozinha quando o login termina, e os slides começam em seguida. Não é preciso criar nada no NotebookLM.')],
       ok: 'Abrir o Chrome',
     });
-    if (go && await run('Esperando você entrar no Google, na janela do Chrome', (hooks) => login(desktop.api, hooks))) await generateInNotebook();
+    if (go && await run('Esperando você entrar no Google, na janela do Chrome', (hooks) => login(desktop.api, hooks))) await generateInNotebook({ entered: true });
     return;
   }
   const open = (path, how) => () => desktop.api.shell[how](path).catch((error) => notify(`Não abriu: ${error.message}. O arquivo está em ${path}.`));
@@ -1674,7 +1685,7 @@ function bind() {
   $('options').addEventListener('submit', (event) => event.preventDefault());
   $('generate-ai').addEventListener('click', generateWithAi);
   $('generate-rules').addEventListener('click', generateByRules);
-  $('notebook').addEventListener('click', generateInNotebook);
+  $('notebook').addEventListener('click', () => generateInNotebook());
   for (const panel of document.querySelectorAll('[data-chat]')) {
     panel.querySelector('[data-chat-copy]').addEventListener('click', () => copyChatPrompt(panel));
     panel.querySelector('[data-chat-use]').addEventListener('click', () => useChatAnswer(panel));
