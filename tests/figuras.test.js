@@ -10,6 +10,7 @@ import { beatsOf, span } from '../app/js/beats.js';
 import { checkDeck } from '../app/js/check.js';
 import { normalizeDeck, heuristicDeck, reviseSlide } from '../app/js/plan.js';
 import { THEMES } from '../app/js/config.js';
+import { extractFiles } from '../app/js/extract.js';
 import { buildPptx, auditPptx, MOTIONS } from '../app/js/pptx.js';
 
 vm.runInThisContext(await readFile(new URL('../app/vendor/jszip.min.js', import.meta.url), 'utf8'));
@@ -103,7 +104,7 @@ test('todos os movimentos geram arquivo íntegro, com os desenhos editáveis', a
 test('no filme, o completo mostra o texto e o trailer mostra o diagrama inteiro com os rótulos', async () => {
   const { prepareFilm } = await import('../app/js/film.js');
   const small = { ...deck, slides: [deck.slides[0], make('ciclo', 4), make('funil', 3), make('', 4, 'process')] };
-  for (const style of ['quadro', 'cinema', 'sobrio']) {
+  for (const style of ['quadro', 'lousa', 'cinema', 'sobrio']) {
     const options = { theme: 'petroleo', mode: 'read', figures: 'auto' };
     const [full, short] = [await prepareFilm(small, [], options, { style }), await prepareFilm(small, [], options, { style, cut: 'trailer' })];
     const said = (shot) => shot.beats.flatMap((b) => b.els).filter((e) => e.paras).flatMap((e) => e.paras.flatMap((p) => p.runs.map((r) => r.text))).join(' ');
@@ -188,4 +189,48 @@ test('a pirâmide respeita a ordem do texto, e sem ordem clara não aparece', ()
 test('expressões do ERP chamam o desenho certo', () => {
   for (const [text, id] of [['Banco de dados', 'database'], ['Banco de horas', 'clock'], ['Grupo de artigos', 'boxes'], ['Agente de carga', 'truck'], ['Caixa de entrada', 'mail'], ['Lead time', 'clock'], ['Artigo científico', 'book-open']]) assert.equal(iconFor(text), id, text);
   assert.notEqual(iconFor('Lead generation'), 'clock');
+});
+
+test('datas, causas, iceberg, conjuntos, SWOT e organograma chamam o diagrama certo', () => {
+  const formOf = (title, labels) => layoutDeck({ ...deck, slides: [{ id: 'p', type: 'blocks', title, refs: [], notes: '', blocks: labels.map((label) => ({ label, text: 'Texto curto.' })) }] }, [], { theme: 'petroleo', mode: 'read', figures: 'auto' })[0].form;
+  assert.equal(formOf('A obra de Freud', ['1900', '1905', '1923']), 'tempo');
+  assert.equal(formOf('Marcos', ['Jan/2027', 'Março de 2027', 'Dezembro']), 'tempo');
+  assert.equal(formOf('Primeira tópica', ['Consciente', 'Pré-consciente', 'Inconsciente']), 'iceberg');
+  assert.equal(formOf('O sonho', ['Conteúdo manifesto', 'Conteúdo latente']) === 'iceberg', false);
+  assert.equal(formOf('Causas do atraso', ['Cadastro', 'Frete', 'Aprovação']), 'espinha');
+  assert.equal(formOf('Freud e Klein', ['Freud', 'Klein', 'Em comum']), 'venn');
+  assert.equal(formOf('Análise do projeto', ['Forças', 'Fraquezas', 'Oportunidades', 'Ameaças']), 'matriz');
+  assert.equal(formOf('Organograma', ['Diretoria', 'Compras', 'Vendas']), 'arvore');
+  // Mesmas palavras, outro assunto.
+  assert.notEqual(formOf('Custos por área', ['Marketing', 'Setor fiscal', 'Diário oficial']), 'tempo');
+  assert.notEqual(formOf('Causas e consequências', ['Cadastro', 'Frete', 'Aprovação']), 'espinha');
+  assert.notEqual(formOf('Pontos fortes', ['Forças', 'Equipe', 'Prazo', 'Custo']), 'matriz');
+});
+
+test('cem pontos só para parte de um todo, com a conta certa', () => {
+  const sceneOf = (value, label, mode = 'read', title = 'O prazo segurou') => layoutDeck({ ...deck, slides: [{ id: 'k', type: 'kpi', title, refs: [], notes: '', kpis: [{ value, label, context: 'Eram 1.240 pedidos.' }], takeaway: 'O restante parou no cadastro.' }] }, [], { theme: 'petroleo', mode, figures: 'auto' })[0];
+  for (const mode of ['read', 'live', 'filme']) {
+    const scene = sceneOf('71,4%', 'dos pedidos chegaram na data', mode);
+    assert.equal(scene.form, 'pontos', mode);
+    const lit = scene.elements.find((e) => e.lit);
+    assert.equal(lit.d.split('M').length - 1, 71);
+    const dots = beatsOf(scene).map((b) => b.els.filter((e) => e.dots).map((e) => e.lit)).filter((x) => x.length);
+    assert.deepEqual(dots, [[false, true]]);
+    assert.ok(scene.elements.every((e) => !e.overflow));
+  }
+  for (const [value, label, title] of [['12%', 'de redução no custo'], ['130%', 'do total'], ['8%', 'Margem líquida'], ['12%', 'do custo', 'O custo caiu']]) assert.notEqual(sceneOf(value, label, 'read', title).form, 'pontos', `${value} ${label}`);
+});
+
+test('numa sequência, os desenhos não se misturam com números', () => {
+  const scene = layoutDeck({ ...deck, slides: [{ id: 'p', type: 'process', title: 'Etapas', refs: [], notes: '', steps: [...WORDS.slice(0, 3), ['Xyz', 'Abc.']].map(([label, text]) => ({ label, text })) }] }, [], { theme: 'petroleo', mode: 'read', figures: 'auto' })[0];
+  assert.equal(scene.elements.filter((e) => e.icon).length, 4);
+});
+
+test('título numerado sobre lista de datas abre seção e vira linha do tempo', async () => {
+  const text = 'Aula\n\n1. Primeira tópica\nConsciente: percepção do momento.\nPré-consciente: memórias que voltam.\nInconsciente: desejos recalcados.\n\n2. Obras de Freud\n1900: A interpretação dos sonhos.\n1905: Três ensaios.\n1923: O eu e o isso.\n';
+  const sources = await extractFiles([new File([text], 'aula.txt')]);
+  const made = heuristicDeck(sources, { mode: 'read' });
+  const forms = layoutDeck(made, sources, { theme: 'petroleo', mode: 'read', figures: 'auto' }).map((s) => [s.form, made.slides.find((x) => x.id === s.slideId)?.title]);
+  assert.ok(forms.some(([form, title]) => form === 'iceberg' && title === 'Primeira tópica'), JSON.stringify(forms));
+  assert.ok(forms.some(([form, title]) => form === 'tempo' && title === 'Obras de Freud'), JSON.stringify(forms));
 });

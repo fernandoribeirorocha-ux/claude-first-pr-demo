@@ -915,7 +915,7 @@ async function readText(bytes, ctx) {
   let i = 0;
   // "1. Andamento" colado ao parágrafo: título, desde que o arquivo repita esse padrão.
   const glued = (n) => !lines[n - 1]?.trim() && /^\s*(?:\d+(?:\.\d+)*[.)]|\d+(?:\.\d+)+)\s+\p{Lu}/u.test(lines[n]) && isPlainTitle(lines[n].trim()) && lines[n].trim().split(/\s+/).length <= 9
-    && Boolean(lines[n + 1]?.trim()) && !NUMBERED.test(lines[n + 1]) && /^\s*(?:\p{Lu}|[-*•])/u.test(lines[n + 1]);
+    && Boolean(lines[n + 1]?.trim()) && !NUMBERED.test(lines[n + 1]) && /^\s*(?:\p{Lu}|[-*•]|\d[\d/]*\s?[:–—-]\s)/u.test(lines[n + 1]); // "1900: A interpretação…" também é conteúdo
   const withTitles = lines.filter((_, n) => glued(n)).length > 1;
   const width = proseWidth(lines);
   // Quebra feita pelo autor: a palavra seguinte caberia na linha, a linha de baixo começa como item novo e a de cima não para no meio da frase.

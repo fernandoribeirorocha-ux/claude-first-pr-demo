@@ -96,7 +96,7 @@ export const ICONS = {
   compass: ['Bússola', 'estrateg direc orientac guia. guiar strategy direction guide rumo metodolog abordag princip'],
   anchor: ['Âncora', 'base solida estabil sustenta ancora stable apoio holding'],
   footprints: ['Pegadas', 'passo. passos. step. steps. seguimento avanc'],
-  'door-open': ['Porta aberta', 'oportunid abertura entrada saida opportun porta. acesso entrar'],
+  'door-open': ['Porta aberta', 'pre-conscien preconscien oportunid abertura entrada saida opportun porta. acesso entrar'],
   swords: ['Espadas', 'concorren competi disputa rival competitor batalh guerra'],
   drama: ['Máscaras', 'mascara persona. personagem fantasia teatro identidad falso self narcis'],
   moon: ['Lua', 'sonho noite dream onir noturn'],

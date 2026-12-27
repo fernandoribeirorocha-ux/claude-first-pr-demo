@@ -1,6 +1,6 @@
 // O filme da apresentação: um plano-sequência. Os slides ficam numa parede escura, a câmera viaja de um ao outro e a luz para
 // no que está sendo dito. Tudo é função do tempo: o mesmo quadro sai no player e no arquivo de vídeo.
-import { iconFor } from './figures.js';
+import { iconFor, ICON_NAMES } from './figures.js';
 import { veilOf, coversPage } from './media.js';
 import { SLIDE, FONTS, FILM_THEMES, getTheme, isBleed } from './config.js';
 import { layoutDeck, approxMeasure } from './layout.js';
@@ -36,6 +36,7 @@ function dice(seed) {
 export const STYLES = {
   cinema: { name: 'Cinema', note: 'Sala escura, luz que segue o assunto e câmera que viaja.' },
   quadro: { name: 'Quadro', note: 'Papel claro, letra de mão e figuras desenhadas na hora. Para ensinar.' },
+  lousa: { name: 'Lousa', note: 'Giz sobre quadro escuro, com as mesmas figuras desenhadas na hora. Para sala escura.' },
   sobrio: { name: 'Sóbrio', note: 'As cores do seu tema, com entradas discretas e sem efeitos de luz.' },
 };
 export const CUTS = {
@@ -154,9 +155,9 @@ function shortFigures(deck) {
 export async function prepareFilm(deck, sources, options, { style = 'cinema', cut = 'completo', media = new Map(), still = false } = {}) {
   if (typeof document !== 'undefined') await loadFilmFonts();
   const cinema = style === 'cinema';
-  const board = style === 'quadro';
+  const board = style === 'quadro' || style === 'lousa';
   const lively = cinema || board; // câmera ativa, números que contam
-  const theme = cinema ? FILM_THEMES[`filme-${options.theme}`] || FILM_THEMES['filme-petroleo'] : board ? FILM_THEMES[`quadro-${options.theme}`] || FILM_THEMES['quadro-petroleo'] : getTheme(options.theme);
+  const theme = cinema ? FILM_THEMES[`filme-${options.theme}`] || FILM_THEMES['filme-petroleo'] : board ? FILM_THEMES[`${style}-${options.theme}`] || FILM_THEMES[`${style}-petroleo`] : getTheme(options.theme);
   const measure = canvasMeasure();
   const scenes = layoutDeck(cut === 'trailer' && options.figures === 'auto' ? shortFigures(deck) : deck, sources, { ...options, theme: theme.id, mode: 'filme' }, measure).filter((s) => !s.error);
   const credits = creditsScene(deck, sources, theme);
@@ -360,6 +361,26 @@ const tipOf = ({ points, run, length }, grow) => points[Math.max(0, run.findInde
 /** Figura entrando: o preenchido cresce do centro; o traço é desenhado, um pedaço depois do outro. */
 function drawFree(ctx, root, t, at, film) {
   const { el } = root;
+  if (el.dots) {
+    // Cem pontos: o fundo aparece e a parte acesa se enche na ordem da leitura.
+    const { lit } = el;
+    const e = film.settled ? 1 : lit ? inOut(prog(t, at + 0.4, 1.8)) : out3(prog(t, at, 0.5));
+    if (e <= 0) return;
+    ctx.save();
+    if (!lit) ctx.globalAlpha *= e;
+    else if (e < 1) {
+      const [x, y, cell] = [el.x * 100, el.y * 100, el.w * 10];
+      const now = Math.floor(e * el.dots);
+      const row = Math.floor(now / 10);
+      ctx.beginPath();
+      ctx.rect(x, y, cell * 10, cell * row);
+      ctx.rect(x, y + cell * row, cell * (now - row * 10), cell);
+      ctx.clip();
+    }
+    for (const p of root.children) piece(ctx, p, 1);
+    ctx.restore();
+    return;
+  }
   if (!el.line) {
     const e = out3(prog(t, at, 0.5));
     if (e <= 0) return;
@@ -377,6 +398,7 @@ function drawFree(ctx, root, t, at, film) {
   const dur = film.settled ? 0.01 : film.board ? 1.1 : 0.8;
   const done = prog(t, at, dur) >= 1;
   let left = inOut(prog(t, at, dur)) * total;
+  const moved = el.icon && film.lively && !film.settled && !film.still && done && act(ctx, el, t - at - dur - 0.1);
   for (const p of root.children) {
     const { length } = flowOf(p);
     if (left <= 0) break;
@@ -385,6 +407,32 @@ function drawFree(ctx, root, t, at, film) {
     if (grow < 1 && film.board) film.tip = tipOf(flowOf(p), grow);
     left -= length;
   }
+  if (moved) ctx.restore();
+}
+
+// O que a figura faz uma vez, logo depois de desenhada: só o movimento que a coisa tem. As outras ficam paradas.
+const ACTS = {
+  anda: ['truck', 'ship', 'car', 'footprints', 'shopping-cart'], decola: ['rocket', 'trending-up', 'sprout'], desce: ['trending-down', 'anchor', 'droplet'],
+  gira: ['settings', 'refresh-cw', 'repeat', 'recycle', 'hourglass', 'globe', 'atom'], balanca: ['bell', 'scale', 'gavel', 'hammer', 'wrench', 'key', 'megaphone', 'phone', 'compass', 'clock'],
+  pulsa: ['heart', 'heart-pulse', 'brain', 'lightbulb', 'star', 'target', 'triangle-alert', 'zap', 'flame', 'sparkles'],
+};
+const ACT_OF = new Map(Object.entries(ACTS).flatMap(([act, ids]) => ids.map((id) => [ICON_NAMES[id], act])));
+const ACT = 1.1;
+function act(ctx, el, t) {
+  const kind = ACT_OF.get(el.icon);
+  if (!kind || t <= 0 || t >= ACT) return false;
+  const p = t / ACT;
+  const [cx, cy, size] = [(el.x + el.w / 2) * 100, (el.y + el.h / 2) * 100, el.w * 100];
+  const wave = Math.sin(p * Math.PI * 2) * (1 - p); // vai, volta e assenta
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (kind === 'anda') ctx.translate(wave * size * 0.26, 0);
+  else if (kind === 'decola' || kind === 'desce') ctx.translate(0, Math.sin(p * Math.PI) * size * (kind === 'decola' ? -0.2 : 0.2));
+  else if (kind === 'gira') ctx.rotate(inOut(p) * Math.PI * 2);
+  else if (kind === 'balanca') ctx.rotate(Math.sin(p * Math.PI * 4) * (1 - p) * 0.32);
+  else { const k = 1 + 0.2 * Math.max(0, Math.sin(p * Math.PI * 4)) * (1 - p * 0.5); ctx.scale(k, k); }
+  ctx.translate(-cx, -cy);
+  return true;
 }
 
 /** Uma peça sem animação. grow: quanto da barra, do traço ou da fatia já existe. */
@@ -492,6 +540,22 @@ function writtenText(ctx, root, t, at, film) {
 }
 
 /** O lápis que acompanha o traço. */
+function drawChalk(ctx, [x, y]) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-0.72);
+  ctx.shadowColor = 'rgba(0,0,0,.4)';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = '#F4F1E6';
+  ctx.beginPath();
+  [[0, -3], [7, -10], [92, -10], [95, -7], [95, 7], [92, 10], [5, 10], [0, 5]].forEach(([a, b]) => ctx.lineTo(a, b));
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = 'rgba(0,0,0,.12)';
+  ctx.fillRect(6, 3, 89, 7);
+  ctx.restore();
+}
+
 function drawPencil(ctx, [x, y], accent) {
   ctx.save();
   ctx.translate(x, y);
@@ -619,7 +683,29 @@ function drawShot(ctx, shot, t, film) {
     });
     ctx.restore();
   }
-  if (film.tip && t < shot.end - 0.05) drawPencil(ctx, film.tip, film.theme.colors.accent);
+  if (film.tip && t < shot.end - 0.05) (film.theme.dark ? drawChalk : drawPencil)(ctx, film.tip, film.theme.colors.accent);
+}
+
+/** Marcas do apagador, presas à parede: dizem lousa e mostram a câmera andando. */
+function smudge(ctx, w, h, k, cam) {
+  const z = k * cam.z;
+  const gap = 760;
+  const [x0, y0] = [cam.x - w / 2 / z, cam.y - h / 2 / z];
+  for (let i = Math.floor(x0 / gap) - 1; i * gap < x0 + w / z + gap; i += 1) for (let j = Math.floor(y0 / gap) - 1; j * gap < y0 + h / z + gap; j += 1) {
+    const r = dice(((i * 73856093) ^ (j * 19349663)) >>> 0);
+    const [x, y] = [((i + r()) * gap - x0) * z, ((j + r()) * gap - y0) * z];
+    const size = (320 + 300 * r()) * z;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-0.5 + r() * 0.5);
+    ctx.scale(1, 0.34);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+    g.addColorStop(0, 'rgba(255,255,255,.05)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-size, -size, size * 2, size * 2);
+    ctx.restore();
+  }
 }
 
 function painter(film) {
@@ -776,11 +862,13 @@ function painter(film) {
       }
       if (shot.media) drawMedia(ctx, shot, t, w, h);
       else if (film.board) {
+        if (theme.dark) { smudge(ctx, w, h, k, cam); } else {
         // Pontos do papel: presos à parede, mostram a câmera andando.
         const gap = 62 * k * Math.max(0.6, cam.z);
         const from = (c) => ((-c * k * cam.z) % gap + gap) % gap;
         ctx.fillStyle = rgba('1F2A30', 0.1);
         for (let x = from(cam.x - W / 2 / cam.z); x < w; x += gap) for (let y = from(cam.y - H / 2 / cam.z); y < h; y += gap) ctx.fillRect(x, y, 2.2 * k, 2.2 * k);
+        }
       }
     }
 

@@ -710,6 +710,51 @@ function closingScene(shared, given) {
 
 // ---------------------------------------------------------------- indicadores
 
+// Porcentagem que é parte de um todo ("71% dos pedidos"). Variação ("caiu 12%") não é: cem pontos diriam outra coisa.
+const CHANGE = /cresc|aument|redu[zcç]|reduç|queda|\bcai|caiu|subi|sobe|varia|\balta\b|baixa|economi|margem|juros|inflaç|desconto|retorno|growth|increas|decreas|\bdrop|\bfell|\brose|\bup\b|\bdown\b|discount|margin|return/i;
+const WHOLE = /^(d[aeo]s?|of|de los|de las|del)\b|\b(taxa|parcela|participação|proporção|no prazo|em dia|do total|share|rate|on time|of total)\b/i;
+function shareOf(k, slide) {
+  const m = /^(\d{1,3})(?:[.,](\d+))?\s?%$/.exec(String(k.value).trim());
+  const value = m ? Number(`${m[1]}.${m[2] || 0}`) : NaN;
+  const said = [k.label, k.context, slide.title, slide.takeaway].filter(Boolean).join(' ');
+  return value > 0 && value <= 100 && WHOLE.test(String(k.label || '').trim()) && !CHANGE.test(said) ? Math.round(value) : null;
+}
+
+/** Um número só, com cem pontos ao lado: a parte acesa é a porcentagem. Falso se o texto não couber na coluna. */
+function shareScene(st, k, right, share, top, number) {
+  const { M, C } = st;
+  const size = Math.min(4.7, st.bottom - top);
+  const lw = st.w - size - 0.7;
+  const paras = [{ runs: [{ text: k.label, bold: true, color: C.ink }], spaceAfter: 10 }, ...right.map((t, i) => ({ runs: [{ text: t, bold: i === 1, color: i === 1 ? C.ink : C.text }], spaceAfter: 10 }))];
+  // O número cede altura até o texto caber embaixo dele.
+  let hero = st.oneLine(k.value, lw, M.hero);
+  let room;
+  let body;
+  for (;; hero -= 6) {
+    room = size - lineHeight(st.theme.fonts.title, hero) - 0.05;
+    body = st.bodySize((s) => st.need(paras, lw, { size: s }).h <= room, { max: M.id === 'live' ? M.body.size : M.body.max });
+    const fits = st.need(paras, lw, { size: body }).h <= room;
+    if (fits && (body >= M.body.size || hero <= M.number.size * 1.5)) break;
+    if (hero - 6 < M.number.min) { if (fits) break; return false; }
+  }
+  const n = number(k.value, st.x, top, lw, { size: hero, min: hero }, C.accent);
+  st.text(paras, st.x, n.bottom + 0.05, lw, room, { size: body, min: M.body.min });
+  // Dez por dez, na ordem da leitura. Um desenho para a parte acesa e outro para o resto.
+  const cell = 10;
+  const r = 3.7;
+  const c = r * 0.5523;
+  const dot = (i) => {
+    const [x, y] = [(i % 10) * cell + 5, Math.floor(i / 10) * cell + 5];
+    const at = (...p) => p.map((v) => Math.round(v * 100) / 100).join(' ');
+    return `M${at(x + r, y)}C${at(x + r, y + c)} ${at(x + c, y + r)} ${at(x, y + r)}C${at(x - c, y + r)} ${at(x - r, y + c)} ${at(x - r, y)}C${at(x - r, y - c)} ${at(x - c, y - r)} ${at(x, y - r)}C${at(x + c, y - r)} ${at(x + r, y - c)} ${at(x + r, y)}Z`;
+  };
+  const dots = (n, lit, fill) => st.path(Array.from({ length: n }, (_, i) => dot(i)).join(''), st.right - size, top, size, size, { vb: [100, 100], fill, dots: n, lit });
+  dots(100, false, mix(C.accent, C.bg, st.theme.dark ? 0.26 : 0.16));
+  if (share) dots(share, true, C.accent);
+  st.scene.form = 'pontos';
+  return true;
+}
+
 function kpiScene(shared, slide) {
   const st = new Stage(shared, slide, 'kpi');
   const { M, C } = st;
@@ -738,6 +783,8 @@ function kpiScene(shared, slide) {
     const [k] = kpis;
     const right = [k.context, slide.takeaway].filter(Boolean);
     const lw = right.length ? 7.3 : st.w;
+    const share = st.figures && slide.visual?.form !== 'lista' ? shareOf(k, slide) : null;
+    if (share !== null && shareScene(st, k, right, share, top, number)) { st.footer(); return st.finish(); }
     settle(lineHeight(st.theme.fonts.title, st.oneLine(k.value, lw, M.hero)) + (k.label ? st.need(k.label, lw, { size: M.body.max, bold: true }).h : 0));
     const n = number(k.value, st.x, top, lw, M.hero, C.accent);
     if (k.label) st.text(k.label, st.x, n.bottom + 0.05, lw, st.bottom - n.bottom - 0.05, { size: M.body.max, min: M.body.min, bold: true, color: C.ink });

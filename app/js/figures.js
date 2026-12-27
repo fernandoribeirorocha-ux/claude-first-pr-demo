@@ -20,6 +20,12 @@ export const FORMS = {
   piramide: { name: 'Pirâmide (do topo à base)', min: 3, max: 5 },
   base: { name: 'Pirâmide (da base ao topo)', min: 3, max: 5 },
   virada: { name: 'De um lado ao outro', min: 2, max: 2 },
+  tempo: { name: 'Linha do tempo', min: 3, max: 6 },
+  iceberg: { name: 'Iceberg (o que se vê e o que está por baixo)', min: 2, max: 5 },
+  espinha: { name: 'Espinha de peixe (causas)', min: 3, max: 6 },
+  venn: { name: 'Conjuntos (dois temas e o que têm em comum)', min: 3, max: 3 },
+  matriz: { name: 'Matriz de quatro quadrantes', min: 4, max: 4 },
+  arvore: { name: 'Árvore (a primeira ideia comanda as outras)', min: 3, max: 6 },
 };
 
 // ---------------------------------------------------------------- ícones
@@ -79,6 +85,17 @@ export function itemIcons(st, items, { some = false } = {}) {
   return found.map((id, i) => (id && !sparse ? iconOf(id) : { name: String(i + 1) }));
 }
 
+/** Numa sequência, um número no meio dos desenhos parece erro: um só que falte ganha a figura neutra; mais que isso, tudo vira número. */
+const NEUTRAL = { trilha: 'footprints', ciclo: 'footprints', degraus: 'footprints', tempo: 'calendar', piramide: 'layers', base: 'layers', funil: 'layers', iceberg: 'layers' };
+function evenIcons(st, form, icons) {
+  if (!NEUTRAL[form] || st.slide.visual?.icons) return icons;
+  const missing = icons.filter((icon) => !icon.d).length;
+  if (!missing || missing === icons.length) return icons;
+  const neutral = iconOf(NEUTRAL[form]);
+  if (missing === 1 && neutral && !icons.some((icon) => icon.id === neutral.id)) return icons.map((icon) => (icon.d ? icon : neutral));
+  return icons.map((_, i) => ({ name: String(i + 1) }));
+}
+
 // ---------------------------------------------------------------- escolha da forma
 
 const said = (st, items, re) => re.test(plain([st.slide.title, st.slide.kicker, ...items.map((i) => i.label)].join(' ')));
@@ -102,6 +119,11 @@ function pyramidOrder(items) {
 const STEPS = /^((as|os|the|las|los) )?((\d+|duas|dois|tres|quatro|cinco|seis|three|four|five|six|cuatro|cinco) )?(fases|etapas|passos|passo a passo|sequencia|jornada|fluxo|pasos|stages|steps|phases)\b|\b(stages|steps|phases|workflow|journey)$/;
 const NOT_STEPS = /fluxos? de (caixa|informac)|cash flow|flujo de caja|concluid|pendente|cancelad|em falso|completed|pending/;
 
+// Rótulo que é data: a lista é uma linha do tempo.
+const WHEN = /^((em )?(1[5-9]|20)\d\d\b|(jan|fev|feb|mar|abr|apr|mai|may|jun|jul|ago|aug|set|sep|out|oct|nov|dez|dec)[a-z]*([ /.-]+(de )?\d{2,4})?$|\d{1,2}[/.]\d{2,4}|q[1-4]\b|[1-4][oº°.]? ?(tri|sem|quarter)|(semana|week|dia|day|mes|month) \d)/;
+const COMMON = /em comum|\bambos\b|\bambas\b|intersec|interse|\bboth\b|in common|shared|en comun/;
+const SWOT = [/^(forcas?|strengths?|fortalezas?)\b/, /^(fraquezas?|weakness|debilidades?)/, /^(oportunidades?|opportunit)/, /^(ameacas?|threats?|amenazas?)/];
+
 function candidates(st, items) {
   const { slide } = st;
   const labelled = items.every((i) => i.label);
@@ -115,6 +137,16 @@ function candidates(st, items) {
     if (said(st, items, /piramide|pyramid|hierarqu|hierarch|jerarqu/)) out.push(...pyramidOrder(items));
     if (!falling(items) && said(st, items, /maturidade|evolucao|degrau|maturity|escalada/)) out.push('degraus');
     if (items.length === 2 && said(st, items, /\bantes\b|\bdepois\b|\bbefore\b|\bafter\b|\bhoje\b|\bfuturo\b|\bde\b.*\bpara\b.*/) && said({ slide: {} }, items, /antes|hoje|before|today|atual/)) out.push('virada');
+  }
+  if (labelled && whole) {
+    const title = plain(slide.title);
+    const names = items.map((i) => plain(i.label).trim());
+    if (names.every((n) => WHEN.test(n))) out.push('tempo');
+    if (/iceberg/.test(title) || (/^(consciente|manifest|visive|conscious|visible)/.test(names[0]) && names.some((n) => /^(inconsciente|latente|invisive|unconscious|latent|hidden)/.test(n)))) out.push('iceberg');
+    if (/\b(ishikawa|espinha de peixe|fishbone|causas?|causes)\b/.test(title) && !/consequenc|efeito|effect/.test(title)) out.push('espinha');
+    if (names.filter((n) => COMMON.test(n)).length === 1) out.push('venn');
+    if (/\b(swot|fofa|eisenhower|quadrantes?|quadrants?|matriz bcg|bcg matrix)\b/.test(title) || SWOT.every((re) => names.some((n) => re.test(n)))) out.push('matriz');
+    if (/organograma|org chart|organization chart|organigrama/.test(title)) out.push('arvore');
   }
   const steps = labelled && whole && STEPS.test(plain(slide.title).trim()) && !NOT_STEPS.test(plain([slide.title, ...items.map((i) => i.label)].join(' ')));
   if (slide.type === 'process' || steps) out.push('trilha');
@@ -139,7 +171,7 @@ export function drawFigure(st, items, box, tools) {
     if (items.length < min || items.length > max) continue;
     const from = elements.length;
     const accent = tools.mentioned(slide.title, items.map((i) => i.label));
-    const fits = DRAW[form](st, items, box, { icons, accent, ...tools }) !== false;
+    const fits = DRAW[form](st, items, box, { icons: evenIcons(st, form, icons), accent, ...tools }) !== false;
     st.group = undefined;
     const added = elements.slice(from);
     if (fits && added.every((e) => e.shape === 'path' || (!e.overflow && e.y + e.h <= box.y + box.h + 0.06 && e.x >= box.x - 0.02 && e.x + e.w <= box.x + box.w + 0.02))) {
@@ -325,6 +357,213 @@ const DRAW = {
       st.rect(x, box.y, cw, h, C.panel);
       st.badge(icons[i], x + pad, box.y + pad, disc, i === 1);
       idea(st, item, x + pad, box.y + pad + disc + 0.25, cw - 2 * pad, h - 2 * pad - disc - 0.25, fit, { bg: C.panel });
+    });
+    return true;
+  },
+
+  tempo(st, items, box, { icons, accent }) {
+    const { C } = st;
+    const n = items.length;
+    const step = box.w / (n + 1); // ideias se revezam em cima e embaixo: cada uma usa a largura de dois passos
+    const w = 2 * step - 0.35;
+    const [disc, fit] = roomy(st, [1.1, 0.9, 0.72], (d) => fitText(st, items, w, (Math.min(box.h, 5) - d) / 2 - 0.25));
+    if (!fit) return false;
+    const y = box.y + Math.min(box.h, 5) / 2;
+    st.group = 0;
+    st.line(box.x, y, box.w - 0.1, 0, C.neutrals[0], 2.25);
+    arrowHead(st, box.x + box.w - 0.12, y, 0, 0.13, C.neutrals[0]);
+    items.forEach((item, i) => {
+      const x = box.x + i * step;
+      const used = fit.need(item) + 0.05;
+      st.group = i;
+      st.badge(icons[i], x, y - disc / 2, disc, i === accent);
+      idea(st, item, x, i % 2 ? y + disc / 2 + 0.2 : y - disc / 2 - 0.2 - used, w, used, fit, { strong: true });
+    });
+    return true;
+  },
+
+  iceberg(st, items, box, { icons, accent }) {
+    const { C } = st;
+    const n = items.length;
+    const h = box.h / n;
+    const [w, fit] = roomy(st, [Math.min(5.2, box.w * 0.44), 4], (v) => fitText(st, items, box.w - v - 0.75, h - 0.3));
+    if (!fit) return false;
+    const cx = box.x + w / 2;
+    const tx = box.x + w + 0.75;
+    // Meia largura do gelo em cada altura, com quinas: a ponta acima da água, o corpo embaixo.
+    const at = (row, t, side) => {
+      const deep = (row - 1 + t) / (n - 1);
+      const half = row ? 0.98 - 0.62 * deep ** 1.6 : 0.05 + 0.5 * t;
+      return cx + side * (w / 2) * Math.min(1, half * (1 + 0.07 * Math.sin((row * 3 + t * 5 + (side > 0 ? 2 : 0)) * 1.9)));
+    };
+    items.forEach((item, i) => {
+      const y = box.y + i * h + (i ? 0.05 : 0.06);
+      const size = h - (i ? 0.03 : 0.12);
+      const cuts = [0, 0.35, 0.7, 1];
+      const fill = i === 0 ? mix(C.accent, C.bg, st.theme.dark ? 0.3 : 0.16) : mix(C.accent, C.bg, 0.5 + (0.5 * i) / (n - 1));
+      st.group = i;
+      shapeAt(st, [...cuts.map((t) => [at(i, t, 1), y + t * size]), ...cuts.toReversed().map((t) => [at(i, t, -1), y + t * size])], fill);
+      if (i === 1) {
+        // A linha d'água entra com a primeira ideia submersa e atravessa a página.
+        const parts = 5;
+        const s = box.w / parts;
+        for (let k = 0; k < parts; k += 1) curve(st, [box.x + k * s, y - 0.05], [box.x + (k + 0.35) * s, y - 0.13], [box.x + (k + 0.65) * s, y + 0.03], [box.x + (k + 1) * s, y - 0.05], C.neutrals[0], 2);
+      }
+      const icon = Math.min(size * (i ? 0.56 : 0.44), 0.85);
+      const on = i === 0 ? (contrast(C.accent, fill) >= 3 ? C.accent : C.ink) : contrast(C.onAccent, fill) >= 3 ? C.onAccent : C.ink;
+      st.icon(icons[i], cx - icon / 2, y + (i ? (size - icon) / 2 : size * 0.94 - icon), icon, on, fill);
+      idea(st, item, tx, y + 0.08, box.x + box.w - tx, size - 0.16, fit, { valign: 'middle', strong: i === accent });
+    });
+    return true;
+  },
+
+  espinha(st, items, box, { icons }) {
+    const { C } = st;
+    const cols = Math.ceil(items.length / 2);
+    const head = 1.5;
+    const h = Math.min(box.h, 5);
+    const cw = (box.w - head - 0.35) / cols;
+    const rib = 0.75;
+    const w = cw - rib - 0.25;
+    const [disc, fit] = roomy(st, [0.9, 0.72, 0.6], (d) => fitText(st, items, w, h / 2 - d - 0.45));
+    if (!fit) return false;
+    const y = box.y + h / 2;
+    const end = box.x + box.w - head;
+    st.group = -1;
+    st.line(box.x, y, end - 0.15 - box.x, 0, C.neutrals[0], 3);
+    arrowHead(st, end - 0.2, y, 0, 0.17, C.neutrals[0]);
+    const id = [iconFor(st.slide.title), 'triangle-alert'].find((x) => x && !icons.some((icon) => icon.id === x)) || 'triangle-alert';
+    st.badge(iconOf(id), end, y - head / 2, head, true);
+    items.forEach((item, i) => {
+      const x = box.x + Math.floor(i / 2) * cw;
+      const low = i % 2;
+      const used = disc + 0.12 + fit.need(item) + 0.05;
+      const top = low ? y + 0.28 : y - 0.2 - used;
+      st.group = i;
+      const from = [x + w + 0.12, low ? y + h / 2 - 0.15 : y - h / 2 + 0.15];
+      const to = [x + w + 0.12 + rib, y];
+      curve(st, from, [from[0] + rib / 3, from[1] + (y - from[1]) / 3], [to[0] - rib / 3, to[1] - (y - from[1]) / 3], to, C.neutrals[0], 2.25);
+      st.badge(icons[i], x, top, disc);
+      idea(st, item, x, top + disc + 0.12, w, fit.need(item) + 0.05, fit);
+    });
+    return true;
+  },
+
+  venn(st, items, box, { icons }) {
+    const { C } = st;
+    const h = Math.min(box.h, 4.9);
+    const rx = box.w * 0.32;
+    const ry = h / 2;
+    const y = box.y + ry;
+    const centres = [box.x + rx, box.x + box.w - rx];
+    const cut = (centres[1] - centres[0]) / 2 / rx; // distância da reta comum a cada centro, em raios
+    const half = Math.acos(cut);
+    const found = items.findIndex((i) => COMMON.test(plain(i.label)));
+    const shared = found < 0 ? 2 : found;
+    const sides = [0, 1, 2].filter((i) => i !== shared);
+    const inner = (1 - cut) * rx * 2;
+    const [disc, fit] = roomy(st, [1.05, 0.84, 0.66], (d) => {
+      const outer = fitText(st, sides.map((i) => items[i]), 2 * rx - inner - 0.95, h * 0.72 - d);
+      const both = fitText(st, [items[shared]], inner - 0.75, h * 0.62 - d);
+      return outer && both ? (outer.size < both.size ? outer : fitText(st, items, inner - 0.75, h * 0.62 - d) || (outer.size === both.size ? outer : null)) : null;
+    });
+    if (!fit) return false;
+    const arc = (cx, from, to) => {
+      const parts = Math.ceil(Math.abs(to - from) / (Math.PI / 2));
+      const s = (to - from) / parts;
+      const k = (4 / 3) * Math.tan(s / 4);
+      return Array.from({ length: parts }, (_, i) => {
+        const [a, b] = [from + i * s, from + (i + 1) * s];
+        const p = (t, d = 0) => [cx + rx * (Math.cos(t) - d * Math.sin(t)), y + ry * (Math.sin(t) + d * Math.cos(t))];
+        return [p(a), p(a, k), p(b, -k), p(b)];
+      });
+    };
+    const region = (arcs, fill) => {
+      const all = arcs.flat();
+      const [x0, y0] = [Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1]))];
+      const [w, hh] = [Math.max(...all.map((p) => p[0])) - x0, Math.max(...all.map((p) => p[1])) - y0];
+      const at = (p) => p.map((v, i) => Math.round((v - [x0, y0][i]) * 1e4) / 100).join(' ');
+      st.path(`M${at(arcs[0][0])}${arcs.map((a) => `C${at(a[1])} ${at(a[2])} ${at(a[3])}`).join('')}Z`, x0, y0, w, hh, { fill });
+    };
+    const soft = C.panel;
+    const strong = mix(C.accent, C.bg, st.theme.dark ? 0.32 : 0.2);
+    const zones = { [sides[0]]: [box.x + 0.55, 2 * rx - inner - 0.95], [sides[1]]: [centres[1] - rx + inner + 0.4, 2 * rx - inner - 0.95], [shared]: [box.x + box.w / 2 - (inner - 0.75) / 2, inner - 0.75] };
+    [...sides, shared].forEach((i) => {
+      st.group = i === shared ? 2 : sides.indexOf(i); // o que é comum só se entende depois dos dois
+      const bg = i === shared ? strong : soft;
+      if (i === shared) region([...arc(centres[0], -half, half), ...arc(centres[1], Math.PI - half, Math.PI + half)], bg);
+      else region(arc(centres[sides.indexOf(i)], 0, Math.PI * 2), bg);
+    });
+    [...sides, shared].forEach((i) => {
+      const [x, w] = zones[i];
+      const used = disc + 0.15 + fit.need(items[i]) + 0.05;
+      const top = y - used / 2;
+      const bg = i === shared ? strong : soft;
+      st.group = i === shared ? 2 : sides.indexOf(i);
+      st.badge(icons[i], x + (w - disc) / 2, top, disc, i === shared);
+      idea(st, items[i], x, top + disc + 0.15, w, fit.need(items[i]) + 0.05, fit, { bg, align: 'center' });
+    });
+    return true;
+  },
+
+  matriz(st, items, box, { icons }) {
+    const { C } = st;
+    const gap = 0.08;
+    const pad = 0.28;
+    const cw = (box.w - gap) / 2;
+    const [disc, fit] = roomy(st, [1.05, 0.84, 0.66], (d) => fitText(st, items, cw - d - 3 * pad - 0.35, (box.h - gap) / 2 - 2 * pad));
+    if (!fit) return false;
+    const ch = Math.min((box.h - gap) / 2, Math.max(disc, ...items.map((i) => fit.need(i))) + 2 * pad + 0.5);
+    items.forEach((item, i) => {
+      const [col, row] = [i % 2, Math.floor(i / 2)];
+      const x = box.x + col * (cw + gap);
+      const y = box.y + row * (ch + gap);
+      const bg = col === row ? mix(C.accent, C.bg, st.theme.dark ? 0.2 : 0.12) : C.panel;
+      st.group = i;
+      st.rect(x, y, cw, ch, bg);
+      st.badge(icons[i], x + pad, y + (ch - disc) / 2, disc, i === 0);
+      idea(st, item, x + disc + 2 * pad, y + pad, cw - disc - 3 * pad - 0.35, ch - 2 * pad, fit, { bg, valign: 'middle' });
+    });
+    return true;
+  },
+
+  arvore(st, items, box, { icons }) {
+    const { C } = st;
+    const [root, ...rest] = items;
+    const n = rest.length;
+    const gap = 0.3;
+    const cw = (box.w - gap * (n - 1)) / n;
+    const rw = Math.min(7.5, box.w * 0.62);
+    // A primeira ideia usa a largura da página; as outras, a da coluna.
+    const headOf = (d, size) => Math.max(d, st.need(root.label, rw, { size, bold: true }).h + (root.text ? st.need(root.text, rw, { size }).h : 0) + 0.12);
+    const tallOf = (f) => Math.max(...rest.map((i) => f.need(i))) + 0.08;
+    const [disc, fit] = roomy(st, [1.05, 0.84, 0.7, 0.6], (d) => {
+      for (let room = box.h - 2 * d - 0.88; room > 0.5; room -= 0.2) {
+        const f = fitText(st, rest, cw, room);
+        if (f && headOf(d, f.size) + 0.8 + d + tallOf(f) <= box.h) return f;
+      }
+      return null;
+    });
+    if (!fit) return false;
+    const head = headOf(disc, fit.size);
+    const wide = Math.max(...[root.label, root.text].filter(Boolean).map((t) => Math.min(rw, st.measure(t, { font: st.theme.fonts.body, size: fit.size, bold: true }) * 1.06 + 0.2)));
+    const x0 = Math.min(box.x + ((n - 1) * (cw + gap)) / 2, box.x + box.w - disc - 0.25 - wide); // no meio das ideias que comanda
+    const tall = tallOf(fit);
+    const kids = box.y + head + 0.62;
+    st.group = 0;
+    st.badge(icons[0], x0, box.y + (head - disc) / 2, disc, true);
+    idea(st, root, x0 + disc + 0.25, box.y, wide, head, fit, { valign: 'middle', strong: true });
+    const bus = box.y + head + 0.3;
+    const mid = x0 + disc / 2;
+    st.line(mid, box.y + (head + disc) / 2 + 0.05, 0, bus - box.y - (head + disc) / 2 - 0.05, C.neutrals[0], 2);
+    rest.forEach((item, k) => {
+      const x = box.x + k * (cw + gap);
+      const c = x + disc / 2;
+      st.group = k + 1;
+      st.line(Math.min(c, mid), bus, Math.abs(mid - c), 0, C.neutrals[0], 2);
+      st.line(c, bus, 0, kids - bus - 0.05, C.neutrals[0], 2);
+      st.badge(icons[k + 1], x, kids, disc);
+      idea(st, item, x, kids + disc + 0.18, cw, tall, fit);
     });
     return true;
   },

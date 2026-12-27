@@ -92,6 +92,7 @@ export function beatsOf(scene) {
       if (own) { own.shapes ||= []; own.shapes.push(shape); } else head.els.push(shape);
       continue;
     }
+    if (shape.dots) { (beats.find((b) => b.els.some((e) => e.role === 'number')) || head).els.push(shape); continue; } // entram com o número; os acesos, por cima
     if (shape === panel && aside.length) { beats.at(-1).els.unshift(shape); continue; }
     const at = shape.y <= 0 || shape.x <= 0 ? head : (shape.shape !== 'line' && inside) || nearest || head;
     at.els.unshift(shape);

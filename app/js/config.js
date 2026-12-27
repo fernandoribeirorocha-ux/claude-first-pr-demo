@@ -123,6 +123,13 @@ const paper = (id, accent) => ({
 });
 Object.assign(FILM_THEMES, Object.fromEntries([['petroleo', '00695F'], ['carmim', 'A5143A'], ['grafite', '1D4B86'], ['palco', '9A4A00']].map(([id, accent]) => [`quadro-${id}`, paper(`quadro-${id}`, accent)])));
 
+// Lousa: o mesmo desenho à mão, em giz sobre fundo escuro.
+const chalk = (id, bg, panel, rule, accent) => ({
+  id, name: 'Lousa', dark: true, film: true, cover: 'stage', board: true, fonts: { title: 'Filme Mão', body: 'Filme Mão' },
+  colors: { bg, panel, ink: 'F6F4EA', text: 'E4E3D8', muted: 'B4BBB2', rule, accent, onAccent: bg, onAccentSoft: panel, neutrals: ['A9B3AB', 'CBD2CA', '8D988F'] },
+});
+Object.assign(FILM_THEMES, Object.fromEntries([['petroleo', '1D3A32', '274A40', '4C6B60', 'F7DC6F'], ['carmim', '2E2A2D', '3D373B', '655C62', 'FFA9B8'], ['grafite', '1F2C3F', '2B3B52', '4E6180', 'A5D0FF'], ['palco', '2A2D2B', '383C39', '5F6561', 'FFC766']].map(([id, ...c]) => [`lousa-${id}`, chalk(`lousa-${id}`, ...c)])));
+
 /** Campo de cor que encosta na borda da página: capa, divisória, próximo passo. */
 export const isBleed = (el) => el.kind === 'shape' && el.shape === 'rect' && el.y <= 0 && (el.x <= 0 || el.x + el.w >= SLIDE.w - 0.01);
 

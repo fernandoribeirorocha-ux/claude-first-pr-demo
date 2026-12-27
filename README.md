@@ -12,7 +12,7 @@ O caminho é este:
 
 ## As figuras
 
-Com **Figuras: Com figuras** (o padrão), cada ideia ganha um desenho escolhido pelo assunto, e o slide ganha a forma que explica a relação entre as ideias: lista com figuras, cartões, trilha, degraus, ciclo, mapa de ideias, funil, pirâmide (do topo à base ou da base ao topo) ou antes e depois. A forma vem do pedido da IA ou das palavras do título; sem indício, o app usa trilha, cartões, mapa ou lista. Pirâmide só sai sozinha quando a lista deixa claro por qual ponta começa.
+Com **Figuras: Com figuras** (o padrão), cada ideia ganha um desenho escolhido pelo assunto, e o slide ganha a forma que explica a relação entre as ideias: lista com figuras, cartões, trilha, degraus, ciclo, mapa de ideias, funil, pirâmide (do topo à base ou da base ao topo), antes e depois, linha do tempo, iceberg, espinha de peixe, conjuntos, matriz de quatro quadrantes ou árvore. Um percentual que é parte de um todo ("71% dos pedidos") ganha cem pontos, com 71 acesos. A forma vem do pedido da IA ou das palavras do título; sem indício, o app usa trilha, cartões, mapa ou lista. Pirâmide só sai sozinha quando a lista deixa claro por qual ponta começa.
 
 No painel Editar, **Figura** troca a forma e o desenho de cada ideia (116 desenhos). Se o texto não couber na forma pedida, o app usa outra e avisa: diagrama pede frases curtas. No `.pptx`, os desenhos são formas nativas, com cor e tamanho editáveis.
 
@@ -20,7 +20,7 @@ No painel Editar, **Figura** troca a forma e o desenho de cada ideia (116 desenh
 
 O botão **Ver o filme**, na tela dos slides, transforma a apresentação num filme: a câmera viaja entre os slides, cada ideia entra no tempo de ser lida e a luz acompanha o que está sendo dito.
 
-- **Estilo.** *Quadro* tem papel claro, letra de mão e um lápis que desenha as figuras, para ensinar. *Cinema* tem fundo escuro, feixe de luz, poeira e números que contam até o valor. *Sóbrio* usa o tema dos slides, sem efeito de luz.
+- **Estilo.** *Quadro* tem papel claro, letra de mão e um lápis que desenha as figuras, para ensinar. *Lousa* é o mesmo em giz sobre quadro escuro, para sala com pouca luz. *Cinema* tem fundo escuro, feixe de luz, poeira e números que contam até o valor. *Sóbrio* usa o tema dos slides, sem efeito de luz.
 - **Corte.** *Completo* mostra tudo. *Trailer* fica com o título e a prova de cada slide.
 - **Eu conduzo.** Sem trilha e sem relógio: cada clique, espaço ou seta traz a próxima ideia, e a imagem segue viva enquanto você fala. A tecla `f` abre a tela cheia.
 - **Trilha.** Composta na hora a partir dos tempos do filme, com silêncio antes da conclusão. Não há gravação de terceiros.
