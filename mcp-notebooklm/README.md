@@ -7,8 +7,7 @@ Liga o Claude ao NotebookLM (que o Google passou a chamar de Gemini Notebook) pa
 Roda no seu computador, porque precisa do seu login do Google. Pelo celular ou pelo claude.ai no navegador, sozinho, não funciona.
 
 1. Instale o [uv](https://docs.astral.sh/uv/getting-started/installation/).
-2. Baixe este repositório.
-3. Entre na conta do Google. Abre uma janela do navegador:
+2. Entre na conta do Google. Abre uma janela do navegador:
 
    ```
    uvx --from "notebooklm-py[browser]==0.8.7" notebooklm login --browser chrome
@@ -16,25 +15,18 @@ Roda no seu computador, porque precisa do seu login do Google. Pelo celular ou p
 
    Usa o Chrome instalado no computador. Para o Edge, troque `chrome` por `msedge`.
 
-4. Ligue ao Claude, trocando `CAMINHO` pela pasta do repositório.
-
-   **Claude Code:**
+3. Ligue ao **Claude Desktop**:
 
    ```
-   claude mcp add --scope user notebooklm-slides -- uv run --script CAMINHO/mcp-notebooklm/servidor.py
+   uv run https://raw.githubusercontent.com/fernandoribeirorocha-ux/claude-first-pr-demo/claude/fervent-archimedes-8apfi9/mcp-notebooklm/instalar.py
    ```
 
-   **Claude Desktop:** em Configurações, Desenvolvedor, Editar configuração, acrescente e reinicie o programa. No Windows, escreva o caminho com `/` ou `\\`.
+   Baixa o servidor para `~/.notebooklm-slides`, confere o login e acrescenta o MCP à configuração, com cópia da anterior. Depois feche o Claude por completo e abra de novo.
 
-   ```json
-   {
-     "mcpServers": {
-       "notebooklm-slides": {
-         "command": "uv",
-         "args": ["run", "--script", "CAMINHO/mcp-notebooklm/servidor.py"]
-       }
-     }
-   }
+   No **Claude Code**, use o servidor já baixado:
+
+   ```
+   claude mcp add --scope user notebooklm-slides -- uv run --script ~/.notebooklm-slides/servidor.py
    ```
 
 ## Usar

@@ -126,5 +126,23 @@ class Teste(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ToolError, "notebooklm login"): await c.call_tool("listar_cadernos")
 
 
+class Instalador(unittest.TestCase):
+    def test_configuracao(self):
+        import json
+        import instalar
+        with tempfile.TemporaryDirectory() as d:
+            arquivo = Path(d) / "claude_desktop_config.json"
+            antes = {"preferences": {"tema": "é"}, "mcpServers": {"outro": {"command": "x"}}}
+            arquivo.write_text(json.dumps(antes), encoding="utf-8")
+            instalar.configurar(arquivo, "/bin/uv", Path("/a b/servidor.py"))
+            depois = json.loads(arquivo.read_text(encoding="utf-8"))
+            self.assertEqual(depois["mcpServers"].pop("notebooklm-slides"), {"command": "/bin/uv", "args": ["run", "--script", str(Path("/a b/servidor.py"))]})
+            self.assertEqual(depois, antes)
+            self.assertEqual(len(list(Path(d).glob("*.antes-*.json"))), 1)
+            arquivo.write_text("{quebrado", encoding="utf-8")
+            with self.assertRaises(SystemExit): instalar.configurar(arquivo, "/bin/uv", Path("/s.py"))
+            self.assertEqual(arquivo.read_text(encoding="utf-8"), "{quebrado")
+
+
 if __name__ == "__main__":
     unittest.main()
