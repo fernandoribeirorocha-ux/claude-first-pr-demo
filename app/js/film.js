@@ -375,11 +375,12 @@ function drawFree(ctx, root, t, at, film) {
   }
   const total = root.children.reduce((n, p) => n + flowOf(p).length, 0);
   const dur = film.settled ? 0.01 : film.board ? 1.1 : 0.8;
+  const done = prog(t, at, dur) >= 1;
   let left = inOut(prog(t, at, dur)) * total;
   for (const p of root.children) {
     const { length } = flowOf(p);
     if (left <= 0) break;
-    const grow = Math.min(1, left / length);
+    const grow = done ? 1 : Math.min(1, left / length);
     piece(ctx, p, grow);
     if (grow < 1 && film.board) film.tip = tipOf(flowOf(p), grow);
     left -= length;
@@ -473,19 +474,20 @@ function writtenText(ctx, root, t, at, film) {
   const walk = (p) => { if (p.tag === 'text') texts.push(p); else p.children?.forEach(walk); };
   root.children.forEach(walk);
   const total = texts.reduce((n, p) => n + (p.a.textLength || 10), 0);
-  let left = (film.settled ? 1 : prog(t, at, 1)) * total;
+  const e = film.settled ? 1 : prog(t, at, 1);
+  let left = e * total;
   for (const p of texts) {
     const { x, y, 'font-size': size } = p.a;
     const width = p.a.textLength || 10;
     if (left <= 0) break;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(x - size, y - size * 1.2, size + Math.min(left, width + size), size * 1.9);
+    ctx.rect(x - size, y - size * 1.2, size + (e < 1 ? Math.min(left, width + size) : width + size), size * 1.9);
     ctx.clip();
     textAt(ctx, p.a, p.text);
     ctx.restore();
-    if (left < width) film.tip = [x + left, y - size * (0.25 + 0.2 * Math.sin(left / 9))];
-    left -= width;
+    if (e < 1 && left < width) film.tip = [x + left, y - size * (0.25 + 0.2 * Math.sin(left / 9))];
+    left -= e < 1 ? width : 0; // pronto: todas as linhas inteiras, sem sobra de arredondamento
   }
 }
 

@@ -8,7 +8,7 @@ import { iconFor, FORMS, ICON_NAMES } from '../app/js/figures.js';
 import { PATHS } from '../app/vendor/icones.js';
 import { beatsOf, span } from '../app/js/beats.js';
 import { checkDeck } from '../app/js/check.js';
-import { normalizeDeck } from '../app/js/plan.js';
+import { normalizeDeck, heuristicDeck, reviseSlide } from '../app/js/plan.js';
 import { THEMES } from '../app/js/config.js';
 import { buildPptx, auditPptx, MOTIONS } from '../app/js/pptx.js';
 
@@ -115,4 +115,54 @@ test('no filme, o completo mostra o texto e o trailer mostra o diagrama inteiro 
     });
     assert.ok(short.duration < full.duration);
   }
+});
+
+test('palavra parecida não chama desenho alheio', () => {
+  for (const text of ['Restauração', 'Premissas', 'Pais', 'Reservatório das pulsões', 'Normalidade', 'Compartilhamento', 'Comparecimento', 'Time to market', 'Real time', 'Contratransferência', 'Customizados', 'In order to', 'Sem novo sistema de folha', 'Não há risco']) {
+    const id = iconFor(text);
+    assert.ok(!['utensils', 'trophy', 'globe', 'piggy-bank', 'gavel', 'scale', 'users', 'handshake', 'coins', 'shopping-cart', 'sparkles', 'settings', 'triangle-alert'].includes(id), `${text}: ${ICON_NAMES[id]}`);
+  }
+  for (const text of ['Data quality', 'Data loss', 'Data migration']) assert.notEqual(iconFor(text), 'calendar', text);
+  assert.notEqual(iconFor('Conversão de dados'), 'message-circle');
+  assert.notEqual(iconFor('Material clínico'), 'package');
+  assert.notEqual(iconFor('Obra de Freud'), 'hammer');
+});
+
+test('o rascunho sem IA não tira a primeira etapa do ciclo, e lista partida não vira ciclo', () => {
+  const lines = ['Trauma: excesso que não foi elaborado.', 'Recalque: a lembrança sai da consciência.', 'Retorno: o sintoma repete a cena.', 'Elaboração: a fala dá novo destino ao afeto.'];
+  const src = [{ id: 'A1', name: 'a.txt', kind: 'txt', lang: 'pt-BR', warnings: [], blocks: [{ id: 'A1.b1', type: 'heading', level: 1, text: 'Clínica', loc: 'l. 1' }, { id: 'A1.b2', type: 'heading', level: 2, text: 'O ciclo da compulsão à repetição', loc: 'l. 2' }, ...lines.map((text, i) => ({ id: `A1.b${i + 3}`, type: 'para', text, loc: `l. ${i + 3}` }))] }];
+  const made = heuristicDeck(src, { mode: 'read' });
+  const scenes = layoutDeck(made, src, { theme: 'petroleo', mode: 'read', figures: 'auto' });
+  const scene = scenes.find((s) => s.form === 'ciclo');
+  assert.ok(scene, scenes.map((s) => `${s.type} ${s.form}`).join());
+  assert.equal(beatsOf(scene).filter((b) => b.kind === 'item').length, 4);
+  const half = { ...make('', 3), title: 'O ciclo da compra (1 de 2)' };
+  assert.notEqual(layoutDeck({ ...deck, slides: [half] }, [], { theme: 'petroleo', mode: 'read', figures: 'auto' })[0].form, 'ciclo');
+});
+
+test('pedir ajuste à IA não apaga a figura escolhida', async () => {
+  const chosen = { ...make('ciclo', 3), visual: { form: 'ciclo', icons: { 1: 'trophy' } } };
+  const small = { ...deck, slides: [deck.slides[0], chosen] };
+  const blocks = (n) => WORDS.slice(0, n).map(([label, text]) => ({ label, text }));
+  const ask = async (answer) => (await reviseSlide({ json: async () => ({ slides: [{ id: chosen.id, ...answer }] }) }, small, chosen.id, 'encurte', [], { mode: 'read' })).visual;
+  assert.deepEqual(await ask({ blocks: blocks(3) }), chosen.visual);
+  assert.deepEqual(await ask({ blocks: blocks(3), visual: 'mapa' }), { form: 'mapa', icons: { 1: 'trophy' } });
+  assert.deepEqual(await ask({ blocks: blocks(4) }), { form: 'ciclo' });
+});
+
+test('o lápis some quando o título de duas linhas termina', async (t) => {
+  const { prepareFilm } = await import('../app/js/film.js');
+  const long = { ...make('', 4), title: 'Entregas no prazo passaram de oitenta para noventa e dois por cento dos pedidos feitos no ano inteiro' };
+  const film = await prepareFilm({ ...deck, slides: [deck.slides[0], long] }, [], { theme: 'grafite', mode: 'read', figures: 'auto' }, { style: 'quadro' });
+  const seen = { fills: 0 };
+  const ctx = new Proxy({ canvas: { width: 1280, height: 720 }, measureText: (t) => ({ width: t.length * 9 }), createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) }, {
+    get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { if (k === 'fillStyle' && v === '#E9D3AC') seen.fills += 1; o[k] = v; return true; },
+  });
+  globalThis.document = { createElement: () => { const c = { width: 1, height: 1 }; c.getContext = () => ctx; return c; } };
+  globalThis.Path2D ||= class {};
+  t.after(() => { delete globalThis.document; delete globalThis.Path2D; });
+  const [title, item] = film.shots[1].beats;
+  const count = (at) => { seen.fills = 0; film.draw(ctx, at, false); return seen.fills; };
+  assert.ok(count(title.at + 0.5) > 0, 'escrevendo, o lápis aparece');
+  for (let at = title.at + 1.05; at < item.at; at += 0.07) assert.equal(count(at), 0, `lápis parado aos ${at.toFixed(2)} s`);
 });

@@ -919,6 +919,14 @@ Atenda ao pedido e só a ele; mantenha o resto. Aqui, e só aqui, você pode mud
   const revised = normalized.slides.find((s) => s.id === slideId);
   if (!hasBody(revised) && hasBody(slide)) throw new Error('A IA devolveu o slide sem conteúdo. O slide anterior foi mantido; tente pedir de outro jeito.');
   for (const text of normalized.gaps) hooks.onProgress?.(text);
+  if (slide.visual) {
+    // A figura escolhida fica, salvo se a resposta trouxer outra. Com outra quantidade de ideias, os desenhos já não casam.
+    const size = (s) => list(s.blocks || s.steps || s.bullets || s.columns).length;
+    const { icons, ...kept } = slide.visual;
+    const merged = { ...(size(slide) === size(revised) ? icons : {}), ...revised.visual?.icons };
+    const visual = { ...kept, ...revised.visual, ...(Object.keys(merged).length ? { icons: merged } : {}) };
+    if (Object.keys(visual).length) revised.visual = visual;
+  }
   return revised;
 }
 
@@ -1375,6 +1383,9 @@ export function heuristicDeck(sources, opts = {}) {
 
   const unitsOf = (blocks) => {
     const units = blocks.flatMap((b) => (b.type === 'list' ? list(b.items).map((i) => ({ text: str(i), ref: b.id, item: true })) : sentences(b.text).map((text) => ({ text, ref: b.id })))).filter((u) => u.text);
+    // "Trauma: ...", "Recalque: ...", "Retorno: ...": é uma lista, mesmo em parágrafos. O primeiro não vira título dos outros.
+    const labelled = units.map((u) => /^[^:.!?]{2,40}:\s+\S/.test(u.text));
+    units.forEach((u, i) => { u.series = labelled[i] && ((labelled[i - 2] && labelled[i - 1]) || (labelled[i - 1] && labelled[i + 1]) || (labelled[i + 1] && labelled[i + 2])); });
     // Frase que se apoia na anterior ("Ela...", "Além disso...") e a lista anunciada por "...:" não se separam do que vem antes.
     units.forEach((u, i) => {
       const before = units[i - 1];
@@ -1385,7 +1396,7 @@ export function heuristicDeck(sources, opts = {}) {
   };
 
   /** A frase serve de título: não é item de lista, sustenta-se sozinha e cabe em duas linhas. */
-  const asTitle = (u, long = false) => !u.item && standsAlone(u.text, lang) && fitsTitle(u.text, mode) && (long || wordCount(u.text) <= TITLE_WORDS);
+  const asTitle = (u, long = false) => !u.item && !u.series && standsAlone(u.text, lang) && fitsTitle(u.text, mode) && (long || wordCount(u.text) <= TITLE_WORDS);
 
   /** Divide em partes contíguas, na ordem, com tamanhos parecidos. */
   const split = (units) => {

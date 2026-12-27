@@ -34,7 +34,7 @@ const state = {
     mode: 'read', structure: 'auto', audience: '', objective: '', instructions: '',
     slideCount: null, theme: firstTheme, author: '', date: '', thanks: false, motion: null, figures: 'auto',
   },
-  film: { style: 'cinema', cut: 'completo', sound: true, conduct: false, size: '1080' },
+  film: { style: 'quadro', cut: 'completo', sound: true, conduct: false, size: '1080' },
   deck: null,
   origin: null,     // 'ai' | 'rules' | 'chat': de onde veio o roteiro
   approved: false,

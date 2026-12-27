@@ -144,6 +144,18 @@ def build_docx():
                  "Reunião quinzenal com os fornecedores de matéria-prima."]:
         doc.add_paragraph(text, style="List Bullet")
 
+    doc.add_heading("O que mudou no pedido", 1)
+    for text in ["Antes: a previsão de demanda só saía sob consulta.",
+                 "Hoje: a previsão sai todo dia 5 e o fornecedor confirma a data."]:
+        doc.add_paragraph(text, style="List Bullet")
+
+    doc.add_heading("O ciclo da compra", 1)
+    for text in ["Pedido: Compras registra a necessidade e escolhe o fornecedor.",
+                 "Confirmação: o fornecedor confirma a data de entrega.",
+                 "Recebimento: o armazém confere quantidade e nota fiscal.",
+                 "Avaliação: o resultado orienta o próximo pedido."]:
+        doc.add_paragraph(text, style="List Bullet")
+
     doc.add_heading("Fornecedores", 1)
     doc.add_paragraph(
         f"{SUPPLIERS[0][0]} e {SUPPLIERS[1][0]} somam {pct(top2, actual)} do gasto e entregam perto de 90% dos pedidos no prazo. "

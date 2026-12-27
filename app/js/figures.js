@@ -30,9 +30,13 @@ const RULES = Object.entries(ICONS).flatMap(([id, [, stems]]) => stems.split(/\s
 export const ICON_NAMES = Object.fromEntries(Object.entries(ICONS).map(([id, [name]]) => [id, name]));
 const iconOf = (id) => (PATHS[id] ? { id, name: ICONS[id][0], d: PATHS[id] } : null);
 
+// "Sem novo sistema" não é novidade nem sistema: frase que nega fica com o número.
+const DENIES = /^(sem|nao|nenhum|nenhuma|nunca|without|not|never|sin)\b/;
+
 /** O assunto dito primeiro manda; entre dois radicais na mesma palavra, o mais longo. */
 export function iconFor(...texts) {
   for (const text of texts) {
+    if (DENIES.test(plain(text).trim())) continue;
     for (const word of plain(text).split(/[^a-z0-9-]+/)) {
       if (word.length < 2) continue;
       const hit = RULES.find((r) => (r.whole ? word === r.stem : word.startsWith(r.stem)));
@@ -71,7 +75,9 @@ function candidates(st, items) {
   const labelled = items.every((i) => i.label);
   const short = items.every((i) => `${i.label} ${i.text}`.split(/\s+/).length <= 16);
   const out = [];
-  if (labelled) {
+  // Lista partida em dois slides: metade de um ciclo não é um ciclo.
+  const whole = !/\(\d+\D+\d+\)$/.test(String(slide.title).trim());
+  if (labelled && whole) {
     if (said(st, items, /\bciclo|\bcycle|retroaliment|melhoria continua|pdca/)) out.push('ciclo');
     if (said(st, items, /\bfunil|\bfunnel|triagem|embudo/)) out.push('funil');
     if (said(st, items, /piramide|pyramid|hierarqu|\bniveis|\blevels|instancias psiquicas/)) out.push('piramide');
