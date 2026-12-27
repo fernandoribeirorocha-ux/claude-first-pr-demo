@@ -76,7 +76,15 @@ Rotina diária (lembretes, vencimentos e reposição), por exemplo no cron:
 0 9 * * 1-5  cd /caminho/do/projeto && .venv/bin/python -m grafica rotina
 ```
 
-Backup: `sqlite3 dados/grafica.db ".backup copia.db"`, mais a pasta `dados/arquivos`.
+Cópia de segurança: *Configurações > Baixar cópia* gera um ZIP com o banco e os arquivos. Para
+restaurar no Windows:
+
+1. Encerre o programa, na pasta `%LOCALAPPDATA%\Programs\GraficaWhatsApp`, com
+   `python\pythonw.exe -I -m grafica parar`.
+2. Em `%LOCALAPPDATA%\GraficaWhatsApp`, guarde à parte e remova `grafica.db`, `grafica.db-wal` e
+   `grafica.db-shm` (os dois últimos podem não existir).
+3. Extraia o ZIP nessa pasta e abra o programa. Valem os usuários e senhas da cópia.
+
 Rode um único processo do servidor.
 
 ## Limites atuais

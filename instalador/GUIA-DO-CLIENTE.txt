@@ -27,8 +27,9 @@ NO DIA A DIA
 SEUS DADOS
 Ficam em %LOCALAPPDATA%\GraficaWhatsApp (cole esse endereço na barra do Explorador
 de Arquivos). A pasta "copias" guarda o banco dos últimos 14 dias de uso. Toda
-semana, use Configurações > Baixar cópia e guarde o arquivo em pen drive ou nuvem: se o disco falhar, as cópias
-que estão nele se perdem junto.
+semana, use Configurações > Baixar cópia e guarde o arquivo em pen drive ou
+nuvem: se o disco falhar, as cópias que estão nele se perdem junto. Para
+restaurar uma cópia, chame o suporte.
 Atualizar ou desinstalar o programa não apaga os dados.
 
 SE ALGO FALHAR
