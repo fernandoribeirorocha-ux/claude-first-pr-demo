@@ -92,10 +92,15 @@ function pyramidOrder(items) {
   const [first, last] = [items[0], items.at(-1)].map((i) => plain(i.label));
   const low = /\b(base|fisiolog|fundament|operacion|basic|physiolog|foundation|operational|bottom)/;
   const high = /\b(topo|cume|apice|estrateg|president|diretori|autorrealiz|autoatualiz|top|strateg|self-actual|ceo)/;
+  if (items.some((i) => /priorid|priorit|\bordem\b|\dº/.test(`${plain(i.label)} ${i.label}`))) return falling(items) ? [] : ['piramide']; // prioridade 1 é a mais alta
   if (low.test(first) || high.test(last) || n.every((v, i) => (i ? v > n[i - 1] : v === 1))) return ['base'];
   if (high.test(first) || low.test(last) || falling(items)) return ['piramide'];
   return [];
 }
+
+// O título tem de anunciar a sequência ("Fases do…", "As quatro etapas da…"), não só citar a palavra.
+const STEPS = /^((as|os|the|las|los) )?((\d+|duas|dois|tres|quatro|cinco|seis|three|four|five|six|cuatro|cinco) )?(fases|etapas|passos|passo a passo|sequencia|jornada|fluxo|pasos|stages|steps|phases)\b|\b(stages|steps|phases|workflow|journey)$/;
+const NOT_STEPS = /fluxos? de (caixa|informac)|cash flow|flujo de caja|concluid|pendente|cancelad|em falso|completed|pending/;
 
 function candidates(st, items) {
   const { slide } = st;
@@ -111,7 +116,7 @@ function candidates(st, items) {
     if (!falling(items) && said(st, items, /maturidade|evolucao|degrau|maturity|escalada/)) out.push('degraus');
     if (items.length === 2 && said(st, items, /\bantes\b|\bdepois\b|\bbefore\b|\bafter\b|\bhoje\b|\bfuturo\b|\bde\b.*\bpara\b.*/) && said({ slide: {} }, items, /antes|hoje|before|today|atual/)) out.push('virada');
   }
-  const steps = labelled && whole && /\b(fases|etapas|passos|passo a passo|sequencia|jornada|fluxo|stages|steps|phases|workflow|flow|pasos)\b/.test(plain(slide.title)) && !/fluxos? de caixa|cash flow|flujo de caja/.test(plain(slide.title));
+  const steps = labelled && whole && STEPS.test(plain(slide.title).trim()) && !NOT_STEPS.test(plain([slide.title, ...items.map((i) => i.label)].join(' ')));
   if (slide.type === 'process' || steps) out.push('trilha');
   if (slide.type === 'blocks' && labelled && !steps) {
     // Facetas de um mesmo tema: cartões e mapa se revezam para o baralho não repetir a mesma página.

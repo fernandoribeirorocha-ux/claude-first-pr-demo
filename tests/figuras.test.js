@@ -179,6 +179,9 @@ test('a pirâmide respeita a ordem do texto, e sem ordem clara não aparece', ()
   assert.deepEqual(formOf('Hierarquia do suporte', ['Nível 1', 'Nível 2', 'Nível 3']), ['base', -1]);
   for (const [title, labels] of [['Instâncias psíquicas em Freud', ['Id', 'Ego', 'Superego']], ['Níveis de estoque', ['Mínimo', 'Máximo', 'Segurança']], ['Hierarquia de valores', ['Cor', 'Forma', 'Som']]]) assert.ok(!['piramide', 'base'].includes(formOf(title, labels)[0]), title);
   assert.equal(formOf('Fases do processo', ['Análise', 'Desenho', 'Teste'])[0], 'trilha');
+  assert.equal(formOf('As quatro etapas da compra', ['Pedido', 'Aprovação', 'Recebimento', 'Pagamento'])[0], 'trilha');
+  assert.deepEqual(formOf('Hierarquia de prioridades', ['Prioridade 1', 'Prioridade 2', 'Prioridade 3']), ['piramide', 1]);
+  for (const [title, labels] of [['Etapas concluídas e pendentes', ['Concluídas', 'Pendentes', 'Canceladas']], ['Problemas em todas as etapas', ['Prazo', 'Custo', 'Pessoas']], ['Fluxo de informações', ['Vendas', 'Compras', 'Estoque']]]) assert.notEqual(formOf(title, labels)[0], 'trilha', title);
   assert.notEqual(formOf('Fluxo de caixa', ['Entradas', 'Saídas', 'Saldo'])[0], 'trilha');
 });
 
