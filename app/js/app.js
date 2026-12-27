@@ -4,13 +4,12 @@
 import { extractFiles, ACCEPT } from './extract.js';
 import * as plan from './plan.js';
 import { checkDeck } from './check.js';
-import { THEMES, DEFAULT_THEME } from './config.js';
+import { THEMES, DEFAULT_THEME, getTheme } from './config.js';
 import { layoutDeck, browserMeasure } from './layout.js';
 import { renderScene } from './preview.js';
 import { buildPptx, auditPptx, MOTIONS } from './pptx.js';
 import { recallPlan, withRecalls } from './lesson.js';
-import { getTheme } from './config.js';
-import { FORMS, ICON_NAMES } from './figures.js';
+import { FORMS, ICON_NAMES, lanesOf } from './figures.js';
 import { readMedia, mediaLayer, MEDIA_ACCEPT } from './media.js';
 
 const $ = (id) => document.getElementById(id);
@@ -343,7 +342,7 @@ function figureEditor(slide) {
     if (Object.keys(next).length) slide.visual = next; else delete slide.visual;
   };
   const scene = scenes.find((s) => s.slideId === slide.id);
-  const forms = Object.entries(FORMS).filter(([id, f]) => id === 'lista' || id === visual.form || (items && items.length >= f.min && items.length <= f.max));
+  const forms = Object.entries(FORMS).filter(([id, f]) => id === 'lista' || id === visual.form || (items && items.length >= f.min && items.length <= f.max && (id !== 'raias' || (slide.type === 'process' && lanesOf(items)))));
   const icons = [['', 'Automática'], ...Object.entries(ICON_NAMES).sort((a, b) => a[1].localeCompare(b[1], 'pt'))];
   const pick = (label, index) => choice(label, visual.icons?.[index], icons, (value) => {
     const next = { ...visual, icons: { ...visual.icons } };
@@ -354,7 +353,9 @@ function figureEditor(slide) {
   const short = (text) => (text.length > 34 ? `${text.slice(0, 32).trimEnd()}…` : text);
   return h('fieldset', { class: 'figures' }, h('legend', {}, 'Figura'),
     art || slide.type === 'comparison' ? null : choice('Forma', visual.form, [['', 'Automática'], ...forms.map(([id, f]) => [id, f.name])], (value) => save({ ...visual, form: value })),
-    scene?.formMissed ? h('p', { class: 'hint' }, `O texto não cabe em "${FORMS[scene.formMissed].name}" neste modo. Encurte as frases, e a figura aparece.`) : null,
+    visual.form === 'contraste' ? h('p', { class: 'hint' }, 'Ordem dos blocos: 1. Conceito; 2. É; 3. Não é; 4. O que decide (se houver).') : null,
+    scene?.formMissed === 'raias' && !lanesOf(items) ? h('p', { class: 'hint' }, 'Para as raias, preencha "Quem faz" em todas as etapas, com 2 a 5 responsáveis.')
+      : scene?.formMissed ? h('p', { class: 'hint' }, `O texto não cabe em "${FORMS[scene.formMissed].name}" neste modo. Encurte as frases, e a figura aparece.`) : null,
     visual.form === 'lista' ? null : art ? pick('Desenho', 0)
       : h('details', { open: Boolean(visual.icons) }, h('summary', {}, 'Trocar os desenhos'), items.map((item, i) => pick(short(nameOf(item, i)), i))));
 }
@@ -783,7 +784,7 @@ function useChatAnswer(panel) {
   try {
     const raw = parseAnswer(field.value);
     if (panel.dataset.chat === 'storyline') {
-      const deck = plan.normalizeDeck(raw, state.options, state.sources);
+      const deck = plan.normalizeDeck(raw, { ...state.options, answered: true }, state.sources);
       if (!deck?.slides?.length) throw new Error('a resposta não traz nenhum slide.');
       field.value = '';
       adoptStory(deck, 'chat');
@@ -810,7 +811,7 @@ function mergeBodies(raw) {
       ...clone(slide), ...byId.get(slide.id), id: slide.id, type: slide.type, title: slide.title,
     })),
   };
-  return plan.normalizeDeck(merged, state.options, state.sources);
+  return plan.normalizeDeck(merged, { ...state.options, answered: [...byId.keys()], ownWho: state.deck.slides.flatMap((s) => (s.steps || []).map((step) => step.who).filter(Boolean)) }, state.sources);
 }
 
 /* ---------- Roteiro ---------- */
@@ -1159,12 +1160,16 @@ function bodyList(slide, key) {
       });
     case 'blocks':
       return listEditor('Blocos', items, {
-        fields: (item, index) => labelledFields(item, index, 'block'),
+        fields: (item, index) => {
+          const role = currentSlide()?.visual?.form === 'contraste' && ['Conceito', 'É', 'Não é', 'O que decide'][index];
+          return [role ? h('p', { class: 'hint' }, `Função na figura: ${role}`) : null, ...labelledFields(item, index, 'block')];
+        },
         create: () => ({ label: '', text: '' }), addLabel: 'Adicionar bloco',
       });
     case 'steps':
       return listEditor('Etapas', items, {
-        fields: (item, index) => labelledFields(item, index, 'step'),
+        fields: (item, index) => [...labelledFields(item, index, 'step'),
+          field('Quem faz', item.who || '', (value) => { if (value.trim()) item.who = value; else delete item.who; }, { key: `step-who-${index}`, hint: '(área ou papel; em todas as etapas, vira raias)' })],
         create: () => ({ label: '', text: '' }), addLabel: 'Adicionar etapa',
       });
     case 'columns':
@@ -1351,16 +1356,17 @@ async function requestRevision(event) {
     return;
   }
   const slideId = state.slideId;
+  const lost = [];
   const revised = await run('Refazendo este slide', ({ signal, onProgress }) => plan.reviseSlide(
     { json: (prompt, options = {}) => ai.json(prompt, { signal, ...options }) },
-    clone(state.deck), slideId, request, state.sources, state.options, { signal, onProgress },
+    clone(state.deck), slideId, request, state.sources, state.options, { signal, onProgress, onGap: (text) => lost.push(text) },
   ));
   const index = state.deck.slides.findIndex((slide) => slide.id === slideId);
   if (!revised || index < 0) return;
   $('revise-text').value = '';
   state.slideId = slideId;
   const { media } = state.deck.slides[index];
-  edit(null, () => { state.deck.slides[index] = { ...revised, id: slideId, ...(media ? { media } : {}) }; });
+  edit(null, () => { if (lost.length) state.deck.gaps = [...(state.deck.gaps || []), ...lost]; state.deck.slides[index] = { ...revised, id: slideId, ...(media ? { media } : {}) }; });
 }
 
 /* ---------- Exportação ---------- */

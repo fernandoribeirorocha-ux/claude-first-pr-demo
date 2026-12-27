@@ -17,7 +17,8 @@ vm.runInThisContext(await readFile(new URL('../app/vendor/jszip.min.js', import.
 
 const WORDS = [['Pedido', 'Comprador registra a requisição.'], ['Aprovação', 'Gestor libera a compra.'], ['Transporte', 'Frete sai no mesmo dia.'], ['Pagamento', 'Financeiro paga na data.'], ['Treinamento', 'Equipe usa o sistema.'], ['Risco', 'Cadastro incompleto trava a nota.']];
 const make = (form, n, type = 'blocks') => ({ id: `${form}${n}`, type, title: `A compra passa por áreas distintas (${form} ${n})`, refs: [], notes: '', ...(form ? { visual: { form } } : {}), [type === 'process' ? 'steps' : 'blocks']: WORDS.slice(0, n).map(([label, text]) => ({ label, text })) });
-const forms = Object.entries(FORMS).filter(([id]) => id !== 'lista');
+// Raias e "é ou não é" têm dados e ordem próprios: ver raias-contraste.test.js.
+const forms = Object.entries(FORMS).filter(([id]) => !['lista', 'raias', 'contraste'].includes(id));
 const slides = forms.flatMap(([id, f]) => Array.from({ length: Math.min(6, f.max) - Math.max(2, f.min) + 1 }, (_, i) => make(id, Math.max(2, f.min) + i)));
 const deck = { title: 'Compras', lang: 'pt-BR', mode: 'read', slides: [{ id: 'c', type: 'cover', title: 'Do pedido ao pagamento', refs: [] }, ...slides] };
 

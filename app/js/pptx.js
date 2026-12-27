@@ -104,7 +104,7 @@ function shapeXml(ctx, el, id) {
   const nv = line ? 'p:nvCxnSpPr' : 'p:nvSpPr';
   const c = line ? '<p:cNvCxnSpPr/>' : '<p:cNvSpPr/>';
   const body = line ? '' : `<p:txBody>${bodyPr('middle')}<a:lstStyle/><a:p><a:endParaRPr lang="${ctx.lang}" dirty="0"/></a:p></p:txBody>`;
-  return `<${tag}><${nv}><p:cNvPr id="${id}" name="${line ? 'Filete' : free ? (el.icon ? `Figura ${esc(el.icon)}` : 'Figura') : 'Campo'} ${id}">${DECORATIVE}</p:cNvPr>${c}<p:nvPr/></${nv}>`
+  return `<${tag}><${nv}><p:cNvPr id="${id}" name="${line ? 'Filete' : free ? (el.icon ? `Figura ${esc(el.icon)}` : 'Figura') : 'Campo'} ${id}"${el.alt ? ` descr="${esc(el.alt)}"/>` : `>${DECORATIVE}</p:cNvPr>`}${c}<p:nvPr/></${nv}>`
     + `<p:spPr>${box(el)}${free ? freeform(el) : `<a:prstGeom prst="${el.shape === 'ellipse' ? 'ellipse' : line ? 'line' : 'rect'}"><a:avLst/></a:prstGeom>`}${el.fill ? solid(ctx, el.fill) : line ? '' : '<a:noFill/>'}${strokeXml(ctx, el.line, el.lineW || 0.75, el.dash, free)}</p:spPr>${body}</${tag}>`;
 }
 
@@ -415,9 +415,10 @@ export const MOTIONS = {
 const transitionXml = (pass) => TRANSITION.replaceAll('<p:fade/>', pass);
 const TRANSITION = '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"><p:transition spd="med" p14:dur="700"><p:fade/></p:transition></mc:Choice><mc:Fallback><p:transition spd="med"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>';
 const MAX_CLICKS = 4;
+const MAX_STEPS = 8; // nas raias, um clique por passo
 
 /**
- * Entradas por clique, na mesma ordem do filme. O título e a fonte já estão na tela; do quinto grupo em diante, tudo entra com o quarto.
+ * Entradas por clique, na mesma ordem do filme. O título e a fonte já estão na tela; do quinto grupo em diante, tudo entra com o quarto (nas raias, do nono em diante).
  * Impresso ou em PDF, o slide sai completo.
  */
 function timingXml(scene, ids, video, entry) {
@@ -453,8 +454,9 @@ function timingXml(scene, ids, video, entry) {
   }
   if (entry) {
     const beats = beatsOf(scene).filter((b) => !['title', 'source'].includes(b.kind)).map((b) => b.els.filter((el) => ids.has(el))).filter((els) => els.length);
-    const groups = beats.slice(0, MAX_CLICKS).map((els) => [els]);
-    for (const els of beats.slice(MAX_CLICKS)) groups.at(-1).push(els);
+    const most = scene.form === 'raias' ? MAX_STEPS : MAX_CLICKS;
+    const groups = beats.slice(0, most).map((els) => [els]);
+    for (const els of beats.slice(most)) groups.at(-1).push(els);
     for (const steps of groups) parts.push(group('indefinite', () => steps.flatMap((els, k) => els.map((el, i) => effect(el, k || i ? 'withEffect' : 'clickEffect', k * 400))).join('')));
   }
   if (!parts.length) return '';

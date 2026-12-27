@@ -1,6 +1,6 @@
 // Da leitura dos arquivos ao deck: primeiro a história (títulos), depois os corpos.
 // Com IA, por prompts; sem IA, por regras (heuristicDeck). Nada aqui toca a página.
-import { FORMS, ICON_NAMES } from './figures.js';
+import { FORMS, ICON_NAMES, lanesOf } from './figures.js';
 import { compactPower, formatNumber, findNumbers } from './numbers.js';
 import {
   norm, findBlock, findTable, resolveChart, resolveTable, tableFacts, isTimeColumn, seriesUnit, isMeasure, sumsUp, areAlternatives,
@@ -9,7 +9,7 @@ import {
 import { chooseFormat, approxMeasure, wrapText, joinPlaces } from './layout.js';
 import { getMode } from './config.js';
 import {
-  checkDeck, finiteVerb, wordCount, bodyWords, LIMITS, TITLE_WORDS, LEANS_ON_CONTEXT, POINTS_ELSEWHERE, isQuestion,
+  checkDeck, finiteVerb, wordCount, bodyWords, LIMITS, TITLE_WORDS, LEANS_ON_CONTEXT, POINTS_ELSEWHERE, isQuestion, writtenIn,
 } from './check.js';
 
 export const PROMPT_BYTES = 180_000;
@@ -308,12 +308,12 @@ const BODY_FIELDS = `Campos do corpo, conforme "type"
 - "table": "table" e, se ajudar, "takeaway".
 - "kpi": o primeiro item sai em destaque, por isso é o número do título; as parcelas dele vêm depois. "kpis" com 1 a 4 itens {"value":"R$ 1,2 milhão","label":"o que é medido","context":"comparação ou período"}.
 - "comparison": "columns" com 2 ou 3 {"title","items"}; os mesmos aspectos, na mesma ordem, em todas.
-- "process": "steps" com {"label","text"}, em ordem; em "label", a data ou o nome da etapa.
+- "process": "steps" com {"label","text"}, em ordem; em "label", a data ou o nome da etapa. Inclua "who" (área ou papel que executa) em todos os passos somente se o material disser quem executa cada um; se faltar em um, omita em todos.
 - "blocks": "blocks" com {"label","text"}; "label" tem de 1 a 4 palavras e resume o bloco. Use "bullets" só se o conteúdo for mesmo uma lista.
 - "closing": "bullets" com até 3 conclusões, em palavras novas, e "nextStep" com o próximo passo ou decisão que o material trouxer. Várias ações com data: separe por "; " em "nextStep", até 3, cada uma com verbo, responsável (se houver) e prazo. Não copie a tabela de outro slide nem repita o título em "nextStep". Se o material não trouxer próximo passo, omita.
 - "appendix": "table" ou "bullets".
 - "section" e "cover": nenhum corpo.
-- Em "process", "blocks" e "closing" pode vir "visual", a figura que explica a relação entre as ideias. Só quando a relação existe no material: "trilha" (passos), "ciclo" (o fim volta ao começo), "degraus" (evolução por níveis), "funil" (do todo ao essencial), "piramide" (hierarquia listada do topo à base), "base" (hierarquia listada da base ao topo, como a de Maslow), "mapa" (facetas de um tema), "virada" (dois estados, antes e depois), "tempo" (rótulos são datas), "iceberg" (a primeira ideia é visível, as outras estão por baixo), "espinha" (causas de um problema), "venn" (dois temas e, por último, o que têm em comum), "matriz" (quatro quadrantes, como SWOT), "arvore" (a primeira ideia comanda as outras), "cartoes" (ideias independentes). Na dúvida, omita. Com figura, "label" em 1 ou 2 palavras concretas e "text" com até 14 palavras.
+- Em "process", "blocks" e "closing" pode vir "visual", a figura que explica a relação entre as ideias. Só quando a relação existe no material: "trilha" (passos), "ciclo" (o fim volta ao começo), "degraus" (evolução por níveis), "funil" (do todo ao essencial), "piramide" (hierarquia listada do topo à base), "base" (hierarquia listada da base ao topo, como a de Maslow), "mapa" (facetas de um tema), "virada" (dois estados, antes e depois), "tempo" (rótulos são datas), "iceberg" (a primeira ideia é visível, as outras estão por baixo), "espinha" (causas de um problema), "venn" (dois temas e, por último, o que têm em comum), "matriz" (quatro quadrantes, como SWOT), "arvore" (a primeira ideia comanda as outras), "raias" (passos com "who", de 2 a 5 áreas), "contraste" (3 ou 4 blocos nesta ordem: o conceito e a definição, um exemplo, um caso parecido que não é e, se houver, o traço que decide), "cartoes" (ideias independentes). Use "contraste" só se o material trouxer a definição, um caso que é e um caso parecido que não é; se faltar um deles, não invente: use "cartoes". Na dúvida, omita. Com figura, "label" em 1 ou 2 palavras concretas e "text" com até 14 palavras.
 
 Gráficos
 - Você não copia valores: aponta a tabela e as colunas, e o aplicativo lê os dados. Use os nomes de coluna exatamente como estão no material.
@@ -427,6 +427,15 @@ function pairs(value) {
     return { label: str(v.label ?? v.title ?? v.name ?? v.heading), text: strings(v.text ?? v.description ?? v.body ?? v.content ?? v.items).join(' ') };
   }).filter((p) => p.label || p.text);
 }
+
+/** Passos: como os blocos, mais quem executa, quando o material diz. */
+function stepList(value) {
+  const owners = list(value).filter((v) => pairs([v]).length).map((v) => (v && typeof v === 'object' ? str(v.who ?? v.owner ?? v.responsavel) : ''));
+  return pairs(value).map((step, i) => (owners[i] ? { ...step, who: owners[i] } : step));
+}
+
+/** Responsáveis que já estavam no baralho: a pessoa os escreveu ou já passaram pela conferência. */
+const ownersIn = (deck) => list(deck.slides).flatMap((s) => list(s.steps)).map((s) => str(s?.who)).filter(Boolean);
 
 function calcList(value) {
   return list(value).filter((c) => c && typeof c === 'object' && (c.expr || c.formula)).map((c) => ({ text: str(c.text ?? c.value ?? c.result), expr: str(c.expr ?? c.formula).replace(/^=/, ''), note: str(c.note) })).filter((c) => c.text);
@@ -607,7 +616,13 @@ export function normalizeDeck(raw, opts = {}, sources = []) {
     if (slide.type !== 'cover' && slide.type !== 'section') {
       const bullets = strings(body.bullets ?? body.items ?? (typeof input.body === 'string' || Array.isArray(input.body) ? input.body : undefined));
       const blocks = pairs(body.blocks);
-      const steps = pairs(body.steps);
+      let steps = stepList(body.steps);
+      // Resposta de IA: responsável que não está nos arquivos derruba todos, porque meia raia ensina errado.
+      if (steps.some((s) => s.who) && (opts.answered === true || list(opts.answered).includes(id))) {
+        const strange = sources.length ? [...new Set(steps.map((s) => s.who).filter((who) => who && !writtenIn(who, sources, [input.userInput, ...list(opts.ownWho)].join(' . '))))] : [];
+        if (strange.length) gaps.push(`No slide "${title || id}", ${strange.map((w) => `"${w}"`).join(', ')} não ${strange.length > 1 ? 'aparecem' : 'aparece'} nos arquivos como quem faz o passo. Tirei os responsáveis de todos os passos; preencha "Quem faz" se souber.`);
+        if (strange.length || steps.some((s) => !s.who)) steps = steps.map(({ who, ...step }) => step);
+      }
       const columns = list(body.columns).filter((c) => c && typeof c === 'object').map((c) => ({ title: str(c.title ?? c.label ?? c.name), items: strings(c.items ?? c.bullets ?? c.text) })).filter((c) => c.title || c.items.length);
       const kpis = list(body.kpis).filter((k) => k && typeof k === 'object').map((k) => ({ value: str(k.value ?? k.number), label: str(k.label ?? k.title), context: str(k.context ?? k.note ?? k.text) })).filter((k) => k.value);
       const chart = normalizeChart(body.chart, sources, lang, fail);
@@ -679,7 +694,7 @@ function trimLive(deck) {
     while (bodyWords(slide) > LIMITS.live.wordsBlock) {
       const field = ['bullets', 'blocks', 'steps'].find((f) => (slide[f]?.length || 0) > 1);
       if (!field) break;
-      const text = (item) => (typeof item === 'string' ? item : [item.label, item.text].filter(Boolean).join(': '));
+      const text = (item) => (typeof item === 'string' ? item : [item.who, item.label, item.text].filter(Boolean).join(': '));
       let at = slide[field].length - 1;
       while (at >= 0 && findNumbers(text(slide[field][at]), deck.lang).some((n) => titleNumbers.includes(n.value))) at--;
       if (at < 0) break;
@@ -724,7 +739,7 @@ export async function storyline(ai, sources, opts = {}, hooks = {}) {
   for (const text of left) say(text);
   say('Lendo o material e escrevendo a história');
   const answer = await ask(ai, prompt, hooks.signal, (a) => answeredSlides(a).some((s) => str(s.title)));
-  let deck = normalizeDeck(answer, opts, sources);
+  let deck = normalizeDeck(answer, { ...opts, answered: true }, sources);
   deck.slides = deck.slides.map(titleOnly);
 
   // Uma segunda chamada, no máximo, para títulos que não afirmam nada, se repetem ou trazem número sem origem.
@@ -838,7 +853,7 @@ export async function bodies(ai, deck, sources, opts = {}, hooks = {}) {
     return { ...slide, ...excerptBody(slide, sources, opts, deck) };
   });
   const gaps = failed.map((s) => `Slide "${s.title}": a IA não devolveu o corpo, e o slide traz trechos do arquivo sem edição. Revise.`);
-  let result = normalizeDeck({ ...deck, slides: written, gaps: [...list(deck.gaps).filter((g) => !solved.has(norm(g))), ...gaps], moved: [...list(deck.moved), ...moved] }, opts, sources);
+  let result = normalizeDeck({ ...deck, slides: written, gaps: [...list(deck.gaps).filter((g) => !solved.has(norm(g))), ...gaps], moved: [...list(deck.moved), ...moved] }, { ...opts, answered: [...answers.keys()], ownWho: ownersIn(deck) }, sources);
 
   result = await repairBodies(ai, result, sources, opts, hooks, say);
   return result;
@@ -885,7 +900,7 @@ Devolva os slides inteiros de novo, com esses problemas resolvidos. Número sem 
   let best = deck;
   for (const [id, answer] of answers) {
     const original = deck.slides.find((s) => s.id === id);
-    const candidate = normalizeDeck({ ...best, slides: best.slides.map((s) => (s.id === id ? mergeBody({ id, type: s.type, title: s.title, kicker: s.kicker, refs: s.refs, proof: s.proof, userInput: s.userInput }, { calc: original.calc, ...answer }, sources, deck.lang) : s)) }, opts, sources);
+    const candidate = normalizeDeck({ ...best, slides: best.slides.map((s) => (s.id === id ? mergeBody({ id, type: s.type, title: s.title, kicker: s.kicker, refs: s.refs, proof: s.proof, userInput: s.userInput }, { calc: original.calc, ...answer }, sources, deck.lang) : s)) }, { ...opts, answered: [id] }, sources);
     if (count(candidate, id) < count(best, id)) best = candidate;
   }
   return best;
@@ -915,10 +930,11 @@ Atenda ao pedido e só a ele; mantenha o resto. Aqui, e só aqui, você pode mud
     userInput: [slide.userInput, wish].filter(Boolean).join('\n'),
   };
   if (['cover', 'section'].includes(slide.type)) return { ...slide, title: draft.title, userInput: draft.userInput };
-  const normalized = normalizeDeck({ ...deck, gaps: [], moved: [], slides: deck.slides.map((s) => (s.id === slideId ? draft : s)) }, { ...opts, thanks: false }, sources);
+  const normalized = normalizeDeck({ ...deck, gaps: [], moved: [], slides: deck.slides.map((s) => (s.id === slideId ? draft : s)) }, { ...opts, thanks: false, answered: [slideId], ownWho: ownersIn({ slides: [slide] }) }, sources);
   const revised = normalized.slides.find((s) => s.id === slideId);
   if (!hasBody(revised) && hasBody(slide)) throw new Error('A IA devolveu o slide sem conteúdo. O slide anterior foi mantido; tente pedir de outro jeito.');
   for (const text of normalized.gaps) hooks.onProgress?.(text);
+  for (const text of normalized.gaps.filter((g) => g.includes('como quem faz o passo'))) hooks.onGap?.(text); // esta fica registrada
   if (slide.visual) {
     // A figura escolhida fica, salvo se a resposta trouxer outra. Com outra quantidade de ideias, os desenhos já não casam.
     const size = (s) => list(s.blocks || s.steps || s.bullets || s.columns).length;
@@ -1265,6 +1281,11 @@ const NEXT_ACTIONS = /^(as |os |the |our |nossos |nossas |los |las )?(proxim[oa]
 /** Rótulo que o próprio autor escreveu na frase. */
 const ASKED = /^(decisao (pedida|solicitada|esperada)|proximo passo|decision (requested|needed)|next step|decision (solicitada|pedida)|proximo paso)\s*:/;
 const SPEAKER_NOTES = /^slide \d+, notas$/;
+// Cabeçalhos de uma tabela que descreve um fluxo: o passo, quem o faz e o número da ordem.
+const LANE_HEADS = [
+  /^(etapas?|passos?|fases?|steps?|stages?|pasos?)$/, /^(responsave(l|is)|areas?( responsave(l|is))?|setor(es)?|pape(l|is)|quem( faz| executa)?|owners?|roles?|departments?|responsables?)$/,
+  /^(n[ºo°.]?|no\.|#|ordem|seq(uencia)?\.?|numero|order|number|orden)$/,
+];
 const SOURCE_NOTE = /^(fontes?|sources?|fuentes?)\s*:/;
 
 /** Linha de ficha: um rótulo curto e o valor. O verbo decide depois se é ficha ou afirmação. */
@@ -1457,6 +1478,17 @@ export function heuristicDeck(sources, opts = {}) {
 
   // ---------- tabelas
 
+  /** Tabela que só diz o passo e quem o executa (e, no máximo, o número da ordem): raias. Qualquer coluna a mais fica na tabela, para nada sumir. */
+  const lanesTable = ({ columns, rows }) => {
+    if (opts.figures === 'none' || rows.length < 3 || rows.length > Math.max(limits.steps, mode === 'read' ? 8 : 0)) return null;
+    const kinds = columns.map((c) => LANE_HEADS.findIndex((re) => re.test(norm(c.name))));
+    const [step, who, order] = [0, 1, 2].map((k) => kinds.indexOf(k));
+    if (step < 0 || who < 0 || kinds.length !== (order < 0 ? 2 : 3) || kinds.includes(-1) || new Set(kinds).size !== kinds.length) return null;
+    if (order >= 0 && !rows.every((r, i) => Number(str(r[order]?.text).replace(/\D+$/, '')) === i + 1)) return null;
+    const steps = rows.map((r) => ({ label: str(r[step]?.text), text: '', who: str(r[who]?.text) }));
+    return steps.every((s) => s.label) && lanesOf(steps) ? steps : null;
+  };
+
   const ifRepeated = (idea, all) => (idea.other && all.some((s) => s.title === idea.title) ? { ...idea, ...idea.other } : idea);
   function tableSlides(section, block, siblings) {
     const { table } = block;
@@ -1467,6 +1499,11 @@ export function heuristicDeck(sources, opts = {}) {
     const sheet = sheetOf(block.loc);
     const kicker = upperFirst(sheet && section.headingLoc && sheet !== sheetOf(section.headingLoc) ? sheet : !named_(section) ? table.name || '' : section.heading || table.name || '');
     const common = { section, refs: [block.id], kicker };
+    const lanes = lanesTable(table);
+    if (lanes) {
+      const title = named_(section) ? section.heading : tableName || deckTitle;
+      return [{ ...common, type: 'process', title: siblings.some((s) => norm(s.title) === norm(title)) || norm(title) === norm(deckTitle) ? `${title} (${t.table})` : title, verbatim: 'heading', kicker: '', steps: lanes, notes: '' }];
+    }
     const timed = table.columns.some((_, i) => isTimeColumn(table, i, section.source.lang));
     // Tabela curta dentro de um texto é a tabela do autor: aparece inteira, com todas as colunas. Previsto contra realizado continua gráfico.
     const found = chartIdeas(block, section.source, lang, mode);

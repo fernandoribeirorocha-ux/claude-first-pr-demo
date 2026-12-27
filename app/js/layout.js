@@ -4,7 +4,7 @@ import {
   SLIDE, FONTS, FONT_WIDTHS, getTheme, getMode, contrast, mix,
 } from './config.js';
 import { resolveChart, resolveTable } from './data.js';
-import { drawFigure, itemIcons, placeArt } from './figures.js';
+import { drawFigure, itemIcons, ownerAsText, placeArt } from './figures.js';
 
 const PT = 72;
 const SLACK = 0.9; // R21: o texto precisa caber mesmo com 10% a menos de largura.
@@ -18,6 +18,7 @@ const STRINGS = {
     annex: 'tabela completa', inFile: 'o restante está no arquivo de origem', calc: 'Cálculos', highlight: 'Destaque', highest: 'Dados',
     table: (r, c) => `${r} linhas e ${c} colunas`, thanks: 'Obrigado', noData: 'sem dado', million: ' mi', billion: ' bi', thousand: ' mil', millions: 'milhões', billions: 'bilhões',
     chart: { bar: 'Gráfico de barras', column: 'Gráfico de colunas', line: 'Gráfico de linhas', pie: 'Gráfico de pizza', stacked: 'Gráfico de barras empilhadas' },
+    is: 'É', isNot: 'Não é', example: 'Exemplo', alike: 'Caso parecido', decides: 'O que decide', lanes: 'Quem faz cada passo', passes: (n) => (n === 1 ? '1 passagem entre áreas' : `${n} passagens entre áreas`),
     tableName: 'Tabela', forecastWords: /previs|projet|orçad|orcad|meta|forecast|estimad/i, dash: '–',
   },
   en: {
@@ -27,6 +28,7 @@ const STRINGS = {
     annex: 'full table', inFile: 'the rest is in the source file', calc: 'Calculations', highlight: 'Highlight', highest: 'Data',
     table: (r, c) => `${r} rows and ${c} columns`, thanks: 'Thank you', noData: 'no data', million: 'M', billion: 'B', thousand: 'K', millions: 'million', billions: 'billion',
     chart: { bar: 'Bar chart', column: 'Column chart', line: 'Line chart', pie: 'Pie chart', stacked: 'Stacked bar chart' },
+    is: 'Yes', isNot: 'No', example: 'Example', alike: 'Similar case', decides: 'What decides', lanes: 'Who does each step', passes: (n) => (n === 1 ? '1 handoff between areas' : `${n} handoffs between areas`),
     tableName: 'Table', forecastWords: /forecast|budget|target|plan|projected|estimate/i, dash: '–',
   },
   es: {
@@ -35,6 +37,7 @@ const STRINGS = {
     more: (n) => `y ${n} más`, of: (a, b) => `${a} de ${b} filas`, inAppendix: 'tabla completa en el anexo',
     annex: 'tabla completa', inFile: 'el resto está en el archivo de origen', calc: 'Cálculos', highlight: 'Destacado', highest: 'Datos',
     table: (r, c) => `${r} filas y ${c} columnas`, thanks: 'Gracias', noData: 'sin dato', million: ' M', billion: ' mil M', thousand: ' mil', millions: 'millones', billions: 'miles de millones',
+    is: 'Sí', isNot: 'No', example: 'Ejemplo', alike: 'Caso parecido', decides: 'Lo que decide', lanes: 'Quién hace cada paso', passes: (n) => (n === 1 ? '1 traspaso entre áreas' : `${n} traspasos entre áreas`),
     chart: { bar: 'Gráfico de barras', column: 'Gráfico de columnas', line: 'Gráfico de líneas', pie: 'Gráfico circular', stacked: 'Gráfico de barras apiladas' },
     tableName: 'Tabla', forecastWords: /previs|proyec|presup|meta|objetivo|forecast/i, dash: '–',
   },
@@ -438,6 +441,8 @@ class Stage {
     if (slide.calc?.length) {
       parts.push(`${S.calc}:\n${slide.calc.filter((c, i, all) => all.findIndex((o) => plain(o.text) === plain(c.text)) === i).map((c) => `- ${c.text} = ${c.expr}${c.note ? ` (${c.note})` : ''}`).join('\n')}`);
     }
+    // Passo com responsável: a explicação e o dono de cada um ficam nas notas, qualquer que seja o desenho.
+    if (!slide.blocks?.length && slide.steps?.some((s) => s.who)) parts.push(`${S.lanes}:\n${slide.steps.map((s, i) => `${i + 1}. ${[s.who, s.label, s.text].filter(Boolean).join(': ')}`).join('\n')}`);
     if (groups.length) parts.push(`${S.sources}:\n${groups.map((g) => `- ${g.name}${g.locs.length ? `, ${joinPlaces(g.locs)}` : ''}`).join('\n')}`);
     this.scene.notes = parts.join('\n\n');
     return this.scene;
@@ -454,7 +459,7 @@ function glueKeepingEdges(text) {
 // "Prazo: caiu 12%" vira rótulo e texto, para que toda lista ganhe a mesma estrutura.
 function itemsOf(slide) {
   if (slide.blocks?.length) return slide.blocks.map((b) => ({ label: b.label || '', text: b.text || '' }));
-  if (slide.steps?.length) return slide.steps.map((b) => ({ label: b.label || '', text: b.text || '' }));
+  if (slide.steps?.length) return slide.steps.map((b) => ({ label: b.label || '', text: b.text || '', ...(b.who ? { who: b.who } : {}) }));
   const bullets = (slide.bullets || []).filter(Boolean).map(String);
   // A frase que abre a lista ("São a exceção:") fica fora da comparação; as demais linhas têm todas rótulo ou nenhuma tem.
   const first = bullets.findLastIndex((b) => /:$/.test(b)) + 1;
@@ -897,12 +902,13 @@ function comparisonScene(shared, slide) {
 }
 
 function processScene(shared, slide) {
-  const steps = itemsOf(slide);
+  let steps = itemsOf(slide);
   const st = new Stage(shared, slide, 'process');
   const { C, M } = st;
   st.header();
   st.closers();
   if (steps.length && drawFigure(st, steps, { x: st.x, y: st.top, w: st.w, h: st.bottom - st.top }, FIGURE_TOOLS)) { st.footer(); return st.finish(); }
+  steps = ownerAsText(steps);
   const n = steps.length;
   const stairs = M.id !== 'live' && n >= 3 && n <= 6;
   // O primeiro degrau desce um pouco para não parecer sublinhado do título.

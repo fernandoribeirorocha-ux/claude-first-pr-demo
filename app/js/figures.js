@@ -26,6 +26,8 @@ export const FORMS = {
   venn: { name: 'Conjuntos (dois temas e o que têm em comum)', min: 3, max: 3 },
   matriz: { name: 'Matriz de quatro quadrantes', min: 4, max: 4 },
   arvore: { name: 'Árvore (a primeira ideia comanda as outras)', min: 3, max: 6 },
+  raias: { name: 'Raias (quem faz o quê)', min: 3, max: 8 },
+  contraste: { name: 'É ou não é (exemplo e caso parecido)', min: 3, max: 4 },
 };
 
 // ---------------------------------------------------------------- ícones
@@ -154,6 +156,8 @@ function candidates(st, items) {
   const labelled = items.every((i) => i.label);
   const short = items.every((i) => `${i.label} ${i.text}`.split(/\s+/).length <= 16);
   const out = [];
+  if (slide.type === 'blocks' && saysContrast(items)) out.push('contraste');
+  if (slide.type === 'process' && labelled && lanesOf(items)) out.push('raias');
   // Lista partida em dois slides: metade de um ciclo não é um ciclo.
   const whole = !/\(\d+\D+\d+\)$/.test(String(slide.title).trim());
   if (labelled && whole) {
@@ -184,12 +188,36 @@ function candidates(st, items) {
   return [...out, 'icones'];
 }
 
+/** Os responsáveis, na ordem em que aparecem, ou null: raias pedem todos os passos com dono e de 2 a 5 donos. */
+export function lanesOf(items) {
+  const key = (item) => plain(item.who).replace(/\s+/g, ' ').trim();
+  if (!items?.length || !items.every(key)) return null;
+  const names = new Map();
+  for (const item of items) if (!names.has(key(item))) names.set(key(item), String(item.who).trim());
+  const order = [...names.keys()];
+  return names.size >= 2 && names.size <= 5 ? { names: [...names.values()], row: items.map((i) => order.indexOf(key(i))) } : null;
+}
+
+/** Fora das raias, o dono do passo sem explicação aparece no lugar dela. */
+export const ownerAsText = (items) => items.map((i) => (i.who && !i.text ? { ...i, text: i.who } : i));
+
+const bare = (label) => plain(label).replace(/[^a-z0-9]+/g, ' ').trim();
+const IS = /^(exemplo|example|ejemplo)$/;
+const IS_NOT = /^(nao e|nao exemplo|contra ?exemplo|caso parecido|quase exemplo|non example|no es|contra ?ejemplo)$/;
+const DECIDES = /^(o que (os |as )?(decide|diferencia|distingue|separa)|(traco|criterio|sinal) que decide|criterio|what decides|(lo )?que decide)$/;
+/** O próprio autor nomeou o exemplo e o caso que não é; do texto corrido nada se deduz. */
+export const saysContrast = (items) => items?.length >= 3 && items.length <= 4 && Boolean(items[0].label) && !IS.test(bare(items[0].label))
+  && IS.test(bare(items[1].label)) && IS_NOT.test(bare(items[2].label)) && (!items[3] || DECIDES.test(bare(items[3].label)));
+/** Rótulo que o cabeçalho do painel já diz: não se repete como nome do caso. */
+export const saidByHeader = (label) => /^(exemplo|example|ejemplo|nao e|no es|caso parecido|o que decide|what decides|(lo )?que decide)$/.test(bare(label));
+
 /** Desenha as ideias numa figura. Devolve a forma usada, ou null se ficou a lista comum. */
 export function drawFigure(st, items, box, tools) {
   const { slide } = st;
   const wanted = slide.visual?.form;
   if (wanted === 'lista' || (!wanted && !st.figures)) return null;
   const icons = itemIcons(st, items);
+  const owned = ownerAsText(items);
   const list = [...(wanted && DRAW[wanted] ? [wanted] : []), ...candidates(st, items)];
   const { elements } = st.scene;
   for (const form of list) {
@@ -197,7 +225,7 @@ export function drawFigure(st, items, box, tools) {
     if (items.length < min || items.length > max) continue;
     const from = elements.length;
     const accent = tools.mentioned(slide.title, items.map((i) => i.label));
-    const fits = DRAW[form](st, items, box, { icons: evenIcons(st, form, icons), accent, ...tools }) !== false;
+    const fits = DRAW[form](st, form === 'raias' ? items : owned, box, { icons: evenIcons(st, form, icons), accent, ...tools }) !== false;
     st.group = undefined;
     const added = elements.slice(from);
     if (fits && added.every((e) => e.shape === 'path' || (!e.overflow && e.y + e.h <= box.y + box.h + 0.06 && e.x >= box.x - 0.02 && e.x + e.w <= box.x + box.w + 0.02))) {
@@ -591,6 +619,174 @@ const DRAW = {
       st.badge(icons[k + 1], x, kids, disc);
       idea(st, item, x, kids + disc + 0.18, cw, tall, fit);
     });
+    return true;
+  },
+
+  raias(st, items, box) {
+    const { C, M, S } = st;
+    const lanes = lanesOf(items);
+    if (!lanes || !items.every((i) => i.label)) return false;
+    const { names, row } = lanes;
+    const n = items.length;
+    const passes = row.filter((r, i) => i && r !== row[i - 1]).length;
+    const label = M.label.min;
+    const foot = passes ? st.need('0', 4, { size: label }).h + 0.2 : 0;
+    const tall = Math.min(1.45, (box.h - foot) / names.length);
+    // A caixa do passo leva número e nome; a letra é a maior em que todas cabem.
+    const widest = (text, size) => Math.max(...String(text).split(/\s+/).map((t) => st.measure(t, { font: st.theme.fonts.body, size, bold: true })));
+    const best = (texts, w, h, max) => {
+      for (let size = max; size >= label; size -= 1) if (texts.every((t) => widest(t, size) <= w * 0.94 && st.need(t, w, { size, bold: true }).h <= h)) return size;
+      return 0;
+    };
+    const words = items.map((i) => i.label);
+    const pad = n > 6 ? 0.05 : 0.12;
+    let plan = null;
+    for (const nw of [1.5, 1.6, 1.75, 2]) for (const gap of n > 6 ? [0.42, 0.32] : [0.6, 0.48, 0.38]) {
+      const cw = (box.w - nw - gap * n) / n;
+      const num = st.need('0', 1, { size: label, bold: true }).h;
+      const above = best(words, cw - 2 * pad, tall - 0.34 - num, M.body.size);
+      // Faixa baixa: o número sai para um disco na borda de cima da caixa, e o nome fica com a altura toda.
+      const [size, flat] = above ? [above, false] : [best(words, cw - 2 * pad, tall - 0.3, M.body.size), true];
+      const name = best(names, nw - 0.24, tall - 0.12, M.body.size);
+      if (size && name && (!plan || size + name * 0.1 > plan.size + plan.name * 0.1)) plan = { nw, gap, cw, num: flat ? 0 : num, size, name, flat };
+    }
+    if (!plan) return false;
+    const { nw, gap, cw, num, size, name, flat } = plan;
+    const strong = contrast(C.accent, C.bg) >= 4.5 ? C.accent : C.ink;
+    const top = box.y + Math.max(0, box.h - foot - tall * names.length) * 0.3;
+    const high = Math.min(tall - 0.1, 0.2 + num + Math.max(...words.map((t) => st.need(t, cw - 2 * pad, { size, bold: true }).h)));
+    const middle = (i) => top + (row[i] + 0.5) * tall;
+    const left = (i) => box.x + nw + gap / 2 + i * (cw + gap);
+    const tone = (r) => (r % 2 ? mix(C.panel, C.bg, 0.35) : C.panel);
+    st.group = 0;
+    names.forEach((who, r) => {
+      const band = st.rect(box.x, top + r * tall, box.w, tall, tone(r));
+      if (!r) band.alt = `${S.lanes}: ${items.map((item, i) => `${i + 1}. ${names[row[i]]}: ${item.label}`).join('; ')}.`;
+    });
+    names.forEach((who, r) => st.text(who, box.x + 0.18, top + r * tall + 0.05, nw - 0.24, tall - 0.1, { role: 'label', size: name, bold: true, color: C.ink, bg: tone(r), valign: 'middle' }));
+    items.forEach((item, i) => {
+      st.group = i;
+      const x = left(i);
+      const y = middle(i);
+      const across = i && row[i] !== row[i - 1];
+      if (i) {
+        // Passos vizinhos ocupam colunas vizinhas: a seta só anda no vão entre as duas.
+        const color = across ? C.accent : C.neutrals[0];
+        const [from, to, bend, start] = [x - gap + 0.03, x - 0.13, x - gap / 2 - 0.02, middle(i - 1)];
+        if (across) {
+          const up = Math.min(start, y);
+          const h = Math.abs(y - start);
+          const at = (px, py) => `${Math.round((px - from) * 1e4) / 100} ${Math.round((py - up) * 1e4) / 100}`;
+          st.path(`M${at(from, start)}L${at(bend, start)}L${at(bend, y)}L${at(to, y)}`, from, up, to - from, h, { line: color, lineW: 2.25 });
+          const [cy, d] = [(start + y) / 2, 0.12];
+          shapeAt(st, [[bend, cy - d], [bend + d, cy], [bend, cy + d], [bend - d, cy]], color).act = 'pulsa';
+        } else st.line(from, y, to - from, 0, color, 2.25);
+        arrowHead(st, x - 0.13, y, 0, 0.1, color);
+      }
+      Object.assign(st.rect(x, y - high / 2, cw, high, C.bg), { line: C.neutrals[0], lineW: 1 });
+      if (flat) {
+        const d = 0.3;
+        st.ellipse(x + 0.07, y - high / 2 - 0.1 - d / 2, d, d, C.accent);
+        const h = st.need('0', 1, { size: label, bold: true }).h;
+        st.text(String(i + 1), x + 0.07, y - high / 2 - 0.1 - h / 2, d, h, { role: 'label', size: label, bold: true, color: C.onAccent, bg: C.accent, align: 'center', valign: 'middle' });
+      } else st.text(String(i + 1), x + pad, y - high / 2 + 0.07, cw - 2 * pad, num, { role: 'label', size: label, bold: true, color: strong, bg: C.bg });
+      st.text(item.label, x + pad, y - high / 2 + (flat ? 0.1 : 0.07 + num), cw - 2 * pad, high - (flat ? 0.18 : 0.14 + num), { ...(flat ? { valign: 'middle' } : {}), role: 'label', size, bold: true, color: C.ink, bg: C.bg });
+    });
+    if (passes) {
+      const y = top + names.length * tall + 0.14;
+      const h = foot - 0.2;
+      shapeAt(st, [[box.x + 0.28, y + h / 2 - 0.1], [box.x + 0.38, y + h / 2], [box.x + 0.28, y + h / 2 + 0.1], [box.x + 0.18, y + h / 2]], C.accent);
+      st.text(S.passes(passes), box.x + 0.52, y, 6, h, { role: 'label', size: label, color: C.text });
+    }
+    return true;
+  },
+
+  contraste(st, items, box, { icons }) {
+    const { C, M, S } = st;
+    const [concept, ...cases] = items;
+    const trait = cases[2];
+    const gap = 0.45;
+    const pad = 0.28;
+    const cw = (box.w - gap) / 2;
+    const small = M.id === 'read' ? M.body.min : M.label.size;
+    const headH = Math.max(0.44, st.need('A', cw, { size: small, bold: true }).h);
+    const named = (item) => ({ label: saidByHeader(item.label) ? '' : item.label, text: item.text });
+    const shown = cases.slice(0, 2).map(named);
+    const rule = trait && named(trait);
+    const pics = items.map((_, i) => (icons[i]?.d ? icons[i] : null));
+    const tw = box.w * 0.7;
+    const sealW = Math.max(...[S.is, S.isNot].map((t) => st.measure(t, { font: st.theme.fonts.body, size: small, bold: true }))) * 1.08 + 0.12;
+    const headW = st.measure(S.decides, { font: st.theme.fonts.body, size: small, bold: true }) * 1.12 + 0.1;
+    const rw = tw - 2 * pad - headW - 0.2; // o título da etiqueta fica à esquerda do texto
+    const ruleHead = st.need(S.decides, headW, { size: small, bold: true }).h;
+    const discs = M.id === 'read' ? [0.84, 0.66, 0] : [1.05, 0.84, 0];
+    const measureAll = (size, disc) => {
+      const side = (i) => (pics[i] && disc ? disc + 0.25 : 0);
+      const need = (item, w) => (item.label ? st.need(item.label, w, { size, bold: true }).h + (item.text ? 0.06 : 0) : 0) + (item.text ? st.need(item.text, w, { size }).h : 0);
+      const word = (item, w) => `${item.label || ''} ${item.text || ''}`.split(/\s+/).every((t) => st.measure(t, { font: st.theme.fonts.body, size, bold: true }) <= w * 0.94);
+      const bw = box.w - 2 * pad - side(0);
+      const band = Math.max(side(0) ? disc : 0, need(concept, bw)) + 2 * 0.18;
+      const inner = [1, 2].map((i) => cw - 2 * pad - side(i));
+      const panel = headH + 0.16 + 0.2 + 0.24 + Math.max(...shown.map((item, k) => Math.max(side(k + 1) ? disc : 0, need(item, inner[k]))));
+      const foot = rule ? 0.24 + 0.3 + Math.max(ruleHead, need(rule, rw)) + 0.02 : 0;
+      const fits = word(concept, bw) && shown.every((item, k) => word(item, inner[k])) && (!rule || word(rule, rw)) && band + 0.2 + panel + foot <= box.h;
+      return { size, disc, side, need, band, bw, inner, panel, foot, fits };
+    };
+    let best = null;
+    const floor = M.figure || M.body.min;
+    for (const disc of discs) for (let size = M.body.max; size >= floor; size -= 1) {
+      const tried = measureAll(size, disc);
+      if (tried.fits) { if (!best || size >= best.size + 2) best = tried; break; }
+    }
+    if (!best) return false;
+    const { size, disc, side, need, band, bw, inner, foot } = best;
+    // A sobra vai para os painéis, até um limite; o resto fica embaixo.
+    const panel = Math.min(best.panel + 0.7, box.h - band - 0.2 - foot);
+    const put = (item, x, y, w, h, o) => idea(st, item, x, y, w, h, { size, need: (it) => need(it, w) }, o);
+
+    st.group = 0;
+    const ground = st.rect(box.x, box.y, box.w, band, C.panel);
+    const nameOf = (item, i) => [saidByHeader(item.label) ? '' : item.label, item.text].filter(Boolean).join(': ') || String(i);
+    ground.alt = `${concept.label || concept.text}. ${S.is}: ${nameOf(cases[0], 1)} ${S.isNot}: ${nameOf(cases[1], 2)}`;
+    if (side(0)) st.badge(pics[0], box.x + pad, box.y + (band - disc) / 2, disc, true);
+    put(concept, box.x + pad + side(0), box.y + 0.18, bw, band - 0.36, { bg: C.panel, valign: 'middle', strong: true });
+
+    const y = box.y + band + 0.2;
+    const seal = (x, yes) => {
+      const at = x + cw - pad - sealW - headH - 0.12;
+      const color = yes ? C.accent : C.ink;
+      st.ellipse(at, y + 0.16, headH, headH, color);
+      if (!yes) st.ellipse(at + 0.03, y + 0.19, headH - 0.06, headH - 0.06, C.bg); // anel: disco dentro de disco
+      const s = headH * 0.5;
+      st.path(yes ? 'M4 13L10 19L20 6' : 'M5 5L19 19M19 5L5 19', at + (headH - s) / 2, y + 0.16 + (headH - s) / 2, s, s, { vb: [24, 24], line: yes ? C.onAccent : C.ink, lineW: M.id === 'read' ? 2.75 : 3.5 });
+      st.text(yes ? S.is : S.isNot, at + headH + 0.12, y + 0.16, sealW, headH, { role: 'label', size: small, min: M.label.min, bold: true, color: contrast(color, C.bg) >= 4.5 ? color : C.ink, valign: 'middle' });
+    };
+    shown.forEach((item, k) => {
+      const x = box.x + k * (cw + gap);
+      st.group = k + 1;
+      Object.assign(st.rect(x, y, cw, panel, C.bg), k ? { line: C.neutrals[0], lineW: 1.75, dash: 'dash' } : { line: C.accent, lineW: 2.5 });
+      st.text(k ? S.alike : S.example, x + pad, y + 0.16, cw - 2 * pad - sealW - headH - 0.3, headH, { role: 'label', size: small, min: M.label.min, color: C.muted, valign: 'middle' });
+      const inY = y + 0.16 + headH + 0.2;
+      const room = panel - headH - 0.16 - 0.2 - 0.24;
+      if (side(k + 1)) st.badge(pics[k + 1], x + pad, inY, disc);
+      put(item, x + pad + side(k + 1), inY, inner[k], room, side(k + 1) && need(item, inner[k]) < disc ? { valign: 'middle' } : {});
+      if (!k) seal(x, true);
+    });
+    st.group = 3;
+    seal(box.x + cw + gap, false);
+    if (rule) {
+      const ty = y + panel + 0.24;
+      const th = foot - 0.24;
+      const tx = box.x + (box.w - tw) / 2;
+      const mid = ty + th / 2;
+      for (const [px, edge] of [[box.x + cw * 0.14, tx], [box.x + box.w - cw * 0.14, tx + tw]]) {
+        st.line(px, y + panel, 0, mid - y - panel, C.neutrals[0], 2);
+        st.line(Math.min(px, edge), mid, Math.abs(edge - px), 0, C.neutrals[0], 2);
+      }
+      st.rect(tx, ty, tw, th, C.panel);
+      st.text(S.decides, tx + pad, ty + 0.14, headW, th - 0.28, { role: 'label', size: small, min: M.label.min, bold: true, color: contrast(C.accent, C.panel) >= 4.5 ? C.accent : C.ink, bg: C.panel, valign: 'middle' });
+      put(rule, tx + pad + headW + 0.2, ty + 0.15, rw, th - 0.3, { bg: C.panel, valign: 'middle' });
+    }
     return true;
   },
 };

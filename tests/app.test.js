@@ -25,7 +25,8 @@ const MOCKS = {
   '/js/config.js': `
     export const THEMES = { claro: { name: 'Claro', colors: { bg: 'FFFFFF', ink: '111111', accent: '00625A' } },
                             palco: { name: 'Palco', colors: { bg: '111111', ink: 'FFFFFF', accent: 'FFB71B' } } };
-    export const DEFAULT_THEME = 'claro';`,
+    export const DEFAULT_THEME = 'claro';
+    export const getTheme = (id) => THEMES[id];`,
   '/js/media.js': `
     export const MEDIA_ACCEPT = 'image/png';
     export const readMedia = async () => null;
@@ -77,7 +78,8 @@ const MOCKS = {
     }`,
   '/js/figures.js': `
     export const FORMS = { lista: { name: 'Só texto', min: 1, max: 9 }, cartoes: { name: 'Cartões', min: 1, max: 6 } };
-    export const ICON_NAMES = { truck: 'Caminhão', coins: 'Moedas' };`,
+    export const ICON_NAMES = { truck: 'Caminhão', coins: 'Moedas' };
+    export const lanesOf = () => null;`,
   '/js/pptx.js': `
     export const MOTIONS = { none: { name: 'Nenhuma' }, fade: { name: 'Esmaecer' }, clicks: { name: 'Esmaecer', entry: 'fade' }, desenho: { name: 'Desenhar', entry: 'desenho' } };
     export const buildPptx = async (scenes) => new Blob(['PK' + scenes.length]);
