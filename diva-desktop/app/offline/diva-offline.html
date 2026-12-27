@@ -2186,7 +2186,17 @@ function leiturasEstudoHtml(c) {
     </div>${c.perguntas ? `<div class="panel stack"><span class="label">${esc(c.perguntasRot || "Para discutir")}</span><p>${esc(c.perguntas)}</p></div>` : ""}`;
 }
 /* Ao tocar uma gravação de estúdio, a leitura pela voz do sistema para, para as duas não se sobreporem. */
-document.addEventListener("play", e => { if (e.target && e.target.closest && e.target.closest(".grav-caso")) { try { pararTTS(); } catch (x) {} } }, true);
+document.addEventListener("play", e => { if (e.target && e.target.closest && e.target.closest(".grav-caso")) { try { pararTTS(); } catch (x) {} pararGrav(); } }, true);
+/* Um só tocador para as gravações da história e da fala: o segundo clique no mesmo painel pausa. */
+const GRAV = new Audio();
+function pararGrav() { if (!GRAV.paused) GRAV.pause(); }
+function tocarGrav(src) {
+  if (GRAV.getAttribute("src") === src && !GRAV.paused) return GRAV.pause();
+  try { pararTTS(); } catch (x) {}
+  document.querySelectorAll(".grav-caso audio").forEach(a => a.pause());
+  if (GRAV.getAttribute("src") !== src) GRAV.src = src;
+  GRAV.play().catch(() => {});
+}
 function renderBibDet(c) {
   const temRes = !!S.libRes[c.id];
   $("#v-biblioteca").innerHTML = `
@@ -2198,13 +2208,13 @@ function renderBibDet(c) {
           <h2>${esc(c.titulo)}</h2>
           <p><span class="esc">${esc(c.autores)}</span>${c.ano ? " · " + c.ano : ""} · ${esc(c.tema)}</p>
         </div>
-        <div class="panel stack">
+        <div class="panel stack"${c.leituras ? ` data-grav="audio/${esc(c.id)}-historia.mp3"` : ""}>
           <span class="label">A história</span>
           <p style="font-size:1.08rem;max-width:65ch">${esc(c.resumo)}</p>
           ${c.fatos.length ? `<span class="label">Fatos-chave</span>
           <ul class="fatos">${c.fatos.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
         </div>
-        <div class="panel stack">
+        <div class="panel stack"${c.leituras ? ` data-grav="audio/${esc(c.id)}-${c.id.startsWith("au-") ? "historia" : "fala"}.mp3"` : ""}>
           <div class="panel-head" style="margin:0"><span class="label">${esc(c.falaRot || "A fala para estudo")}</span></div>
           <p class="fala">${esc(c.fala)}</p>
           <p class="reconst">${c.escola === "treino" ? "Caso fictício escrito para estudo. Não retrata nenhuma pessoa real." : "Reconstrução didática feita a partir do caso publicado. Não é transcrição do original."}</p>
@@ -4677,7 +4687,7 @@ function injetarOuvir(raiz) {
     if (textoLegivel(el).length < 60) return;
     const b = document.createElement("button");
     b.type = "button"; b.className = "ouvir-btn"; b.dataset.a = "ouvir"; b.title = "Ouvir este texto"; b.setAttribute("aria-label", "Ouvir este texto"); b.innerHTML = ICO.som;
-    if (el.querySelector(".grav-caso")) { b.title = "Ouvir a gravação de estúdio"; b.setAttribute("aria-label", b.title); }
+    if (el.querySelector(".grav-caso") || el.dataset.grav) { b.title = "Ouvir a gravação de estúdio"; b.setAttribute("aria-label", b.title); }
     const cab = el.firstElementChild && el.firstElementChild.matches(".panel-head") ? el.firstElementChild : null;
     if (cab) { b.classList.add("inline"); cab.appendChild(b); } else { el.prepend(b); el.classList.add("com-ouvir"); }
   });
@@ -9663,7 +9673,9 @@ const A = {
   },
   ouvir(b) {
     const el = b.closest(".det, .bub, .panel"); if (!el) return;
-    /* No painel das leituras de estudo, o alto-falante toca a gravação de estúdio, não a voz do sistema. */
+    /* Painéis com gravação de estúdio tocam a gravação, não a voz do sistema. */
+    if (el.dataset.grav) { tocarGrav(el.dataset.grav); return; }
+    pararGrav();
     const grav = el.querySelector(".grav-caso audio");
     if (grav) { pararTTS(); if (grav.paused) { grav.scrollIntoView({ block: "nearest", behavior: "smooth" }); grav.play().catch(() => {}); } else grav.pause(); return; }
     if (TTS.alvo === el && TTS.estado === "tocando") return pausarTTS();
