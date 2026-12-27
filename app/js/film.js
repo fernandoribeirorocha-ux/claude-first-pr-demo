@@ -1,5 +1,6 @@
 // O filme da apresentação: um plano-sequência. Os slides ficam numa parede escura, a câmera viaja de um ao outro e a luz para
 // no que está sendo dito. Tudo é função do tempo: o mesmo quadro sai no player e no arquivo de vídeo.
+import { iconFor } from './figures.js';
 import { veilOf, coversPage } from './media.js';
 import { SLIDE, FONTS, FILM_THEMES, getTheme, isBleed } from './config.js';
 import { layoutDeck, approxMeasure } from './layout.js';
@@ -131,6 +132,22 @@ function creditsScene(deck, sources, theme) {
   };
 }
 
+/** Trailer: de um diagrama ficam a figura e os rótulos; as explicações ficam para o filme completo. */
+function shortFigures(deck) {
+  return { ...deck, slides: deck.slides.map((slide) => {
+    const key = { blocks: 'blocks', process: 'steps' }[slide.type];
+    const items = slide[key];
+    if (!items || items.length < 3 || slide.visual?.form === 'lista' || !items.every((i) => i.label)) return slide;
+    const icons = { ...slide.visual?.icons };
+    const used = new Set(Object.values(icons));
+    items.forEach((item, i) => {
+      const id = icons[i] ? null : [iconFor(item.label), iconFor(item.text)].find((x) => x && !used.has(x));
+      if (id) { icons[i] = id; used.add(id); }
+    });
+    return { ...slide, visual: { ...slide.visual, icons }, [key]: items.map((i) => ({ ...i, text: '' })) };
+  }) };
+}
+
 /**
  * Prepara o filme. opts: { style, cut, media: Map(slideId -> { kind, el }), still } ; still = sem viagem de câmera.
  */
@@ -141,7 +158,7 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
   const lively = cinema || board; // câmera ativa, números que contam
   const theme = cinema ? FILM_THEMES[`filme-${options.theme}`] || FILM_THEMES['filme-petroleo'] : board ? FILM_THEMES[`quadro-${options.theme}`] || FILM_THEMES['quadro-petroleo'] : getTheme(options.theme);
   const measure = canvasMeasure();
-  const scenes = layoutDeck(deck, sources, { ...options, theme: theme.id, mode: 'filme' }, measure).filter((s) => !s.error);
+  const scenes = layoutDeck(cut === 'trailer' && options.figures === 'auto' ? shortFigures(deck) : deck, sources, { ...options, theme: theme.id, mode: 'filme' }, measure).filter((s) => !s.error);
   const credits = creditsScene(deck, sources, theme);
   if (credits) scenes.push(credits);
 
@@ -156,10 +173,11 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     if (cut === 'trailer') {
       // Trailer: o título e a prova dele. O resto fica para o filme completo.
       const proof = beats.find((b) => b.kind === 'chart') || beats.find((b) => b.kind !== 'title' && b.kind !== 'source');
-      const keep = scene.type === 'closing' && total > 45 ? [beats[0], beats.findLast((b) => b.kind !== 'source')] : ['cover', 'closing', 'credits'].includes(scene.type) ? beats : keepsBody && proof ? [beats[0], proof] : beats.slice(0, 1);
+      const figure = (scene.form || scene.type === 'comparison') && total <= 34; // meia comparação não compara
+      const keep = figure && scene.type !== 'closing' ? beats : scene.type === 'closing' && total > 45 ? [beats[0], beats.findLast((b) => b.kind !== 'source')] : ['cover', 'closing', 'credits'].includes(scene.type) ? beats : keepsBody && proof ? [beats[0], proof] : beats.slice(0, 1);
       beats = keep.filter((b) => b.kind !== 'source');
     }
-    return { scene, beats, visual, titleOnly: beats.length === 1, slide: slideOf.get(scene.slideId), media: media.get(scene.slideId), veil: media.has(scene.slideId) ? veilOf(scene, media.get(scene.slideId).tones) : null };
+    return { scene, beats, visual, brief: cut === 'trailer' && Boolean(scene.form) && scene.type !== 'closing', titleOnly: beats.length === 1, slide: slideOf.get(scene.slideId), media: media.get(scene.slideId), veil: media.has(scene.slideId) ? veilOf(scene, media.get(scene.slideId).tones) : null };
   });
   if (cut === 'trailer') {
     // Continuação de tabela e divisória não cabem num trailer; o anexo também não.
@@ -241,7 +259,7 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
       beat.focus = (chart && chartFocus(chart.el, chart)) || (k === 0 ? ink : boxOf(others.length ? others : beat.els));
       if (shot.card) beat.focus = { x: W * 0.2, y: H * 0.4, w: W * 0.6, h: H * 0.2 };
       cues.push({ t: beat.at, type: beat.kind === 'title' ? (scene.type === 'cover' ? 'opening' : 'title') : beat.kind, strong: beat.kind === 'chart' });
-      const quiet = beat.kind === 'source' ? 0.3 : beat.kind === 'chart' ? (cut === 'trailer' ? 2.8 : 3.4) : beat.kind === 'table' ? Math.min(9, 2.2 + beat.words * 0.12) : Math.max(1.4, read(beat.words, cut === 'trailer'));
+      const quiet = beat.kind === 'source' ? 0.3 : beat.kind === 'chart' ? (cut === 'trailer' ? 2.8 : 3.4) : beat.kind === 'table' ? Math.min(9, 2.2 + beat.words * 0.12) : shot.brief && k ? Math.max(k === beats.length - 1 ? 1.4 : 0.9, read(beat.words, true) - 0.5) : Math.max(1.4, read(beat.words, cut === 'trailer'));
       at = beat.at + Math.max(quiet, counted >= 0 ? beat.dur + 0.1 : beat.dur * 0.8);
       if (k === 0 && close !== full && beats.length > 1) {
         keys.push({ t: at, dur: TICK * 3, ...full, kind: 'pull' });

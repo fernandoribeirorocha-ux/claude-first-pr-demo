@@ -99,3 +99,20 @@ test('todos os movimentos geram arquivo íntegro, com os desenhos editáveis', a
     assert.ok((xml.match(/nodeType="clickEffect"/g) || []).length <= 4);
   }
 });
+
+test('no filme, o completo mostra o texto e o trailer mostra o diagrama inteiro com os rótulos', async () => {
+  const { prepareFilm } = await import('../app/js/film.js');
+  const small = { ...deck, slides: [deck.slides[0], make('ciclo', 4), make('funil', 3), make('', 4, 'process')] };
+  for (const style of ['quadro', 'cinema', 'sobrio']) {
+    const options = { theme: 'petroleo', mode: 'read', figures: 'auto' };
+    const [full, short] = [await prepareFilm(small, [], options, { style }), await prepareFilm(small, [], options, { style, cut: 'trailer' })];
+    const said = (shot) => shot.beats.flatMap((b) => b.els).filter((e) => e.paras).flatMap((e) => e.paras.flatMap((p) => p.runs.map((r) => r.text))).join(' ');
+    assert.ok(said(full.shots[1]).includes(WORDS[0][1]));
+    assert.ok(!said(short.shots[1]).includes(WORDS[0][1]));
+    short.shots.slice(1).forEach((shot, i) => {
+      assert.equal(shot.beats.filter((b) => b.kind === 'item').length, [4, 3, 4][i], `${style} ${i}`);
+      assert.ok(shot.beats.filter((b) => b.kind === 'item').every((b) => b.els.some((e) => e.icon)), `${style} ${i}`);
+    });
+    assert.ok(short.duration < full.duration);
+  }
+});
