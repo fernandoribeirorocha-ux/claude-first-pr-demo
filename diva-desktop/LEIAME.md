@@ -48,3 +48,9 @@ Para atualizar o modo offline, salve a versão nova da demonstração em `app/of
 - O login pelo Google pode ser recusado dentro de aplicativos; o login por e-mail funciona.
 - O ditado por voz do navegador não funciona dentro do Electron; o ditado do Windows (Windows + H) funciona.
 - As vozes "naturais" do Microsoft Edge não existem no Electron; a leitura em voz alta usa as vozes instaladas no Windows.
+
+## Voz no Mac
+
+No modo offline, o app de Mac lê em voz alta com as vozes do próprio macOS, pelo comando `say`. Assim ele alcança as vozes Premium, que soam bem mais naturais. Para baixar a melhor voz em português: Ajustes do Sistema > Acessibilidade > Conteúdo Falado (no macOS mais novo, Leitura e Fala) > Voz do Sistema > Gerenciar Vozes > Português (Brasil) > Luciana (Premium). Depois feche e abra o Divã. Sem a voz Premium, o app usa a Luciana comum e mostra essa dica no player.
+
+Nomes de autores e termos em inglês (Winnicott, Klein, setting, holding etc.) recebem uma grafia fonética só na hora da leitura, para a voz não os pronunciar como palavras em português.

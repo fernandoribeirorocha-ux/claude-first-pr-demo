@@ -4459,6 +4459,33 @@ async function guardarNaSessao() {
 }
 
 /* ---------- Ouvir: leitura em voz alta ---------- */
+/* App de computador no Mac: a leitura usa as vozes do próprio macOS (inclusive Premium) pelo processo principal.
+   Fora do app, window.divaVoz não existe e nada muda. */
+if (window.divaVoz) (() => {
+  let vozes = [], fila = [], atual = null;
+  const ev = new EventTarget();
+  const disparar = (u, tipo, extra) => { const e = Object.assign(new Event(tipo), extra || {}); try { if (typeof u["on" + tipo] === "function") u["on" + tipo](e); } catch (x) {} try { u.dispatchEvent(e); } catch (x) {} };
+  async function proxima() {
+    const u = fila.shift(); if (!u) { atual = null; return; }
+    atual = u; disparar(u, "start");
+    let r = "erro"; try { r = await divaVoz.falar({ texto: u.text, voz: u.voice ? u.voice.name : "", wpm: 150 * (Number(u.rate) || 1) }); } catch (x) {}
+    if (atual !== u) return;
+    atual = null; disparar(u, r === "fim" ? "end" : "error", r === "fim" ? {} : { error: "synthesis-failed" }); proxima();
+  }
+  const S = {
+    get speaking() { return !!atual; }, get pending() { return fila.length > 0; }, get paused() { return false; },
+    getVoices: () => vozes.slice(),
+    speak(u) { fila.push(u); if (!atual) proxima(); },
+    cancel() { const a = atual; fila = []; atual = null; divaVoz.parar(); if (a) disparar(a, "error", { error: "interrupted" }); },
+    pause() { this.cancel(); }, resume() {},
+    addEventListener: (t, f) => ev.addEventListener(t, f), removeEventListener: (t, f) => ev.removeEventListener(t, f)
+  };
+  class Fala extends EventTarget { constructor(t) { super(); this.text = String(t || ""); this.lang = "pt-BR"; this.voice = null; this.rate = 1; this.pitch = 1; this.volume = 1; } }
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, get: () => S });
+  window.SpeechSynthesisUtterance = Fala;
+  window.DIVA_VOZ_MAC = true;
+  divaVoz.lista().then(l => { vozes = (l || []).map(v => ({ name: v.name, lang: v.lang, voiceURI: v.name, localService: true, default: false })); ev.dispatchEvent(new Event("voiceschanged")); }).catch(() => {});
+})();
 const TTS = { ok: typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined", fila: [], i: 0, estado: "parado", alvo: null, rot: "", tok: 0, sel: "" };
 const PREF_VOZ = "cinco-escutas:voz";
 TTS.pref = (() => { try { return { rate: 1.25, voz: "", auto: false, ...JSON.parse(localStorage.getItem(PREF_VOZ) || "{}") }; } catch (e) { return { rate: 1.25, voz: "", auto: false }; } })();
@@ -4505,7 +4532,7 @@ const ICO = {
 /* Qualidade da voz: neurais do Edge ("Online (Natural)") > Google > demais (Daniel e Maria são sintéticas antigas). */
 function notaVoz(v) {
   const n = v.name || "";
-  return (/natural|neural|online/i.test(n) ? 300 : /google/i.test(n) ? 200 : /premium|enhanced|aprimorad|siri/i.test(n) ? 150 : 0) + (/br/i.test(v.lang) ? 50 : 0) + (/francisca/i.test(n) ? 15 : /thalita|antonio|luciana|felipe|camila|vit[oó]ria/i.test(n) ? 10 : 0);
+  return (/natural|neural|online/i.test(n) ? 300 : /google/i.test(n) ? 200 : /premium/i.test(n) ? 170 : /enhanced|aprimorad|melhorad|siri/i.test(n) ? 150 : 0) + (/br/i.test(v.lang) ? 50 : 0) + (/francisca/i.test(n) ? 15 : /thalita|antonio|luciana|felipe|camila|vit[oó]ria/i.test(n) ? 10 : 0);
 }
 const vozBoa = v => !!v && notaVoz(v) >= 150;
 const familiaVoz = v => !v ? 0 : /natural|neural|online/i.test(v.name) ? 2 : /google/i.test(v.name) ? 1 : 0;
@@ -4529,6 +4556,10 @@ const limparFala = t => String(t || "")
   .replace(/\[(M?\d+)\]/g, "").replace(/[*_#>`↗→←•]+/g, " ")
   .replace(/\bS-0*(\d+)\b/g, "sessão $1").replace(/\bCT-0*(\d+)\b/g, "contratransferência $1").replace(/\bT-0*(\d+)\b/g, "treino $1").replace(/\bP-0*(\d+)\b/g, "paciente $1")
   .replace(/\s+·\s+/g, ", ").replace(/\bex\.:?\s/gi, "por exemplo, ").replace(/\bobs\.:?\s/gi, "observação: ").replace(/(\d)\s?×/g, "$1 vezes")
+  .replace(/\bWinnicott/g, "Uínicot").replace(/\b([Ff])reud/g, (m, f) => f === "F" ? "Fróid" : "fróid").replace(/\bKlein/g, "Cláin").replace(/\bkleinian/g, "cláinian")
+  .replace(/\bLacan\b/g, "Lacã").replace(/\bBion\b/g, "Bíon").replace(/\bKohut\b/g, "Côut").replace(/\bFerenczi\b/g, "Ferêntsi").replace(/\bSchreber\b/g, "Xrêber")
+  .replace(/\bself\b/gi, "sélf").replace(/\bsetting\b/gi, "séting").replace(/\bholding\b/gi, "rôldin").replace(/\bhandling\b/gi, "rêndlin").replace(/\binsight\b/gi, "ínsait")
+  .replace(/\bacting out\b/gi, "éctin áut").replace(/\brêverie\b/gi, "reverrí").replace(/\bréverie\b/gi, "reverrí")
   .replace(/\s+/g, " ").trim();
 /* Vozes naturais leem trechos longos sem engasgar; a do Google corta depois de uns 15 segundos, então vai em trechos menores. */
 const limiteTrecho = () => { const v = vozBase(); return !v ? 300 : /natural|neural|online/i.test(v.name) ? 700 : /google/i.test(v.name) ? 220 : 400; };
@@ -4673,7 +4704,7 @@ function cfgVozHtml() {
       <label class="pl-auto" style="margin-left:0" title="Pacientes, supervisor, Mesa, tour e leituras passam a usar esta voz"><input type="checkbox" id="tts-unica" ${TTS.pref.unica ? "checked" : ""}> Esta voz em todas as falas</label>
       ${boas.length > 1 && !TTS.pref.unica ? `<label class="pl-auto" style="margin-left:0"><input type="checkbox" id="tts-variar" ${TTS.pref.variar !== false ? "checked" : ""}> Uma voz por autor</label>` : ""}
       <label class="pl-auto"><input type="checkbox" id="tts-auto" ${TTS.pref.auto ? "checked" : ""}> Ler respostas novas</label>
-      ${vozBoa(atual) ? "" : `<p class="pl-dica">Este navegador só tem vozes sintéticas em português. Para vozes naturais, bem melhores, abra o app no Microsoft Edge (atalho "Divã Psicanalítico · vozes naturais").</p>`}`;
+      ${vozBoa(atual) ? "" : window.DIVA_VOZ_MAC ? `<p class="pl-dica">Para uma voz bem mais natural, baixe a <b>Luciana (Premium)</b>: Ajustes do Sistema, Acessibilidade, Conteúdo Falado (no macOS mais novo, Leitura e Fala), Voz do Sistema, Gerenciar Vozes, Português (Brasil). Depois feche e abra o Divã.</p>` : `<p class="pl-dica">Este navegador só tem vozes sintéticas em português. Para vozes naturais, bem melhores, abra o app no Microsoft Edge (atalho "Divã Psicanalítico · vozes naturais").</p>`}`;
 }
 function playerHtml() {
   const vs = vozesPt();
@@ -6140,7 +6171,7 @@ function labVozHtml() {
   const vEx = vozPaciente(casoSim()), vel = velPac(vEx);
   return `<details class="dobra lab-voz" ${S.sim.labAberto ? "open" : ""}><summary data-a="sim-lab">Ajustar a voz do paciente</summary><div class="dentro stack">
     ${TTS.pref.unica ? `<p class="passo-dica">"Esta voz em todas as falas" está ligada no player: pacientes e supervisor usam ${esc(vozBase() ? nomeVoz(vozBase()) : "a voz padrão")}. Para escolher vozes por gênero aqui, desligue essa opção no player.</p>` : ""}
-    ${!melhor || familiaVoz(melhor) === 0 ? `<p class="cuidado">Este navegador só tem vozes sintéticas antigas, que nunca soam como uma pessoa. Para voz humana, abra o app no <b>Microsoft Edge</b>, que traz as vozes Natural (Francisca, Antonio, Thalita), ou no Chrome, com a voz do Google.</p>` : ""}
+    ${window.DIVA_VOZ_MAC && !vozBoa(melhor) ? `<p class="cuidado">Para uma voz bem mais natural, baixe a <b>Luciana (Premium)</b>: Ajustes do Sistema, Acessibilidade, Conteúdo Falado (no macOS mais novo, Leitura e Fala), Voz do Sistema, Gerenciar Vozes, Português (Brasil). Depois feche e abra o Divã.</p>` : !window.DIVA_VOZ_MAC && (!melhor || familiaVoz(melhor) === 0) ? `<p class="cuidado">Este navegador só tem vozes sintéticas antigas, que nunca soam como uma pessoa. Para voz humana, abra o app no <b>Microsoft Edge</b>, que traz as vozes Natural (Francisca, Antonio, Thalita), ou no Chrome, com a voz do Google.</p>` : ""}
     <div class="cria-grid">
       <div class="field"><label for="pv-vozF">Voz para pacientes mulheres</label><select id="pv-vozF">${opc(P.vozF)}</select></div>
       <div class="field"><label for="pv-vozM">Voz para pacientes homens</label><select id="pv-vozM">${opc(P.vozM)}</select></div>

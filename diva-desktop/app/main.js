@@ -107,6 +107,34 @@ function montarMenu() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
+// Vozes do próprio macOS pelo comando "say". Ele alcança as vozes Premium e Melhoradas baixadas no Mac,
+// que o motor de voz do Chromium nem sempre oferece. Só o modo offline (arquivo local) usa esta ponte.
+const { execFile, spawn } = require("child_process");
+const SAY = process.env.DIVA_SAY || "/usr/bin/say";
+const VOZ_NATIVA = process.platform === "darwin" || !!process.env.DIVA_SAY;
+let falaAtual = null;
+function pararFala() { if (falaAtual) { try { falaAtual.kill(); } catch (e) {} falaAtual = null; } }
+function registrarVozNativa() {
+  ipcMain.on("voz:disponivel", ev => { ev.returnValue = VOZ_NATIVA; });
+  if (!VOZ_NATIVA) return;
+  ipcMain.handle("voz:lista", () => new Promise(r => execFile(SAY, ["-v", "?"], { timeout: 8000 }, (e, out) => r(e ? [] : String(out).split("\n")
+    .map(l => l.match(/^(.+?)\s+([a-z]{2,3}_[A-Z0-9]{2,3})\s+#/)).filter(Boolean).map(m => ({ name: m[1].trim(), lang: m[2].replace("_", "-") }))))));
+  ipcMain.handle("voz:falar", (ev, o) => new Promise(r => {
+    pararFala();
+    const args = [];
+    if (o && o.voz) args.push("-v", String(o.voz));
+    if (o && o.wpm) args.push("-r", String(Math.round(Math.min(400, Math.max(90, o.wpm)))));
+    const p = spawn(SAY, args, { stdio: ["pipe", "ignore", "ignore"] });
+    falaAtual = p;
+    p.on("error", () => r("erro"));
+    p.on("close", code => { if (falaAtual === p) falaAtual = null; r(code === 0 ? "fim" : "interrompido"); });
+    p.stdin.on("error", () => {});
+    p.stdin.end(String((o && o.texto) || "").slice(0, 5000));
+  }));
+  ipcMain.handle("voz:parar", () => { pararFala(); });
+  app.on("before-quit", pararFala);
+}
+
   app.on("second-instance", () => { if (janela) { if (janela.isMinimized()) janela.restore(); janela.focus(); } });
   app.whenReady().then(() => {
     // Sem a marca "Electron" no agente do navegador, as páginas de login tratam a janela como um navegador comum.
@@ -119,6 +147,7 @@ else {
     ipcMain.handle("diva:abrir", (ev, modo) => abrir(["completo", "offline", "inicio"].includes(modo) ? modo : "inicio"));
     ipcMain.handle("diva:externo", (ev, qual) => { if (qual === "apresentacao") shell.openExternal(URL_APRESENTACAO); });
     ipcMain.handle("diva:ultimoModo", () => lerPref().ultimoModo || "");
+    registrarVozNativa();
     montarMenu();
     criarJanela();
     app.on("activate", () => { if (!janela) criarJanela(); });
