@@ -20,6 +20,18 @@ Aplicativo de desktop (Electron) com dois modos:
    `xattr -cr "/Applications/Diva Psicanalitico.app" && codesign --force --deep --sign - "/Applications/Diva Psicanalitico.app"`
 4. Abra o app pela pasta Aplicativos ou pelo Launchpad.
 
+## Assinar para Mac (instalação sem Terminal)
+
+Com a conta do Apple Developer Program, o app pode ser assinado e notarizado pela Apple. Assim ele abre com dois cliques, sem o passo no Terminal.
+
+1. No Mac, instale as ferramentas de linha de comando da Apple: `xcode-select --install`.
+2. Em developer.apple.com, vá em Certificates e crie um certificado **Developer ID Application**. Baixe-o e dê dois cliques para instalá-lo no Acesso às Chaves.
+3. Em appleid.apple.com, crie uma **senha de app** para a notarização.
+4. Anote o seu **Team ID** (developer.apple.com, em Membership).
+5. Na pasta `diva-desktop`, rode `npm install`, defina `APPLE_ID`, `APPLE_APP_PASSWORD` e `APPLE_TEAM_ID` no Terminal e rode `npm run assinar:mac`.
+
+O script gera as versões Apple M e Intel já assinadas e notarizadas em `dist/`. As credenciais ficam só no Terminal.
+
 ## Gerar de novo
 
 ```

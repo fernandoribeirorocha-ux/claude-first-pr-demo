@@ -32,14 +32,14 @@ button.modo.principal p{color:var(--accent-ink);opacity:.86}
 
 /* Abertura: uma fala, cinco leituras */
 #abertura{position:fixed;inset:0;z-index:10;background:var(--bg);display:grid;place-items:center;overflow:hidden;cursor:pointer}
-#abertura.saindo{animation:ab-sai .8s cubic-bezier(.4,0,1,1) forwards}
+#abertura.saindo{animation:ab-sai .5s cubic-bezier(.4,0,1,1) forwards}
 #abertura .palco{position:relative;width:1px;height:1px}
 #abertura .c{position:absolute;left:-42px;top:-42px;width:84px;height:84px;border-radius:50%;opacity:0;mix-blend-mode:multiply;
   transform:translate(var(--x0),var(--y0)) scale(.6);
-  animation:ab-entra .4s cubic-bezier(0,0,.2,1) calc(.25s + var(--i)*.1s) forwards, ab-junta 1.5s cubic-bezier(.3,0,.1,1) 1.6s forwards}
+  animation:ab-entra .4s cubic-bezier(0,0,.2,1) calc(.1s + var(--i)*.07s) forwards, ab-junta .9s cubic-bezier(.3,0,.1,1) .95s forwards}
 @media (prefers-color-scheme:dark){#abertura .c{mix-blend-mode:screen}}
-#abertura .c span{position:absolute;top:96px;left:50%;transform:translateX(-50%);font:500 .95rem/1 Georgia,"Times New Roman",serif;color:var(--muted);white-space:nowrap;animation:ab-some .35s ease-in 1.4s forwards}
-#abertura .titulo{position:absolute;left:50%;top:50%;width:min(92vw,720px);transform:translate(-50%,10px);text-align:center;opacity:0;animation:ab-titulo .7s cubic-bezier(0,0,.2,1) 3.4s forwards}
+#abertura .c span{position:absolute;top:96px;left:50%;transform:translateX(-50%);font:500 .95rem/1 Georgia,"Times New Roman",serif;color:var(--muted);white-space:nowrap;animation:ab-some .25s ease-in .8s forwards}
+#abertura .titulo{position:absolute;left:50%;top:50%;width:min(92vw,720px);transform:translate(-50%,10px);text-align:center;opacity:0;animation:ab-titulo .5s cubic-bezier(0,0,.2,1) 1.95s forwards}
 #abertura .titulo b{display:block;font:500 clamp(2.2rem,4vw + 1rem,3.4rem)/1.05 Georgia,"Times New Roman",serif}
 #abertura .titulo i{display:block;margin-top:10px;color:var(--accent);font:italic 400 clamp(1.2rem,1.5vw + .8rem,1.6rem)/1.2 Georgia,"Times New Roman",serif}
 #pular{all:unset;position:fixed;right:22px;bottom:20px;z-index:11;padding:10px 16px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:.9rem;cursor:pointer}
@@ -110,7 +110,7 @@ if (d) d.ultimoModo().then(m => { if (m === "completo" || m === "offline") { con
     document.querySelector("main").inert = false;
     pular.remove();
     const foco = document.querySelector("#ultimo:not([hidden])") ? null : document.getElementById("completo");
-    if (rapido) tira(); else { ab.classList.add("saindo"); setTimeout(tira, 820); }
+    if (rapido) tira(); else { ab.classList.add("saindo"); setTimeout(tira, 520); }
     if (foco) foco.focus();
     document.removeEventListener("keydown", tecla);
   };
@@ -120,7 +120,7 @@ if (d) d.ultimoModo().then(m => { if (m === "completo" || m === "offline") { con
   pular.addEventListener("click", () => encerra(true));
   pular.focus();
   const reduz = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  setTimeout(() => encerra(false), reduz ? 1500 : 6400);
+  setTimeout(() => encerra(false), reduz ? 1200 : 3500);
 })();
 </script>
 </body>
