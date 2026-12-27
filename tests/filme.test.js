@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { layoutDeck } from '../app/js/layout.js';
 import { beatsOf, textOf } from '../app/js/beats.js';
-import { prepareFilm, faintest } from '../app/js/film.js';
+import { prepareFilm, faintest, readable } from '../app/js/film.js';
 import { readingLine, recallPlan, recallScene, withRecalls } from '../app/js/lesson.js';
 import { buildPptx, auditPptx } from '../app/js/pptx.js';
 import { veilOf } from '../app/js/media.js';
@@ -431,4 +431,11 @@ test('pausa para lembrar: onde entra, o que esconde e o que nunca esconde', asyn
   assert.match(await xml(`ppt/slides/slide${at + 1}.xml`), /Resposta 1 de 2: Pagamento/);
   assert.match(await xml(`ppt/notesSlides/notesSlide${at}.xml`), /Resposta: Pagamento/);
   assert.equal(JSON.stringify([aula, scenes]), before, 'o deck e as cenas não mudam');
+});
+
+test('número dentro da parte que baixou no empilhado continua legível em todo estilo', () => {
+  for (const [id, theme] of Object.entries(FILM_THEMES)) for (const color of [...theme.colors.neutrals, theme.colors.accent]) {
+    const under = mix(color, theme.colors.bg, 0.45);
+    assert.ok(contrast(readable(under, theme.colors.ink), under) >= 4.5, `${id} ${color}`);
+  }
 });

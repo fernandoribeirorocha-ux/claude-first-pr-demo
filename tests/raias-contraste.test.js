@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { layoutDeck } from '../app/js/layout.js';
-import { recallPlan, recallScene } from '../app/js/lesson.js';
+import { recallPlan, recallScene, withRecalls } from '../app/js/lesson.js';
 import { beatsOf, textOf, span } from '../app/js/beats.js';
 import { checkDeck } from '../app/js/check.js';
 import { normalizeDeck, heuristicDeck, bodies, reviseSlide } from '../app/js/plan.js';
@@ -283,7 +283,7 @@ test('é ou não é: texto que não cabe vira cartões ou lista, com o aviso', (
   assert.deepEqual([read.form, read.formMissed], ['icones', 'contraste']);
 });
 
-test('pausa para lembrar sobre raias: some só o texto do passo, e a legenda fica', () => {
+test('pausa para lembrar sobre raias: some só o texto do passo, e a legenda fica', async () => {
   const deck = deckOf(flow([0, 1, 1, 2, 0]), ...['b', 'd', 'e', 'f', 'g'].map((id) => ({ id, type: 'bullets', title: `Ponto ${id}`, refs: [], notes: '', bullets: ['Um', 'Dois'] })));
   const scenes = layoutDeck(deck, [], options);
   const [plan] = recallPlan(scenes, deck);
@@ -292,4 +292,12 @@ test('pausa para lembrar sobre raias: some só o texto do passo, e a legenda fic
   assert.ok(say(scene).includes('3 passagens entre áreas'));
   assert.ok(!say(scene).includes('Conferir'));
   assert.ok(scene.elements.find((e) => e.mask).w < 2);
+  // O texto alternativo é lido em voz alta: na pergunta, também não entrega.
+  assert.doesNotMatch(JSON.stringify(scene.elements), /Conferir/);
+  assert.match(scene.elements.find((e) => e.alt).alt, /5\. Compras: \?/);
+  const pages = withRecalls(scenes, deck, getTheme('petroleo'));
+  const zip = await JSZip.loadAsync(await (await buildPptx(pages, deck, options)).arrayBuffer());
+  const n = pages.findIndex((p) => p.type === 'recall') + 1;
+  assert.doesNotMatch(await zip.file(`ppt/slides/slide${n}.xml`).async('string'), /Conferir/);
+  assert.match(await zip.file(`ppt/slides/slide${n + 1}.xml`).async('string'), /5\. Compras: Conferir/);
 });

@@ -209,7 +209,7 @@ const DECIDES = /^(o que (os |as )?(decide|diferencia|distingue|separa)|(traco|c
 export const saysContrast = (items) => items?.length >= 3 && items.length <= 4 && Boolean(items[0].label) && !IS.test(bare(items[0].label))
   && IS.test(bare(items[1].label)) && IS_NOT.test(bare(items[2].label)) && (!items[3] || DECIDES.test(bare(items[3].label)));
 /** Rótulo que o cabeçalho do painel já diz: não se repete como nome do caso. */
-export const saidByHeader = (label) => /^(exemplo|example|ejemplo|nao e|no es|caso parecido|o que decide|what decides|(lo )?que decide)$/.test(bare(label));
+export const saidByHeader = (label) => IS_NOT.test(bare(label)) || /^(exemplo|example|ejemplo|nao e|no es|caso parecido|o que decide|what decides|(lo )?que decide)$/.test(bare(label));
 
 /** Desenha as ideias numa figura. Devolve a forma usada, ou null se ficou a lista comum. */
 export function drawFigure(st, items, box, tools) {

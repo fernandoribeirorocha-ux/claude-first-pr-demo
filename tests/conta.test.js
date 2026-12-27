@@ -282,3 +282,8 @@ test('(i) o material de exemplo não ganha conta sem pedido', async () => {
   });
   for (const s of seen) { assert.ok(s.scenes > 5, JSON.stringify(s)); assert.deepEqual([s.asked, s.drawn], [0, 0]); }
 });
+
+test('sinal de menos é sempre o mesmo, e parcela ao lado de porcentagem leva "%"', () => {
+  assert.deepEqual(written({ text: '-12,5%', expr: '(42-48)/48*100' }), ['42 − 48 = −6', '−6 ÷ 48 = −12,5%']);
+  assert.deepEqual(written({ text: '40%', expr: '((10-4)/10)*100-20' }), ['10 − 4 = 6', '6 ÷ 10 = 60%', '60% − 20% = 40%']);
+});

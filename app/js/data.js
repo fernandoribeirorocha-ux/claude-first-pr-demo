@@ -663,21 +663,21 @@ export function calcLines(calc, lang = 'pt-BR') {
   if (lines.length < 2 || lines.length > 4) return null;
 
   const years = (s) => (s.op === '-') && [s.left, s.right].every((v) => Number.isInteger(v) && v >= 1900 && v <= 2100);
-  const write = (v, { percent, literal, grouping = true } = {}) => {
+  const write = (v, { percent, literal, points, grouping = true } = {}) => {
     const size = Math.abs(v);
     // Resultado: duas casas, ou as que faltarem para um valor miúdo não virar zero. Parcela: como está na conta.
     const places = literal ? 10 : percent ? 1 : size > 0 && size < 0.1 ? Math.min(8, Math.ceil(-Math.log10(size)) + 1) : 2;
-    const text = formatNumber(v, lang, { ...(percent ? { type: 'percent' } : {}), maxDecimals: places, grouping }).replace(/^-/, '−');
+    const text = formatNumber(v, lang, { ...(percent || points ? { type: 'percent' } : {}), maxDecimals: places, grouping }).replace(/^-/, '−');
     return { text, rounded: Math.abs(Number(v.toFixed(places)) - v) > Math.max(1, size) * 1e-9 };
   };
   const shown = [];
-  const sides = (s) => [s.left, s.right].map((v, k) => (s.uses[k] === null ? write(v, { literal: true, grouping: !years(s) }) : shown[s.uses[k]]));
+  const sides = (s) => [s.left, s.right].map((v, k) => (s.uses[k] === null ? write(v, { literal: true, grouping: !years(s), points: '+-'.includes(s.op) && lines[s.uses[1 - k]]?.percent }) : shown[s.uses[k]]));
   const words = (t) => String(t).trim().split(/\s+/).length;
   const labels = Array.isArray(calc.labels) && calc.labels.length === lines.length && calc.labels.every((t) => String(t ?? '').trim() && words(t) <= 5) ? calc.labels.map((t) => String(t).trim()) : null;
   return lines.map((s, i) => {
     const [left, right] = sides(s);
     const last = i === lines.length - 1;
-    shown[i] = last ? { text: calc.text, rounded: Math.abs(total - said.value) > Math.max(1, Math.abs(total)) * 1e-9 } : write(s.result, s);
+    shown[i] = last ? { text: String(calc.text).replace(/^-/, '−'), rounded: Math.abs(total - said.value) > Math.max(1, Math.abs(total)) * 1e-9 } : write(s.result, s);
     const near = left.rounded || right.rounded || shown[i].rounded;
     return { left: left.text, op: SIGNS[s.op], right: right.text, equals: near ? '≈' : '=', value: shown[i].text, uses: s.uses, meaning: labels ? labels[i] : last ? String(calc.note || '').trim() : '' };
   });

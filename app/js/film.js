@@ -122,6 +122,9 @@ function chartFocus(el, piece) {
   return { x: a.x ?? a.cx, y: a.y ?? a.cy, w: a.width || 0, h: a.height || 0 };
 }
 
+/** Cor de texto com 4,5:1 sobre o fundo: a do tema, se servir; senão, preto ou branco. */
+export const readable = (under, ink) => (contrast(ink, under) >= 4.5 ? ink : contrast('FFFFFF', under) > contrast('000000', under) ? 'FFFFFF' : '000000');
+
 /** Menor opacidade em que todo texto da ideia ainda tem 3:1, com o painel dele também esmaecido sobre a página. */
 export function faintest(els, page) {
   for (let a = 0.5; a < 1; a += 0.05) {
@@ -718,10 +721,19 @@ function drawChart(ctx, root, t, beat, film) {
     const mine = a['data-s'] === el.hl?.s && (el.hl?.i == null || el.chartKind === 'line' && !byColour || a['data-i'] === el.hl.i || el.hl.also?.includes(a['data-i']));
     let shown = p;
     if (proof && ['bar', 'segment', 'dot', 'slice'].includes(name)) {
-      if (byColour) { if (!mine) alpha *= 1 - 0.55 * tint; } else if (mine && tint < 1) {
-        const dye = (key) => (a[key] && a[key] !== 'none' ? { [key]: `#${mix(a[key].slice(1), film.theme.colors.neutrals[0], tint)}` } : {});
+      if (byColour && !mine) alpha *= 1 - 0.55 * tint;
+      // Com várias séries, a coluna de destaque nasce na cor da série dela.
+      const plain = !byColour ? film.theme.colors.neutrals[0] : el.data.series.length > 1 && el.hl?.i != null ? el.colors.series[a['data-s']] : null;
+      if (mine && plain && tint < 1) {
+        const dye = (key) => (a[key] && a[key] !== 'none' ? { [key]: `#${mix(a[key].slice(1), plain, tint)}` } : {});
         shown = { ...p, flow: undefined, a: { ...a, ...dye('fill'), ...dye('stroke') } };
       }
+    }
+    if (proof && el.stacked && name === 'value' && !mine) {
+      // O número fica dentro da parte que baixou: a cor dele acompanha o fundo que resultou.
+      const page = film.theme.colors.bg;
+      const under = mix(el.marks[a['data-s']][a['data-i']].fill, page, 0.45);
+      shown = { ...p, a: { ...a, fill: `#${readable(under, film.theme.colors.ink)}` } };
     }
     ctx.save();
     ctx.globalAlpha *= alpha;

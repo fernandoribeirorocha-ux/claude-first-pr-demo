@@ -105,7 +105,7 @@ export function recallScene(scene, { group, label, whole }, { lang = 'pt', title
   const origin = { ...say1(head, title.length > 80 ? `${title.slice(0, 78).trimEnd()}…` : title), role: 'kicker', size, bold: false, font: theme.fonts.body, color: C.muted, y: Math.max(0.12, head.y - lh - 0.02), h: lh };
   const kicker = scene.elements.filter((e) => e.kind === 'text' && e.group === undefined && e !== head && span(e, 'y')[1] <= head.y + 0.12);
   const out = scene.elements.filter((e) => e !== head && !kicker.includes(e) && !['source', 'pagenum', 'footer'].includes(e.role) && !answers.includes(e))
-    .map(({ group: _, ...e }) => ({ ...e, group: 0 }));
+    .map(({ group: _, ...e }) => ({ ...e, group: 0, ...(e.alt && show !== 'answer' ? { alt: e.alt.replaceAll(label, '?') } : {}) })); // o texto alternativo também não entrega a resposta
   const box = answers.map((e) => ({ x: e.x, right: e.x + e.w, y: span(e, 'y')[0], bottom: span(e, 'y')[1] }));
   const [x, y] = [Math.min(...box.map((b) => b.x)), Math.min(...box.map((b) => b.y))];
   const [w, h] = [Math.max(...box.map((b) => b.right)) - x, Math.max(...box.map((b) => b.bottom)) - y];

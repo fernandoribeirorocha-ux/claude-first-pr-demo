@@ -627,6 +627,7 @@ export function normalizeDeck(raw, opts = {}, sources = []) {
       if (steps.some((s) => s.who) && (opts.answered === true || list(opts.answered).includes(id))) {
         const strange = sources.length ? [...new Set(steps.map((s) => s.who).filter((who) => who && !writtenIn(who, sources, [input.userInput, ...list(opts.ownWho)].join(' . '))))] : [];
         if (strange.length) gaps.push(`No slide "${title || id}", ${strange.map((w) => `"${w}"`).join(', ')} não ${strange.length > 1 ? 'aparecem' : 'aparece'} nos arquivos como quem faz o passo. Tirei os responsáveis de todos os passos; preencha "Quem faz" se souber.`);
+        else if (steps.some((s) => !s.who)) gaps.push(`No slide "${title || id}", só parte dos passos veio com responsável, e a figura de raias precisa de todos. Preencha "Quem faz" se souber.`);
         if (strange.length || steps.some((s) => !s.who)) steps = steps.map(({ who, ...step }) => step);
       }
       const columns = list(body.columns).filter((c) => c && typeof c === 'object').map((c) => ({ title: str(c.title ?? c.label ?? c.name), items: strings(c.items ?? c.bullets ?? c.text) })).filter((c) => c.title || c.items.length);
@@ -1505,6 +1506,8 @@ export function heuristicDeck(sources, opts = {}) {
     const kinds = columns.map((c) => LANE_HEADS.findIndex((re) => re.test(norm(c.name))));
     const [step, who, order] = [0, 1, 2].map((k) => kinds.indexOf(k));
     if (step < 0 || who < 0 || kinds.length !== (order < 0 ? 2 : 3) || kinds.includes(-1) || new Set(kinds).size !== kinds.length) return null;
+    // "Fase" e "Área" também são palavras de teoria e de anatomia: juntas, não provam processo.
+    if (/^(fases?|stages?)$/.test(norm(columns[step].name)) && /^(areas?|setor(es)?)$/.test(norm(columns[who].name))) return null;
     if (order >= 0 && !rows.every((r, i) => Number(str(r[order]?.text).replace(/\D+$/, '')) === i + 1)) return null;
     const steps = rows.map((r) => ({ label: str(r[step]?.text), text: '', who: str(r[who]?.text) }));
     return steps.every((s) => s.label) && lanesOf(steps) ? steps : null;
