@@ -162,7 +162,9 @@
           <select id="deck-mode"><option value="read">Documento</option><option value="live">Ao vivo</option></select></label>
         <label for="deck-theme">Tema <select id="deck-theme"></select></label>
         <label for="deck-motion">Animação do .pptx
-          <select id="deck-motion"><option value="none">Nenhuma</option><option value="fade">Entre slides</option><option value="clicks">Por clique</option></select></label>
+          <select id="deck-motion"></select></label>
+        <label for="deck-figures">Figuras
+          <select id="deck-figures"><option value="auto">Com figuras</option><option value="none">Só texto</option></select></label>
         <div class="export">
           <p id="export-status" role="status"></p>
           <button type="button" class="quiet" id="export-anyway" hidden>Exportar mesmo assim</button>
@@ -182,6 +184,7 @@
             <span id="slide-position"></span>
             <button type="button" class="quiet" id="next-slide">Próximo</button>
             <span class="spacer"></span>
+            <button type="button" class="quiet" id="see-slide">Ver animação</button>
             <button type="button" class="quiet" id="move-up">Mover para trás</button>
             <button type="button" class="quiet" id="move-down">Mover para a frente</button>
             <button type="button" class="quiet" id="duplicate">Duplicar</button>

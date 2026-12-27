@@ -204,6 +204,10 @@ export async function openCinema(opts) {
       cover();
       status(summary());
       render();
+      // Aberto a partir de um slide, o filme começa nele.
+      const from = opts.slideId && film.shots.find((s) => s.scene.slideId === opts.slideId);
+      opts.slideId = null;
+      if (from) { me.t = from.enter; render(); play(); }
       if (prefs.sound && !prefs.conduct) join();
     } catch (error) {
       console.error(error);

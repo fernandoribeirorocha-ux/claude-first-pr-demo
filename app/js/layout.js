@@ -4,6 +4,7 @@ import {
   SLIDE, FONTS, FONT_WIDTHS, getTheme, getMode, contrast, mix,
 } from './config.js';
 import { resolveChart, resolveTable } from './data.js';
+import { drawFigure, itemIcons, placeArt } from './figures.js';
 
 const PT = 72;
 const SLACK = 0.9; // R21: o texto precisa caber mesmo com 10% a menos de largura.
@@ -222,6 +223,7 @@ function niceAxis(min, max, fromZero) {
 class Stage {
   constructor(shared, slide, layout, bg) {
     Object.assign(this, shared);
+    this.shared = shared;
     this.slide = slide;
     this.C = this.theme.colors;
     this.scene = { slideId: slide.id, type: slide.type, layout, bg: bg || this.C.bg, notes: '', elements: [] };
@@ -231,7 +233,12 @@ class Stage {
     this.bottom = 6.5;
   }
 
-  push(el) { this.scene.elements.push(el); return el; }
+  // Os elementos de uma mesma ideia levam o mesmo grupo e entram juntos na animação.
+  push(el) {
+    if (this.group !== undefined) el.group = this.group;
+    this.scene.elements.push(el);
+    return el;
+  }
 
   paras(content, base = {}) {
     const list = Array.isArray(content) ? content : [content];
@@ -320,6 +327,29 @@ class Stage {
     const { lines } = this.need(title, w, { size: M.title.size, font: theme.fonts.title, bold: true });
     const line = lineHeight(theme.fonts.title, M.title.size);
     return Math.max(contentTop, titleY + Math.min(lines, M.title.maxLines) * line + 0.3);
+  }
+
+  /** Desenho em traço ou preenchido. d usa as unidades de vb, só com M, L, C e Z absolutos. */
+  path(d, x, y, w, h, o) { return this.push({ kind: 'shape', shape: 'path', d, x, y, w, h, vb: o.vb || [w * 100, h * 100], decorative: true, ...o }); }
+
+  ellipse(x, y, w, h, fill) { return this.push({ kind: 'shape', shape: 'ellipse', x, y, w, h, fill, decorative: true }); }
+
+  /** Ícone dentro de um disco; o destaque é o disco cheio. Sem ícone para o assunto, vai o número da ordem. */
+  badge(icon, x, y, size, strong = false) {
+    const { C } = this;
+    const fill = strong ? C.accent : mix(C.accent, C.bg, this.theme.dark ? 0.24 : 0.13);
+    const color = strong ? C.onAccent : contrast(C.accent, fill) >= 3 ? C.accent : C.ink;
+    this.ellipse(x, y, size, size, fill);
+    this.icon(icon, x + size * 0.23, y + size * 0.23, size * 0.54, color, fill);
+  }
+
+  icon(icon, x, y, size, color, bg = this.scene.bg) {
+    if (!icon.d) {
+      const pt = Math.max(this.M.label.min, Math.round(size * 72 * 0.72));
+      const h = lineHeight(this.theme.fonts.title, pt) * 1.05;
+      return this.text(icon.name, x - size * 0.4, y + size / 2 - h / 2, size * 1.8, h, { role: 'label', size: pt, bold: true, font: this.theme.fonts.title, color, bg, valign: 'middle', align: 'center' });
+    }
+    return this.path(icon.d, x, y, size, size, { vb: [24, 24], line: color, lineW: Math.min(6, Math.max(1.25, size * 5.2)), icon: icon.name });
   }
 
   footer({ onRight } = {}) {
@@ -434,10 +464,11 @@ function itemsOf(slide) {
 }
 
 // Linhas de largura total: rótulo à esquerda, texto à direita, filete entre elas.
-function drawRows(st, items, box, { size, labelShare = 0.29, lead = false, numbers = false, max } = {}) {
+function drawRows(st, items, box, { size, labelShare = 0.29, lead = false, numbers = false, max, icons = null } = {}) {
   const { M, C } = st;
   const hasLabel = items.some((i) => i.label);
-  const numW = numbers ? (M.id === 'live' ? 0.9 : 0.7) : 0;
+  const disc = Math.max(0.42, Math.min(M.id === 'live' ? 0.95 : 0.66, (box.h - 0.06 + 0.34) / items.length - 0.34));
+  const numW = icons ? disc + 0.3 : numbers ? (M.id === 'live' ? 0.9 : 0.7) : 0;
   const gap = 0.4;
   // Um rótulo que quase cabe em uma linha alarga a própria coluna.
   const widest = Math.max(0, ...items.filter((i) => i.label && i.text).map((i) => st.measure(glue(i.label), { font: st.theme.fonts.body, size: size || M.body.size, bold: true }))) / SLACK / box.w;
@@ -448,8 +479,8 @@ function drawRows(st, items, box, { size, labelShare = 0.29, lead = false, numbe
   const pad = 0.17;
   const single = (i) => !i.text || !i.label;
   const needs = (s) => items.map((i) => {
-    if (single(i)) return st.need(i.label || i.text, hasLabel ? labelW + gap + textW : textW, { size: s, ...(i.label ? bold : {}) }).h;
-    return Math.max(st.need(i.label, labelW, { size: s, ...bold }).h, st.need(i.text, textW, { size: s }).h);
+    if (single(i)) return Math.max(icons ? disc : 0, st.need(i.label || i.text, hasLabel ? labelW + gap + textW : textW, { size: s, ...(i.label ? bold : {}) }).h);
+    return Math.max(icons ? disc : 0, st.need(i.label, labelW, { size: s, ...bold }).h, st.need(i.text, textW, { size: s }).h);
   });
   const total = (s) => needs(s).reduce((a, b) => a + b, 0) + pad * 2 * (items.length - 1) + 0.05;
   // Trechos copiados do arquivo (rascunho sem IA) costumam ser poucos e curtos: letra maior e linhas juntas, em vez de espalhadas no vazio.
@@ -468,19 +499,22 @@ function drawRows(st, items, box, { size, labelShare = 0.29, lead = false, numbe
   equal = Math.min(equal, Math.max(...need) + (few ? 0.5 : M.id === 'live' ? 0.6 : 0.45));
   const heights = need.map((n) => Math.max(n, equal));
   let y = box.y;
+  const middle = icons ? { valign: 'middle' } : {};
   items.forEach((item, i) => {
     if (i) { st.line(box.x, y + pad, box.w, 0, C.rule); y += pad * 2; }
     const h = heights[i];
-    if (numbers) st.text(String(i + 1), box.x, y, numW - 0.15, h, { role: 'number', size: chosen, bold: true, color: i === numbers.accent ? C.accent : C.muted });
+    if (icons) { st.group = i; st.badge(icons[i], box.x, y + (h - disc) / 2, disc, i === lead.accent); }
+    else if (numbers) st.text(String(i + 1), box.x, y, numW - 0.15, h, { role: 'number', size: chosen, bold: true, color: i === numbers.accent ? C.accent : C.muted });
     const x = box.x + numW;
     const labelColor = i === lead.accent ? C.accent : C.ink;
-    if (single(item)) st.text(item.label || item.text, x, y, hasLabel ? labelW + gap + textW : textW, h, { size: chosen, bold: Boolean(item.label), color: item.label ? labelColor : C.ink });
+    if (single(item)) st.text(item.label || item.text, x, y, hasLabel ? labelW + gap + textW : textW, h, { size: chosen, bold: Boolean(item.label), color: item.label ? labelColor : C.ink, ...middle });
     else {
-      st.text(item.label, x, y, labelW, h, { size: chosen, bold: true, color: labelColor });
-      st.text(item.text, x + labelW + gap, y, textW, h, { size: chosen });
+      st.text(item.label, x, y, labelW, h, { size: chosen, bold: true, color: labelColor, ...middle });
+      st.text(item.text, x + labelW + gap, y, textW, h, { size: chosen, ...middle });
     }
     y += h;
   });
+  st.group = undefined;
   return chosen;
 }
 
@@ -533,6 +567,8 @@ function drawPair(st, items, box) {
   });
 }
 
+const FIGURE_TOOLS = { drawRows, mentioned: (title, names) => mentioned(title, names) };
+
 function mentioned(title, names) {
   const t = plain(title);
   return names.findIndex((n) => plain(n).length > 2 && t.includes(plain(n)));
@@ -544,6 +580,7 @@ function blocksBody(st) {
   const box = { x: st.x, y: st.top, w: st.w, h: st.bottom - st.top };
   if (!items.length) return;
   const labelled = items.every((i) => i.label && i.text);
+  if (drawFigure(st, items, box, FIGURE_TOOLS)) return;
   if (items.length === 1) {
     // Uma frase curta sozinha cresce até o tamanho do título: em corpo de lista, o slide parece esquecido.
     const alone = !items[0].label && String(items[0].text).split(/\s+/).length <= 25 ? { size: st.M.title.size } : {};
@@ -600,6 +637,7 @@ function coverScene(shared, slide) {
     group(st.x, 11, 2.8, 5.9, C.ink, C.text, C.bg);
     if (byline) st.text(byline, st.x, 6.45, 9, 0.45, { ...by$, color: C.muted, valign: 'bottom' });
   }
+  placeArt(st, title);
   return st.finish();
 }
 
@@ -620,6 +658,7 @@ function sectionScene(shared, slide) {
   } else if (slide.takeaway) {
     st.text(slide.takeaway, st.x, 6.6, 10, 0.5, { role: 'body', size: M.body.min, color: C.onAccentSoft });
   }
+  placeArt(st, slide.title);
   return st.finish();
 }
 
@@ -655,7 +694,7 @@ function closingScene(shared, given) {
   const items = itemsOf(slide);
   if (slide.takeaway && !items.length) items.push({ label: '', text: slide.takeaway });
   const box = { x: st.x, y: st.top, w, h: st.bottom - st.top };
-  if (items.length) drawRows(st, items, box, { labelShare: next ? 0.33 : 0.29 });
+  if (items.length && !drawFigure(st, items, box, FIGURE_TOOLS)) drawRows(st, items, box, { labelShare: next ? 0.33 : 0.29 });
   if (next) {
     const pad = 0.5;
     const tw = SLIDE.w - field - pad - SLIDE.margin;
@@ -773,9 +812,12 @@ function comparisonScene(shared, slide) {
   const height = st.bottom - top;
   const accent = mentioned(slide.title, columns.map((c) => c.title));
   const between = 0.3;
+  const icons = itemIcons(st, columns.map((c) => ({ label: c.title, text: (c.items || []).join(' ') })), { some: true });
+  const disc = icons ? (st.M.id === 'live' ? 0.95 : 0.7) : 0;
+  const iconH = icons ? disc + 0.16 : 0;
   const needRow = (s, r) => Math.max(0.2, ...columns.map((c) => (c.items?.[r] ? st.need(c.items[r], tw, { size: s }).h : 0)));
   const headH = (s) => Math.max(...columns.map((c) => st.need(c.title, tw, { size: s, bold: true }).h));
-  const total = (s) => 2 * pad + headH(s) + Array.from({ length: rows }, (_, r) => needRow(s, r) + between).reduce((a, b) => a + b, 0);
+  const total = (s) => 2 * pad + iconH + headH(s) + Array.from({ length: rows }, (_, r) => needRow(s, r) + between).reduce((a, b) => a + b, 0);
   const size = st.bodySize((s) => total(s) <= height);
   const spare = Math.max(0, height - total(size)) / Math.max(1, rows);
   const extra = Math.min(spare, 0.8);
@@ -785,9 +827,15 @@ function comparisonScene(shared, slide) {
     const strong = i === accent;
     const bg = strong ? C.accent : C.panel;
     const ink = strong ? C.onAccent : C.ink;
+    if (icons) st.group = i;
     st.rect(x, top, cw, h, bg);
-    st.text(c.title, x + pad, top + pad, tw, headH(size), { size, bold: true, bg, color: ink });
-    let y = top + pad + headH(size);
+    if (icons) {
+      const fill = strong ? C.onAccent : C.accent;
+      st.ellipse(x + pad, top + pad, disc, disc, fill);
+      st.icon(icons[i], x + pad + disc * 0.23, top + pad + disc * 0.23, disc * 0.54, strong ? C.accent : C.onAccent, fill);
+    }
+    st.text(c.title, x + pad, top + pad + iconH, tw, headH(size), { size, bold: true, bg, color: ink });
+    let y = top + pad + iconH + headH(size);
     for (let r = 0; r < rows; r += 1) {
       const rh = needRow(size, r) + between + extra;
       st.line(x + pad, y + (between + extra) / 2, tw, 0, strong ? mix(C.onAccent, C.accent, 0.4) : C.rule);
@@ -796,6 +844,7 @@ function comparisonScene(shared, slide) {
       y += rh;
     }
   });
+  st.group = undefined;
   st.footer();
   return st.finish();
 }
@@ -806,6 +855,7 @@ function processScene(shared, slide) {
   const { C, M } = st;
   st.header();
   st.closers();
+  if (steps.length && drawFigure(st, steps, { x: st.x, y: st.top, w: st.w, h: st.bottom - st.top }, FIGURE_TOOLS)) { st.footer(); return st.finish(); }
   const n = steps.length;
   const stairs = M.id !== 'live' && n >= 3 && n <= 6;
   // O primeiro degrau desce um pouco para não parecer sublinhado do título.
@@ -854,7 +904,8 @@ function textScene(shared, slide) {
   if (slide.type === 'summary') {
     const items = itemsOf(slide);
     st.closers();
-    if (items.length) drawRows(st, items, { x: st.x, y: st.top, w: st.w, h: st.bottom - st.top }, { labelShare: 0.36 });
+    const box = { x: st.x, y: st.top, w: st.w, h: st.bottom - st.top };
+    if (items.length && !drawFigure(st, items, box, FIGURE_TOOLS)) drawRows(st, items, box, { labelShare: 0.36 });
   } else blocksBody(st);
   st.footer();
   return st.finish();
@@ -1614,7 +1665,7 @@ export function layoutDeck(deck, sources = [], opts = {}, measure = approxMeasur
 
   const out = [];
   const shared = {
-    deck, sources, M, theme, S, measure, refGroups, titleY, titleH, contentTop,
+    deck, sources, M, theme, S, measure, refGroups, titleY, titleH, contentTop, figures: opts.figures === 'auto',
     sections: slides.filter((s) => s.type === 'section'), appendix: [],
   };
   const run = (slide) => out.push(...scenesFor(shared, slide));

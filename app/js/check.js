@@ -1445,7 +1445,7 @@ function checkScenes(scenes, slides, { limits, report, mode }) {
       if (content.length) {
         const panels = elements.filter((e) => e.kind === 'shape' && e.h > 1 && e.w > 1);
         const inPanel = (e) => panels.some((p) => e.x >= p.x - EPS && e.y >= p.y - EPS && e.x + e.w <= p.x + p.w + EPS && e.y + e.h <= p.y + p.h + EPS);
-        const left = Math.min(...content.filter((e) => !inPanel(e)).map((e) => e.x));
+        const left = Math.min(...content.filter((e) => !inPanel(e)).map((e) => e.x), ...elements.filter((e) => e.group !== undefined && e.kind === 'shape').map((e) => e.x));
         if (Number.isFinite(left) && Math.abs(left - titles[0].x) > 0.25 && content.every((e) => e.x + e.w <= SLIDE_W)) report('R19', 'warn', id, 'O conteúdo não está alinhado à borda do título.');
         for (let i = 0; i < content.length; i++) for (let j = i + 1; j < content.length; j++) {
           const [a, b] = [content[i], content[j]];

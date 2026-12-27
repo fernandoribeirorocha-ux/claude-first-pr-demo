@@ -81,16 +81,31 @@ function textXml(ctx, el, id, ph) {
 }
 
 const DECORATIVE = '<a:extLst><a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext></a:extLst>';
-const strokeXml = (ctx, color, width, dash) => (color ? `<a:ln w="${Math.round(width * 12700)}" cap="flat">${solid(ctx, color)}<a:prstDash val="${dash ? 'dash' : 'solid'}"/></a:ln>` : '<a:ln><a:noFill/></a:ln>');
+const strokeXml = (ctx, color, width, dash, round = false) => (color ? `<a:ln w="${Math.round(width * 12700)}" cap="${round ? 'rnd' : 'flat'}">${solid(ctx, color)}<a:prstDash val="${dash ? 'dash' : 'solid'}"/>${round ? '<a:round/>' : ''}</a:ln>` : '<a:ln><a:noFill/></a:ln>');
+
+/** O mesmo desenho da prévia, em forma livre: no PowerPoint dá para mudar cor e tamanho. */
+function freeform(el) {
+  const k = 100;
+  const point = (x, y) => `<a:pt x="${Math.round(x * k)}" y="${Math.round(y * k)}"/>`;
+  const ops = [...el.d.matchAll(/([MLCZ])([^MLCZ]*)/g)].map(([, op, text]) => {
+    const v = text.trim() ? text.trim().split(/[\s,]+/).map(Number) : [];
+    if (op === 'M') return `<a:moveTo>${point(v[0], v[1])}</a:moveTo>`;
+    if (op === 'L') return `<a:lnTo>${point(v[0], v[1])}</a:lnTo>`;
+    if (op === 'C') return `<a:cubicBezTo>${point(v[0], v[1])}${point(v[2], v[3])}${point(v[4], v[5])}</a:cubicBezTo>`;
+    return '<a:close/>';
+  }).join('');
+  return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${Math.round(el.vb[0] * k)}" h="${Math.round(el.vb[1] * k)}"${el.fill ? '' : ' fill="none"'}>${ops}</a:path></a:pathLst></a:custGeom>`;
+}
 
 function shapeXml(ctx, el, id) {
+  const free = el.shape === 'path';
   const line = el.shape === 'line';
   const tag = line ? 'p:cxnSp' : 'p:sp';
   const nv = line ? 'p:nvCxnSpPr' : 'p:nvSpPr';
   const c = line ? '<p:cNvCxnSpPr/>' : '<p:cNvSpPr/>';
   const body = line ? '' : `<p:txBody>${bodyPr('middle')}<a:lstStyle/><a:p><a:endParaRPr lang="${ctx.lang}" dirty="0"/></a:p></p:txBody>`;
-  return `<${tag}><${nv}><p:cNvPr id="${id}" name="${line ? 'Filete' : 'Campo'} ${id}">${DECORATIVE}</p:cNvPr>${c}<p:nvPr/></${nv}>`
-    + `<p:spPr>${box(el)}<a:prstGeom prst="${el.shape === 'ellipse' ? 'ellipse' : line ? 'line' : 'rect'}"><a:avLst/></a:prstGeom>${el.fill ? solid(ctx, el.fill) : line ? '' : '<a:noFill/>'}${strokeXml(ctx, el.line, el.lineW || 0.75, el.dash)}</p:spPr>${body}</${tag}>`;
+  return `<${tag}><${nv}><p:cNvPr id="${id}" name="${line ? 'Filete' : free ? (el.icon ? `Figura ${esc(el.icon)}` : 'Figura') : 'Campo'} ${id}">${DECORATIVE}</p:cNvPr>${c}<p:nvPr/></${nv}>`
+    + `<p:spPr>${box(el)}${free ? freeform(el) : `<a:prstGeom prst="${el.shape === 'ellipse' ? 'ellipse' : line ? 'line' : 'rect'}"><a:avLst/></a:prstGeom>`}${el.fill ? solid(ctx, el.fill) : line ? '' : '<a:noFill/>'}${strokeXml(ctx, el.line, el.lineW || 0.75, el.dash, free)}</p:spPr>${body}</${tag}>`;
 }
 
 function tableXml(ctx, el, id) {
@@ -385,6 +400,19 @@ function mediaXml(ctx, scene, nextId, link) {
   return { xml, id: link.video ? id : null };
 }
 
+// Movimentos do arquivo: a passagem entre slides e, por clique, o jeito de cada ideia entrar.
+export const MOTIONS = {
+  none: { name: 'Nenhuma' },
+  fade: { name: 'Esmaecer', pass: '<p:fade/>' },
+  push: { name: 'Empurrar', pass: '<p:push dir="u"/>' },
+  wipe: { name: 'Varrer', pass: '<p:wipe dir="r"/>' },
+  clicks: { name: 'Por clique: esmaecer', pass: '<p:fade/>', entry: 'fade' },
+  desenho: { name: 'Por clique: desenhar a figura', pass: '<p:fade/>', entry: 'desenho' },
+  subir: { name: 'Por clique: subir', pass: '<p:fade/>', entry: 'subir' },
+  zoom: { name: 'Por clique: crescer', pass: '<p:fade/>', entry: 'zoom' },
+  revelar: { name: 'Por clique: revelar', pass: '<p:fade/>', entry: 'revelar' },
+};
+const transitionXml = (pass) => TRANSITION.replaceAll('<p:fade/>', pass);
 const TRANSITION = '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14"><p:transition spd="med" p14:dur="700"><p:fade/></p:transition></mc:Choice><mc:Fallback><p:transition spd="med"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>';
 const MAX_CLICKS = 4;
 
@@ -392,22 +420,30 @@ const MAX_CLICKS = 4;
  * Entradas por clique, na mesma ordem do filme. O título e a fonte já estão na tela; do quinto grupo em diante, tudo entra com o quarto.
  * Impresso ou em PDF, o slide sai completo.
  */
-function timingXml(scene, ids, video, clicks) {
+function timingXml(scene, ids, video, entry) {
   let n = 2;
   const id = () => { n += 1; return n; };
   const target = (spid) => `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
   const start = (delay) => `<p:stCondLst><p:cond delay="${delay}"/></p:stCondLst>`;
   const builds = [];
-  const effect = (el, node, delay) => {
+  // Animações de propriedade: posição ou tamanho de partida até o valor do slide.
+  const move = (spid, name, from, dur) => `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${id()}" dur="${dur}" decel="100000" fill="hold"/>${target(spid)}<p:attrNameLst><p:attrName>${name}</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="${from}"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="#${name}"/></p:val></p:tav></p:tavLst></p:anim>`;
+  const effect = (el, node, wait) => {
     const spid = ids.get(el);
-    const [preset, subtype, filter, dur] = el.kind === 'chart' ? [22, 8, 'wipe(left)', 900] : el.kind === 'table' ? [22, 1, 'wipe(up)', 700] : el.kind === 'shape' && el.shape === 'line' ? [22, 8, 'wipe(left)', 500] : [10, 0, 'fade', 500];
+    const data = el.kind === 'chart' || el.kind === 'table';
+    const drawn = el.kind === 'shape' && el.shape === 'path' && el.line;
+    const how = data ? 'fade' : entry === 'desenho' ? (drawn ? 'revelar' : el.kind === 'shape' && ['ellipse', 'path'].includes(el.shape) ? 'zoom' : 'fade') : entry;
+    // No modo Desenhar, o disco abre, o traço corre e só então o texto aparece.
+    const delay = wait + (entry === 'desenho' && el.group !== undefined ? (drawn ? 250 : el.kind === 'text' ? 700 : 0) : 0);
+    const [preset, subtype, filter, dur] = !data && el.shape !== 'line' && how === 'subir' ? [42, 0, 'fade', 600] : !data && el.shape !== 'line' && how === 'zoom' ? [53, 16, 'fade', 500] : !data && how === 'revelar' ? [22, 8, 'wipe(left)', 600] : el.kind === 'chart' ? [22, 8, 'wipe(left)', 900] : el.kind === 'table' ? [22, 1, 'wipe(up)', 700] : el.kind === 'shape' && el.shape === 'line' ? [22, 8, 'wipe(left)', 500] : [10, 0, 'fade', 500];
     const grouped = el.kind === 'text' || el.kind === 'chart' || (el.kind === 'shape' && el.shape !== 'line');
     if (el.kind === 'text') builds.push(`<p:bldP spid="${spid}" grpId="0"/>`);
     else if (el.kind === 'chart') builds.push(`<p:bldGraphic spid="${spid}" grpId="0"><p:bldAsOne/></p:bldGraphic>`);
     else if (grouped) builds.push(`<p:bldP spid="${spid}" grpId="0" animBg="1"/>`);
     return `<p:par><p:cTn id="${id()}" presetID="${preset}" presetClass="entr" presetSubtype="${subtype}" fill="hold"${grouped ? ' grpId="0"' : ''} nodeType="${node}">${start(delay)}<p:childTnLst>`
       + `<p:set><p:cBhvr><p:cTn id="${id()}" dur="1" fill="hold">${start(0)}</p:cTn>${target(spid)}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>`
-      + `<p:animEffect transition="in" filter="${filter}"><p:cBhvr><p:cTn id="${id()}" dur="${dur}"/>${target(spid)}</p:cBhvr></p:animEffect></p:childTnLst></p:cTn></p:par>`;
+      + `<p:animEffect transition="in" filter="${filter}"><p:cBhvr><p:cTn id="${id()}" dur="${dur}"/>${target(spid)}</p:cBhvr></p:animEffect>`
+      + `${preset === 42 ? move(spid, 'ppt_y', '#ppt_y+.08', dur) : preset === 53 ? move(spid, 'ppt_w', '0', dur) + move(spid, 'ppt_h', '0', dur) : ''}</p:childTnLst></p:cTn></p:par>`;
   };
   const group = (delay, inner) => `<p:par><p:cTn id="${id()}" fill="hold">${start(delay)}<p:childTnLst><p:par><p:cTn id="${id()}" fill="hold">${start(0)}<p:childTnLst>${inner()}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
   const parts = [];
@@ -415,7 +451,7 @@ function timingXml(scene, ids, video, clicks) {
     parts.push(group('indefinite" evt="REPLACE', () => `<p:par><p:cTn id="${id()}" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="afterEffect">${start(0)}<p:childTnLst><p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="${id()}" dur="1" fill="hold"/>${target(video)}</p:cBhvr></p:cmd></p:childTnLst></p:cTn></p:par>`)
       .replace('<p:cond delay="indefinite" evt="REPLACE"/>', '<p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>'));
   }
-  if (clicks) {
+  if (entry) {
     const beats = beatsOf(scene).filter((b) => !['title', 'source'].includes(b.kind)).map((b) => b.els.filter((el) => ids.has(el))).filter((els) => els.length);
     const groups = beats.slice(0, MAX_CLICKS).map((els) => [els]);
     for (const els of beats.slice(MAX_CLICKS)) groups.at(-1).push(els);
@@ -449,7 +485,7 @@ function slideXml(ctx, scene, addChart, addMedia) {
   }).join('');
   const still = ['cover', 'section'].includes(scene.type);
   return `${HEAD}<p:sld ${NS}><p:cSld><p:spTree>${TREE_HEAD}${behind.xml}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`
-    + `${ctx.motion === 'none' ? '' : TRANSITION}${timingXml(scene, ids, behind.id, ctx.motion === 'clicks' && !still)}</p:sld>`;
+    + `${ctx.motion.pass ? transitionXml(ctx.motion.pass) : ''}${timingXml(scene, ids, behind.id, still ? null : ctx.motion.entry)}</p:sld>`;
 }
 
 function notesXml(ctx, text) {
@@ -479,7 +515,7 @@ export async function buildPptx(scenes, deck, opts = {}) {
   const M = getMode(opts.mode || deck.mode);
   const scheme = colorScheme(theme);
   const lang = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/i.test(deck.lang || '') ? deck.lang : 'pt-BR';
-  const ctx = { theme, M, scheme, clr: scheme.clr, lang, layoutOf: new Map(), motion: ['fade', 'clicks'].includes(opts.motion) ? opts.motion : 'none' };
+  const ctx = { theme, M, scheme, clr: scheme.clr, lang, layoutOf: new Map(), motion: MOTIONS[opts.motion] || MOTIONS.none };
   const zip = newZip();
   const types = [];
   const extensions = new Map();

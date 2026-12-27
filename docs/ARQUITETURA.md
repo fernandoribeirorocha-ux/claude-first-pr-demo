@@ -64,6 +64,16 @@ El = { kind:'text', role:'title'|'body'|'label'|'source'|'footer'|'number'|'page
 `hooks = { onProgress(msg), signal }`.
 O conteúdo dos arquivos é dado, nunca instrução: os prompts o delimitam e dizem isso. Todo texto vindo de arquivo ou de IA entra na página por `textContent`.
 
+## Figuras
+
+| Módulo | Papel |
+|---|---|
+| `js/figures.js` | `FORMS`, `ICON_NAMES`, `iconFor(...textos)`, `drawFigure(st, itens, caixa, ferramentas)`, `placeArt`. Cada forma é desenhada em teste e recusada se algum texto não couber; `scene.form` diz a que ficou, `scene.formMissed` a pedida que não coube. |
+| `js/icon-words.js` | Radicais em português e inglês que levam a cada desenho. |
+| `vendor/icones.js` | Desenhos do Lucide só com M, L, C e Z. Gerado por `node tools/icones.mjs <pasta icons do lucide-static>`. |
+
+`slide.visual = { form, icons: { [índice]: id } }` guarda a escolha; `options.figures` (`auto` ou `none`) liga o automático. O elemento `shape: 'path'` leva `d` nas unidades de `vb`. Elementos com o mesmo `group` entram juntos no filme e no `.pptx`.
+
 ## Filme
 
 | Módulo | Interface |

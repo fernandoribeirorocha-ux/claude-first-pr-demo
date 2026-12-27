@@ -34,6 +34,7 @@ function dice(seed) {
 
 export const STYLES = {
   cinema: { name: 'Cinema', note: 'Sala escura, luz que segue o assunto e câmera que viaja.' },
+  quadro: { name: 'Quadro', note: 'Papel claro, letra de mão e figuras desenhadas na hora. Para ensinar.' },
   sobrio: { name: 'Sóbrio', note: 'As cores do seu tema, com entradas discretas e sem efeitos de luz.' },
 };
 export const CUTS = {
@@ -48,6 +49,7 @@ let fonts;
 export function loadFilmFonts() {
   fonts ||= Promise.all([
     ['Filme Título', 'barlow-condensed-latin-600-normal', '700'], ['Filme Título', 'barlow-condensed-latin-600-normal', '400'],
+    ['Filme Mão', 'kalam-latin-400-normal', '400'], ['Filme Mão', 'kalam-latin-700-normal', '700'],
     ['Filme Texto', 'barlow-latin-400-normal', '400'], ['Filme Texto', 'barlow-latin-600-normal', '700'],
   ].map(async ([family, file, weight]) => {
     const face = new FontFace(family, `url(${new URL(`../vendor/fonts/${file}.woff2`, import.meta.url).href})`, { weight });
@@ -91,7 +93,7 @@ function inkOf(pieces) {
     if (tag === 'text') add(a.x, a.y - a['font-size'] * 0.75, a.textLength || a['font-size'] * 0.6, a['font-size']);
     else if (tag === 'rect') add(a.x, a.y, a.width, a.height);
     else if (tag === 'line') add(Math.min(a.x1, a.x2), Math.min(a.y1, a.y2), Math.abs(a.x2 - a.x1), Math.abs(a.y2 - a.y1));
-    else if (tag === 'path') { const [cx, cy, radius] = a['data-arc'].split(' ').map(Number); add(cx - radius, cy - radius, radius * 2, radius * 2); }
+    else if (tag === 'path' && a.d) { const f = flowOf({ a }); add(...f.box); } else if (tag === 'path') { const [cx, cy, radius] = a['data-arc'].split(' ').map(Number); add(cx - radius, cy - radius, radius * 2, radius * 2); }
     children?.forEach(walk);
   };
   pieces.forEach(walk);
@@ -135,7 +137,9 @@ function creditsScene(deck, sources, theme) {
 export async function prepareFilm(deck, sources, options, { style = 'cinema', cut = 'completo', media = new Map(), still = false } = {}) {
   if (typeof document !== 'undefined') await loadFilmFonts();
   const cinema = style === 'cinema';
-  const theme = cinema ? FILM_THEMES[`filme-${options.theme}`] || FILM_THEMES['filme-petroleo'] : getTheme(options.theme);
+  const board = style === 'quadro';
+  const lively = cinema || board; // câmera ativa, números que contam
+  const theme = cinema ? FILM_THEMES[`filme-${options.theme}`] || FILM_THEMES['filme-petroleo'] : board ? FILM_THEMES[`quadro-${options.theme}`] || FILM_THEMES['quadro-petroleo'] : getTheme(options.theme);
   const measure = canvasMeasure();
   const scenes = layoutDeck(deck, sources, { ...options, theme: theme.id, mode: 'filme' }, measure).filter((s) => !s.error);
   const credits = creditsScene(deck, sources, theme);
@@ -181,7 +185,7 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
   const keys = []; // câmera: { t, dur, x, y, z, kind }
   const cues = [];
   const closing = shots.findIndex((s) => s.scene.type === 'closing');
-  const recap = cinema && !still && shots.length >= 6 ? (closing > 0 ? closing : shots.length - 1) : -1;
+  const recap = lively && !still && shots.length >= 6 ? (closing > 0 ? closing : shots.length - 1) : -1;
   // O recuo enquadra só o que já foi visto.
   const seen = recap > 0 ? shots.slice(0, recap) : shots;
   const edge = (axis, size) => { const v = seen.map((s) => s[axis]); return [Math.min(...v), Math.max(...v) + size]; };
@@ -205,11 +209,11 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     const full = shot.card ? { x: shot.ox + W / 2, y: shot.oy + H / 2, z: 1 } : { x: shot.ox + (centre ? all.x + all.w / 2 : W / 2), y: shot.oy + (centre ? all.y + all.h / 2 : H / 2), z: fit };
     shot.full = full;
     const open = ['cover', 'section', 'credits'].includes(scene.type) || beats.length === 1;
-    const z = open || still || !cinema ? 1 : clamp(Math.min((0.8 * W) / ink.w, (0.42 * H) / ink.h), 1, 1.9);
+    const z = open || still || !lively ? 1 : clamp(Math.min((0.8 * W) / ink.w, (0.42 * H) / ink.h), 1, 1.9);
     const close = !open && z > fit * 1.06 ? { x: shot.ox + ink.x + ink.w / 2, y: shot.oy + ink.y + ink.h / 2, z } : full;
     if (index === 0) {
-      keys.push({ t: 0, dur: 0, ...full, z: cinema && !still ? fit * 1.14 : fit });
-      if (cinema && !still) keys.push({ t: 0.2, dur: 4.2, ...full, kind: 'drift' });
+      keys.push({ t: 0, dur: 0, ...full, z: lively && !still ? fit * 1.14 : fit });
+      if (lively && !still) keys.push({ t: 0.2, dur: 4.2, ...full, kind: 'drift' });
       t = onTick(cinema ? 0.9 : 0.35);
     } else {
       if (index === recap) {
@@ -225,12 +229,12 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     }
     shot.enter = index === 0 ? 0 : t - travel;
     shot.start = t;
-    let at = t - (index === 0 ? 0 : travel * (still ? 0.3 : 0.5));
+    let at = t - (index === 0 ? 0 : travel * (still ? 0.3 : board ? 0 : 0.5));
     beats.forEach((beat, k) => {
       beat.at = onTick(at);
       beat.dur = REVEAL[beat.kind] + (beat.kind === 'item' ? Math.min(0.6, beat.pieces.length * 0.07) : 0);
       // Número que conta só pode dar lugar à próxima ideia, ou parar, depois de chegar ao valor.
-      const counted = cinema ? beat.pieces.findLastIndex((p) => p.el.role === 'number') : -1;
+      const counted = lively ? beat.pieces.findLastIndex((p) => p.el.role === 'number') : -1;
       if (counted >= 0) beat.dur = Math.max(beat.dur, counted * 0.07 + COUNT + 0.1);
       const chart = beat.pieces.find((p) => p.el.kind === 'chart');
       const others = beat.els.filter((e) => e.kind !== 'shape');
@@ -251,7 +255,7 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
   const duration = onTick(t + 1.2);
   cues.push({ t: shots.at(-1).end - 1, type: 'end' });
 
-  const film = { shots, keys, cues, duration, recapAt, wall, cinema, still, theme, style, cut, tick: TICK, title: deck.title || shots[0]?.slide?.title || '' };
+  const film = { shots, keys, cues, duration, recapAt, wall, cinema, board, lively, still, theme, style, cut, tick: TICK, title: deck.title || shots[0]?.slide?.title || '' };
   film.draw = painter(film);
   /** Pontos em que quem apresenta para e fala: o fim de cada entrada, menos a da fonte. */
   film.stops = shots.flatMap((s) => {
@@ -315,6 +319,55 @@ function stroke(ctx, a) {
   return true;
 }
 
+/** Traço livre: caminho pronto para o canvas, comprimento e pontos ao longo dele. */
+function flowOf(p) {
+  if (p.flow) return p.flow;
+  const points = [];
+  for (const [, op, text] of p.a.d.matchAll(/([MLCZ])([^MLCZ]*)/g)) {
+    const v = text.trim() ? text.trim().split(/\s+/).map(Number) : [];
+    const [x, y] = points.at(-1) || [0, 0];
+    if (op === 'C') for (let i = 1; i <= 10; i += 1) { const [t, u] = [i / 10, 1 - i / 10]; points.push([0, 1].map((k) => u ** 3 * [x, y][k] + 3 * u * u * t * v[k] + 3 * u * t * t * v[2 + k] + t ** 3 * v[4 + k])); }
+    else points.push(op === 'Z' ? points[0] : v);
+  }
+  let length = 0;
+  const run = points.map((q, i) => { if (i) length += Math.hypot(q[0] - points[i - 1][0], q[1] - points[i - 1][1]); return length; });
+  const [xs, ys] = [0, 1].map((k) => points.map((q) => q[k]));
+  const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+  p.flow = { path: typeof Path2D === 'undefined' ? null : new Path2D(p.a.d), length: Math.max(0.1, length), points, run, box };
+  return p.flow;
+}
+
+const tipOf = ({ points, run, length }, grow) => points[Math.max(0, run.findIndex((r) => r >= length * grow))];
+
+/** Figura entrando: o preenchido cresce do centro; o traço é desenhado, um pedaço depois do outro. */
+function drawFree(ctx, root, t, at, film) {
+  const { el } = root;
+  if (!el.line) {
+    const e = out3(prog(t, at, 0.5));
+    if (e <= 0) return;
+    const k = 0.7 + 0.3 * (e < 1 ? 1 + 1.4 * (e - 1) ** 3 + 1.4 * (e - 1) ** 2 : 1);
+    ctx.save();
+    ctx.globalAlpha *= e;
+    ctx.translate((el.x + el.w / 2) * 100, (el.y + el.h / 2) * 100);
+    ctx.scale(k, k);
+    ctx.translate(-(el.x + el.w / 2) * 100, -(el.y + el.h / 2) * 100);
+    for (const p of root.children) piece(ctx, p, 1);
+    ctx.restore();
+    return;
+  }
+  const total = root.children.reduce((n, p) => n + flowOf(p).length, 0);
+  const dur = film.settled ? 0.01 : film.board ? 1.1 : 0.8;
+  let left = inOut(prog(t, at, dur)) * total;
+  for (const p of root.children) {
+    const { length } = flowOf(p);
+    if (left <= 0) break;
+    const grow = Math.min(1, left / length);
+    piece(ctx, p, grow);
+    if (grow < 1 && film.board) film.tip = tipOf(flowOf(p), grow);
+    left -= length;
+  }
+}
+
 /** Uma peça sem animação. grow: quanto da barra, do traço ou da fatia já existe. */
 function piece(ctx, p, grow = 1) {
   const { a } = p;
@@ -334,6 +387,16 @@ function piece(ctx, p, grow = 1) {
     ctx.ellipse(a.cx, a.cy, (a.rx ?? a.r) * grow, (a.ry ?? a.r) * grow, 0, 0, 7);
     if (a.fill && a.fill !== 'none') { ctx.fillStyle = a.fill; ctx.fill(); }
     if (stroke(ctx, a)) ctx.stroke();
+  } else if (p.tag === 'path' && a.d) {
+    const flow = flowOf(p);
+    if (a.fill && a.fill !== 'none') { ctx.fillStyle = a.fill; ctx.fill(flow.path); }
+    if (stroke(ctx, a)) {
+      ctx.lineJoin = 'round';
+      if (grow < 1) ctx.setLineDash([Math.max(0.01, flow.length * grow), flow.length * 2]);
+      ctx.stroke(flow.path);
+      ctx.setLineDash([]);
+      ctx.lineJoin = 'miter';
+    }
   } else if (p.tag === 'path') {
     const [cx, cy, r, from, to] = a['data-arc'].split(' ').map(Number);
     ctx.beginPath();
@@ -384,6 +447,46 @@ function risingText(ctx, root, t, at, { gap = 0.09, dur = 0.7, mask = true, coun
     ctx.restore();
   };
   root.children.forEach(walk);
+}
+
+/** Título escrito à mão: cada linha aparece da esquerda para a direita, com o lápis na ponta. */
+function writtenText(ctx, root, t, at, film) {
+  const texts = [];
+  const walk = (p) => { if (p.tag === 'text') texts.push(p); else p.children?.forEach(walk); };
+  root.children.forEach(walk);
+  const total = texts.reduce((n, p) => n + (p.a.textLength || 10), 0);
+  let left = (film.settled ? 1 : prog(t, at, 1)) * total;
+  for (const p of texts) {
+    const { x, y, 'font-size': size } = p.a;
+    const width = p.a.textLength || 10;
+    if (left <= 0) break;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x - size, y - size * 1.2, size + Math.min(left, width + size), size * 1.9);
+    ctx.clip();
+    textAt(ctx, p.a, p.text);
+    ctx.restore();
+    if (left < width) film.tip = [x + left, y - size * (0.25 + 0.2 * Math.sin(left / 9))];
+    left -= width;
+  }
+}
+
+/** O lápis que acompanha o traço. */
+function drawPencil(ctx, [x, y], accent) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-0.72);
+  const part = (color, points) => { ctx.fillStyle = color; ctx.beginPath(); points.forEach(([a, b]) => ctx.lineTo(a, b)); ctx.fill(); };
+  ctx.shadowColor = 'rgba(31,42,48,.25)';
+  ctx.shadowBlur = 12;
+  part('#E9D3AC', [[0, 0], [30, -11], [30, 11]]);
+  ctx.shadowColor = 'transparent';
+  part('#1F2A30', [[0, 0], [10, -3.7], [10, 3.7]]);
+  part(`#${accent}`, [[30, -11], [150, -11], [150, 11], [30, 11]]);
+  part('rgba(255,255,255,.28)', [[30, -4], [150, -4], [150, 2], [30, 2]]);
+  part('#C9C3B4', [[150, -11], [160, -11], [160, 11], [150, 11]]);
+  part('#D98B8B', [[160, -11], [174, -11], [174, 11], [160, 11]]);
+  ctx.restore();
 }
 
 function drawChart(ctx, root, t, beat, film) {
@@ -464,6 +567,7 @@ function drawShot(ctx, shot, t, film) {
     ctx.translate(-shot.card.x, -shot.card.y);
   }
   const { beats } = shot;
+  film.tip = null;
   const reading = beats.findLast((b) => b.kind !== 'source' && t >= b.at);
   const last = beats.findLast((b) => b.kind !== 'source');
   for (const beat of beats) {
@@ -480,18 +584,22 @@ function drawShot(ctx, shot, t, film) {
       const at = beat.at + (beat.kind === 'item' ? k * 0.07 : 0);
       if (el.kind === 'chart') drawChart(ctx, root, t, beat, film);
       else if (el.kind === 'table') drawTable(ctx, root, t, beat);
+      else if (el.kind === 'shape' && el.shape === 'path') drawFree(ctx, root, t, beat.at + 0.15 + Math.min(0.5, k * 0.07), film);
+      else if (el.kind === 'shape' && el.shape === 'ellipse') drawFree(ctx, root, t, beat.at, film);
       else if (el.kind === 'shape') {
         const e = out5(prog(t, beat.at, 0.8));
         for (const p of root.children) {
           if (el.shape === 'line') piece(ctx, p, e);
           else { ctx.save(); ctx.globalAlpha *= (film.cinema ? e : out3(prog(t, beat.at, 0.4))) * (shot.media && isBleed(el) ? shot.veil.field : 1); piece(ctx, p, 1); ctx.restore(); }
         }
-      } else if (el.role === 'title') risingText(ctx, root, t, at, { gap: 0.12, dur: shot.scene.type === 'cover' ? 1.1 : 0.8 });
-      else if (el.role === 'number') risingText(ctx, root, t, at, { dur: 0.7, count: film.cinema && !film.settled ? COUNT : 0 });
+      } else if (el.role === 'title' && film.board) writtenText(ctx, root, t, at, film);
+      else if (el.role === 'title') risingText(ctx, root, t, at, { gap: 0.12, dur: shot.scene.type === 'cover' ? 1.1 : 0.8 });
+      else if (el.role === 'number') risingText(ctx, root, t, at, { dur: 0.7, count: film.lively && !film.settled ? COUNT : 0 });
       else risingText(ctx, root, t, at, { mask: false, gap: 0.05, dur: 0.6 });
     });
     ctx.restore();
   }
+  if (film.tip && t < shot.end - 0.05) drawPencil(ctx, film.tip, film.theme.colors.accent);
 }
 
 function painter(film) {
@@ -647,6 +755,13 @@ function painter(film) {
         ctx.globalAlpha = 1;
       }
       if (shot.media) drawMedia(ctx, shot, t, w, h);
+      else if (film.board) {
+        // Pontos do papel: presos à parede, mostram a câmera andando.
+        const gap = 62 * k * Math.max(0.6, cam.z);
+        const from = (c) => ((-c * k * cam.z) % gap + gap) % gap;
+        ctx.fillStyle = rgba('1F2A30', 0.1);
+        for (let x = from(cam.x - W / 2 / cam.z); x < w; x += gap) for (let y = from(cam.y - H / 2 / cam.z); y < h; y += gap) ctx.fillRect(x, y, 2.2 * k, 2.2 * k);
+      }
     }
 
     // Slides na parede

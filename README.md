@@ -10,11 +10,17 @@ O caminho é este:
 4. Ajuste os slides ao lado da prévia, por campos ou pedindo à IA. O painel Qualidade lista o que impede a exportação e o que vale revisar; o painel Origem mostra de que trecho saiu cada slide.
 5. Exporte. Se restar algum bloqueio, "Exportar mesmo assim" lista o que ficou aberto e deixa a decisão com você.
 
+## As figuras
+
+Com **Figuras: Com figuras** (o padrão), cada ideia ganha um desenho escolhido pelo assunto, e o slide ganha a forma que explica a relação entre as ideias: lista com figuras, cartões, trilha, degraus, ciclo, mapa de ideias, funil, pirâmide ou antes e depois. A forma vem do pedido da IA ou das palavras do título; sem indício, o app usa trilha, cartões, mapa ou lista.
+
+No painel Editar, **Figura** troca a forma e o desenho de cada ideia (116 desenhos). Se o texto não couber na forma pedida, o app usa outra e avisa: diagrama pede frases curtas. No `.pptx`, os desenhos são formas nativas, com cor e tamanho editáveis.
+
 ## O filme
 
 O botão **Ver o filme**, na tela dos slides, transforma a apresentação num filme: a câmera viaja entre os slides, cada ideia entra no tempo de ser lida e a luz acompanha o que está sendo dito.
 
-- **Estilo.** *Cinema* tem fundo escuro, feixe de luz, poeira e números que contam até o valor. *Sóbrio* usa o tema dos slides, sem efeito de luz.
+- **Estilo.** *Quadro* tem papel claro, letra de mão e um lápis que desenha as figuras, para ensinar. *Cinema* tem fundo escuro, feixe de luz, poeira e números que contam até o valor. *Sóbrio* usa o tema dos slides, sem efeito de luz.
 - **Corte.** *Completo* mostra tudo. *Trailer* fica com o título e a prova de cada slide.
 - **Eu conduzo.** Sem trilha e sem relógio: cada clique, espaço ou seta traz a próxima ideia, e a imagem segue viva enquanto você fala. A tecla `f` abre a tela cheia.
 - **Trilha.** Composta na hora a partir dos tempos do filme, com silêncio antes da conclusão. Não há gravação de terceiros.
@@ -22,7 +28,7 @@ O botão **Ver o filme**, na tela dos slides, transforma a apresentação num fi
 
 Cada slide aceita uma **imagem ou vídeo de fundo** (painel Editar). Ela aparece no filme e vai dentro do `.pptx`, sob um véu calculado para manter o contraste do texto. Vídeo toca no PowerPoint se for MP4; os outros formatos entram como imagem parada.
 
-O `.pptx` pode sair com **animação**: entre slides (esmaecer) ou por clique, uma ideia de cada vez, com até quatro cliques por slide. Impresso ou em PDF, o slide sai completo.
+O `.pptx` pode sair com **animação**: entre slides (esmaecer, empurrar, varrer) ou por clique, uma ideia de cada vez, com até quatro cliques por slide (esmaecer, desenhar a figura, subir, crescer, revelar). **Ver animação**, abaixo do slide, começa o filme naquele slide. Impresso ou em PDF, o slide sai completo.
 
 ## Rodar no computador
 

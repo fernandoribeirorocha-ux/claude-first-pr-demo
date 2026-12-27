@@ -296,3 +296,4 @@ dialog::backdrop { background: rgb(10 10 20 / .55); }
   .bar::after { animation: none; inset: 0; }
   * { scroll-behavior: auto !important; transition: none !important; }
 }
+.figures details > label { margin-bottom: 12px; }

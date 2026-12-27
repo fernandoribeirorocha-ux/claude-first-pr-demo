@@ -116,6 +116,13 @@ export const FILM_THEMES = {
   'filme-palco': screen('filme-palco', 'Palco', '0B0E12', '1A2129', 'A6B1BA', '3D4954', 'FFB71B', '3B2E0C', ['8492A0', 'B4BEC7', '667483']),
 };
 
+// Quadro: papel claro, letra de mão e a cor do tema como marcador.
+const paper = (id, accent) => ({
+  id, name: 'Quadro', dark: false, film: true, cover: 'stage', board: true, fonts: { title: 'Filme Mão', body: 'Filme Mão' },
+  colors: { bg: 'FBF9F3', panel: 'F1EDE1', ink: '1F2A30', text: '37434A', muted: '5F6A70', rule: 'D3CDBD', accent, onAccent: 'FFFFFF', onAccentSoft: 'F1EDE1', neutrals: ['6D777C', '49545A', '8A9296'] },
+});
+Object.assign(FILM_THEMES, Object.fromEntries([['petroleo', '00695F'], ['carmim', 'A5143A'], ['grafite', '1D4B86'], ['palco', '9A4A00']].map(([id, accent]) => [`quadro-${id}`, paper(`quadro-${id}`, accent)])));
+
 /** Campo de cor que encosta na borda da página: capa, divisória, próximo passo. */
 export const isBleed = (el) => el.kind === 'shape' && el.shape === 'rect' && el.y <= 0 && (el.x <= 0 || el.x + el.w >= SLIDE.w - 0.01);
 
@@ -179,6 +186,7 @@ export const FONTS = {
   Arial: { line: 1.1494, ascent: 0.905, css: 'Arial, "Liberation Sans", Arimo, sans-serif' },
   Cambria: { line: 1.1719, ascent: 0.95, css: 'Cambria, Caladea, serif' },
   'Filme Título': { line: 1.12, ascent: 0.96, css: '"Filme Título", "Arial Narrow", Arial, sans-serif' },
+  'Filme Mão': { line: 1.36, ascent: 1.02, css: '"Filme Mão", "Comic Sans MS", cursive' },
   'Filme Texto': { line: 1.22, ascent: 1, css: '"Filme Texto", Arial, sans-serif' },
 };
 

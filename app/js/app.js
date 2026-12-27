@@ -7,7 +7,8 @@ import { checkDeck } from './check.js';
 import { THEMES, DEFAULT_THEME } from './config.js';
 import { layoutDeck, browserMeasure } from './layout.js';
 import { renderScene } from './preview.js';
-import { buildPptx, auditPptx } from './pptx.js';
+import { buildPptx, auditPptx, MOTIONS } from './pptx.js';
+import { FORMS, ICON_NAMES } from './figures.js';
 import { readMedia, mediaLayer, MEDIA_ACCEPT } from './media.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,7 +32,7 @@ const state = {
   sources: [],
   options: {
     mode: 'read', structure: 'auto', audience: '', objective: '', instructions: '',
-    slideCount: null, theme: firstTheme, author: '', date: '', thanks: false, motion: null,
+    slideCount: null, theme: firstTheme, author: '', date: '', thanks: false, motion: null, figures: 'auto',
   },
   film: { style: 'cinema', cut: 'completo', sound: true, conduct: false, size: '1080' },
   deck: null,
@@ -326,6 +327,34 @@ function mediaEditor(slide) {
     h('div', { class: 'row' }, input,
       h('button', { type: 'button', onclick: () => input.click() }, slide.media ? 'Trocar' : 'Escolher arquivo'),
       slide.media ? h('button', { type: 'button', class: 'quiet', onclick: () => edit(null, () => { delete slide.media; }) }, 'Retirar') : null));
+}
+
+// Forma do slide e figura de cada ideia. Vazio = o app escolhe pelo assunto.
+function figureEditor(slide) {
+  const items = slide.type === 'comparison' ? slide.columns : slide.blocks || slide.steps || slide.bullets;
+  const art = ['cover', 'section'].includes(slide.type);
+  if (!art && !(['blocks', 'process', 'closing', 'summary', 'comparison'].includes(slide.type) && items?.length)) return null;
+  const visual = slide.visual || {};
+  const save = (next) => {
+    if (next.icons && !Object.keys(next.icons).length) delete next.icons;
+    if (!next.form) delete next.form;
+    if (Object.keys(next).length) slide.visual = next; else delete slide.visual;
+  };
+  const scene = scenes.find((s) => s.slideId === slide.id);
+  const forms = Object.entries(FORMS).filter(([id, f]) => id === 'lista' || id === visual.form || (items && items.length >= f.min && items.length <= f.max));
+  const icons = [['', 'Automática'], ...Object.entries(ICON_NAMES).sort((a, b) => a[1].localeCompare(b[1], 'pt'))];
+  const pick = (label, index) => choice(label, visual.icons?.[index], icons, (value) => {
+    const next = { ...visual, icons: { ...visual.icons } };
+    if (value) next.icons[index] = value; else delete next.icons[index];
+    save(next);
+  });
+  const nameOf = (item, i) => (typeof item === 'string' ? item : item.label || item.title || item.text || `Ideia ${i + 1}`);
+  const short = (text) => (text.length > 34 ? `${text.slice(0, 32).trimEnd()}…` : text);
+  return h('fieldset', { class: 'figures' }, h('legend', {}, 'Figura'),
+    art || slide.type === 'comparison' ? null : choice('Forma', visual.form, [['', 'Automática'], ...forms.map(([id, f]) => [id, f.name])], (value) => save({ ...visual, form: value })),
+    scene?.formMissed ? h('p', { class: 'hint' }, `O texto não cabe em "${FORMS[scene.formMissed].name}" neste modo. Encurte as frases, e a figura aparece.`) : null,
+    visual.form === 'lista' ? null : art ? pick('Desenho', 0)
+      : h('details', { open: Boolean(visual.icons) }, h('summary', {}, 'Trocar os desenhos'), items.map((item, i) => pick(short(nameOf(item, i)), i))));
 }
 
 /* ---------- Desfazer ---------- */
@@ -1049,13 +1078,20 @@ function choice(label, value, options, onChange) {
     options.map(([option, text]) => h('option', { value: option, selected: option === (value ?? '') }, text))));
 }
 
+// Excluída uma ideia, os desenhos escolhidos continuam com as outras.
+function dropIcon(index) {
+  const { visual } = currentSlide();
+  if (!visual?.icons) return;
+  visual.icons = Object.fromEntries(Object.entries(visual.icons).filter(([i]) => Number(i) !== index).map(([i, id]) => [Number(i) > index ? i - 1 : i, id]));
+}
+
 // Lista editável de itens. fields(item, index) devolve os campos de cada um.
 function listEditor(legend, items, { fields, create, addLabel }) {
   return h('fieldset', {},
     h('legend', {}, legend),
     items.map((item, index) => h('div', { class: 'item' },
       h('div', {}, fields(item, index)),
-      iconButton('remove', `Excluir item ${index + 1} de ${legend.toLowerCase()}`, () => edit(null, () => items.splice(index, 1))))),
+      iconButton('remove', `Excluir item ${index + 1} de ${legend.toLowerCase()}`, () => edit(null, () => { items.splice(index, 1); dropIcon(index); })))),
     h('div', {}, h('button', { type: 'button', onclick: () => edit(null, () => items.push(create())) }, addLabel)));
 }
 
@@ -1101,6 +1137,8 @@ function renderInspector() {
   if (slide.type === 'closing' || slide.nextStep) {
     parts.push(field('Próximo passo', slide.nextStep, (value) => { slide.nextStep = value; }, { rows: 2 }));
   }
+  const figure = figureEditor(slide);
+  if (figure) parts.push(figure);
   parts.push(mediaEditor(slide));
   $('panel-edit').replaceChildren(...parts);
   autosize($('panel-edit'));
@@ -1330,6 +1368,7 @@ function renderExport() {
   $('export').disabled = Boolean(busy || layoutError || blocking);
   $('watch').disabled = Boolean(busy || layoutError);
   $('deck-motion').value = motionOf();
+  $('deck-figures').value = state.options.figures;
   $('export-anyway').hidden = !blocking || Boolean(layoutError);
   $('export-anyway').disabled = Boolean(busy);
   $('save-again').hidden = !builtFile;
@@ -1344,11 +1383,11 @@ function fileName() {
 }
 
 // Ao vivo pede uma ideia por clique; documento é lido, e só a passagem entre slides se anima.
-const motionOf = () => state.options.motion || ((state.options.mode || state.deck?.mode) === 'live' ? 'clicks' : 'fade');
+const motionOf = () => state.options.motion || ((state.options.mode || state.deck?.mode) === 'live' ? 'desenho' : 'fade');
 
 /* ---------- Filme ---------- */
 
-async function watchFilm() {
+async function watchFilm(slideId = null) {
   clearTimeout(layoutTimer);
   renderDeck();
   if (layoutError) return;
@@ -1365,7 +1404,7 @@ async function watchFilm() {
     media.set(slide.id, { kind: item.kind, el, tones: item.tones });
   }));
   await openCinema({
-    deck: clone(state.deck), sources: state.sources, options: { ...state.options }, media, prefs: { ...state.film }, fileName: fileName(),
+    slideId, deck: clone(state.deck), sources: state.sources, options: { ...state.options }, media, prefs: { ...state.film }, fileName: fileName(),
     setPrefs: (prefs) => { state.film = { ...prefs }; saveSoon(); },
     save: (blob, filename) => deliver(blob, filename, 'Use "Salvar o vídeo pronto" para tentar de novo.'),
   });
@@ -1543,8 +1582,13 @@ function bind() {
     edit(`notes-${slide.id}`, () => { slide.notes = event.target.value; }, { rebuild: false });
   });
   $('revise').addEventListener('submit', requestRevision);
+  const movements = (entry) => Object.entries(MOTIONS).filter(([id, m]) => id !== 'none' && Boolean(m.entry) === entry).map(([id, m]) => h('option', { value: id }, m.name));
+  $('deck-motion').replaceChildren(h('option', { value: 'none' }, MOTIONS.none.name),
+    h('optgroup', { label: 'Só entre slides' }, movements(false)), h('optgroup', { label: 'Uma ideia por clique' }, movements(true)));
   $('deck-motion').addEventListener('change', (event) => setOption('motion', event.target.value));
-  $('watch').addEventListener('click', watchFilm);
+  $('deck-figures').addEventListener('change', (event) => setOption('figures', event.target.value));
+  $('see-slide').addEventListener('click', () => watchFilm(state.slideId));
+  $('watch').addEventListener('click', () => watchFilm());
   $('export').addEventListener('click', exportDeck);
   $('export-anyway').addEventListener('click', exportAnyway);
   $('save-again').addEventListener('click', saveFile);

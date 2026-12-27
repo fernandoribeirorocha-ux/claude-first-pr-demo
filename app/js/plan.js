@@ -1,5 +1,6 @@
 // Da leitura dos arquivos ao deck: primeiro a história (títulos), depois os corpos.
 // Com IA, por prompts; sem IA, por regras (heuristicDeck). Nada aqui toca a página.
+import { FORMS, ICON_NAMES } from './figures.js';
 import { compactPower, formatNumber, findNumbers } from './numbers.js';
 import {
   norm, findBlock, findTable, resolveChart, resolveTable, tableFacts, isTimeColumn, seriesUnit, isMeasure, sumsUp, areAlternatives,
@@ -312,6 +313,7 @@ const BODY_FIELDS = `Campos do corpo, conforme "type"
 - "closing": "bullets" com até 3 conclusões, em palavras novas, e "nextStep" com o próximo passo ou decisão que o material trouxer. Várias ações com data: separe por "; " em "nextStep", até 3, cada uma com verbo, responsável (se houver) e prazo. Não copie a tabela de outro slide nem repita o título em "nextStep". Se o material não trouxer próximo passo, omita.
 - "appendix": "table" ou "bullets".
 - "section" e "cover": nenhum corpo.
+- Em "process", "blocks" e "closing" pode vir "visual", a figura que explica a relação entre as ideias. Só quando a relação existe no material: "trilha" (passos), "ciclo" (o fim volta ao começo), "degraus" (evolução por níveis), "funil" (do todo ao essencial), "piramide" (hierarquia, do topo à base), "mapa" (facetas de um tema), "virada" (dois estados, antes e depois), "cartoes" (ideias independentes). Na dúvida, omita. Com figura, "label" em 1 ou 2 palavras concretas e "text" com até 14 palavras.
 
 Gráficos
 - Você não copia valores: aponta a tabela e as colunas, e o aplicativo lê os dados. Use os nomes de coluna exatamente como estão no material.
@@ -598,6 +600,9 @@ export function normalizeDeck(raw, opts = {}, sources = []) {
     if (input.userInput) slide.userInput = str2(input.userInput);
     const calc = calcList(input.calc);
     if (calc.length) slide.calc = calc;
+    const form = slug(typeof input.visual === 'string' ? input.visual : input.visual?.form);
+    const icons = Object.fromEntries(Object.entries(input.visual?.icons || {}).filter(([i, id]) => /^\d+$/.test(i) && ICON_NAMES[id]));
+    if (FORMS[form] || Object.keys(icons).length) slide.visual = { ...(FORMS[form] ? { form } : {}), ...(Object.keys(icons).length ? { icons } : {}) };
 
     if (slide.type !== 'cover' && slide.type !== 'section') {
       const bullets = strings(body.bullets ?? body.items ?? (typeof input.body === 'string' || Array.isArray(input.body) ? input.body : undefined));

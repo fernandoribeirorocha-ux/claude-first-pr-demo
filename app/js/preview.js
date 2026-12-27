@@ -59,11 +59,24 @@ function drawText(svg, el, measure) {
   }
 }
 
+const readPath = (d) => [...d.matchAll(/([MLCZ])([^MLCZ]*)/g)].map(([, op, v]) => [op, ...(v.trim() ? v.trim().split(/[\s,]+/).map(Number) : [])]);
+const placePath = (el) => readPath(el.d).map(([op, ...v]) => [op, ...v.map((n, i) => (i % 2 ? el.y + (n / el.vb[1]) * el.h : el.x + (n / el.vb[0]) * el.w) * U)]);
+function subpaths(ops) {
+  const out = [];
+  for (const op of ops) if (op[0] === 'M' || !out.length) out.push([op]); else out.at(-1).push(op);
+  return out;
+}
+
 function drawShape(svg, el) {
   const stroke = el.line ? { stroke: hex(el.line), 'stroke-width': (el.lineW || 0.75) * PT, ...(el.dash ? { 'stroke-dasharray': `${4 * PT} ${3 * PT}` } : {}) } : {};
   const fill = el.fill ? hex(el.fill) : 'none';
   if (el.shape === 'line') node('line', { x1: el.x * U, y1: el.y * U, x2: (el.x + el.w) * U, y2: (el.y + el.h) * U, ...stroke }, svg);
-  else if (el.shape === 'ellipse') node('ellipse', { cx: (el.x + el.w / 2) * U, cy: (el.y + el.h / 2) * U, rx: (el.w / 2) * U, ry: (el.h / 2) * U, fill, ...stroke }, svg);
+  else if (el.shape === 'path') {
+    const ops = placePath(el);
+    const write = (list) => list.map(([op, ...v]) => op + v.map((n) => Number(n.toFixed(2))).join(' ')).join('');
+    if (el.fill) node('path', { d: write(ops), fill }, svg);
+    if (el.line) for (const part of subpaths(ops)) node('path', { d: write(part), fill: 'none', ...stroke, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+  } else if (el.shape === 'ellipse') node('ellipse', { cx: (el.x + el.w / 2) * U, cy: (el.y + el.h / 2) * U, rx: (el.w / 2) * U, ry: (el.h / 2) * U, fill, ...stroke }, svg);
   else node('rect', { x: el.x * U, y: el.y * U, width: el.w * U, height: el.h * U, fill, ...stroke }, svg);
 }
 

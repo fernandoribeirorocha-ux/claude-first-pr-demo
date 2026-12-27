@@ -48,7 +48,12 @@ export function beatsOf(scene) {
   const wide = body.filter((e) => e.w > 7.2);
   let groups = [];
   const visuals = body.filter((e) => e.kind !== 'text');
-  if (visuals.length === 1) {
+  const tagged = body.filter((e) => e.group !== undefined);
+  if (tagged.length) {
+    // Figura com ordem própria: cada ideia entra com o seu desenho; faixas de fecho vêm depois.
+    const order = [...new Set(tagged.map((e) => e.group))].sort((a, b) => a - b);
+    groups = [...order.map((g) => ({ group: g, els: tagged.filter((e) => e.group === g) })), ...bands(body.filter((e) => e.group === undefined), 'y')];
+  } else if (visuals.length === 1) {
     // Unidade e legenda ficam logo acima do gráfico e entram com ele; número e leitura ao lado vêm depois.
     const [v] = visuals;
     const across = (e) => e.x < v.x + v.w - 0.1 && e.x + e.w > v.x + 0.1;
@@ -71,7 +76,7 @@ export function beatsOf(scene) {
     const after = rest.filter((e) => !before.includes(e));
     return [{ els: [...before, ...visual] }, ...(after.length ? [{ els: after }] : [])];
   });
-  const beats = groups.map((g) => ({ kind: g.els.some((e) => e.kind === 'chart') ? 'chart' : g.els.some((e) => e.kind === 'table') ? 'table' : 'item', els: g.els }));
+  const beats = groups.map((g) => ({ kind: g.els.some((e) => e.kind === 'chart') ? 'chart' : g.els.some((e) => e.kind === 'table') ? 'table' : 'item', els: g.els, group: g.group }));
   if (aside.length) beats.push({ kind: 'item', els: aside });
   const far = (shape, el) => {
     const [cx, cy] = [Math.max(el.x, Math.min(shape.x + shape.w / 2, el.x + el.w)), Math.max(span(el, 'y')[0], Math.min(shape.y + shape.h / 2, span(el, 'y')[1]))];
@@ -82,10 +87,16 @@ export function beatsOf(scene) {
     // Fundo que cobre vários blocos entra com o primeiro deles; fio, com o mais próximo.
     const inside = beats.find((b) => b.els.some((e) => e.kind !== 'shape' && e.x >= shape.x - 0.05 && e.x < shape.x + shape.w && e.y >= shape.y - 0.05 && e.y < shape.y + shape.h));
     const nearest = [...beats].sort((a, b) => Math.min(...a.els.filter((e) => e.kind !== 'shape').map((e) => far(shape, e))) - Math.min(...b.els.filter((e) => e.kind !== 'shape').map((e) => far(shape, e))))[0];
+    if (shape.group !== undefined) {
+      const own = beats.find((b) => b.group === shape.group);
+      if (own) { own.shapes ||= []; own.shapes.push(shape); } else head.els.push(shape);
+      continue;
+    }
     if (shape === panel && aside.length) { beats.at(-1).els.unshift(shape); continue; }
     const at = shape.y <= 0 || shape.x <= 0 ? head : (shape.shape !== 'line' && inside) || nearest || head;
     at.els.unshift(shape);
   }
+  for (const beat of beats) if (beat.shapes) { beat.els = [...beat.shapes, ...beat.els]; delete beat.shapes; }
   const source = scene.elements.filter((e) => e.role === 'source');
   return [...(head.els.length ? [head] : []), ...beats, ...(source.length ? [{ kind: 'source', els: source }] : [])];
 }
