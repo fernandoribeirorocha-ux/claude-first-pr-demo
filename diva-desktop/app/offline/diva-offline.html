@@ -129,6 +129,7 @@ details.dobra .dentro{padding:0 14px 14px;display:grid;gap:12px}
 .leit{border-left:3px solid var(--c);padding:2px 0 2px 12px;display:grid;gap:2px}
 .leit b{color:var(--c);font-weight:600}.leit small{color:var(--muted);font-weight:400}
 .leit p{margin:0;max-width:68ch}
+.grav-caso{display:grid;gap:6px}.grav-caso audio{width:100%}
 .ficha-tab{display:grid;gap:8px;margin:0}
 .ficha-tab div{display:grid;grid-template-columns:130px 1fr;gap:10px;font-size:.95rem}
 @media (max-width:520px){.ficha-tab div{grid-template-columns:1fr;gap:0}}
@@ -2180,9 +2181,12 @@ function leiturasEstudoHtml(c) {
   return `<div class="panel stack leit-estudo">
       <span class="label">Leituras de estudo</span>
       <p class="hint">Exemplos de como cada escola tende a escutar este caso. Não são interpretações para aplicar a ninguém.</p>
+      <div class="grav-caso"><span class="hint">Gravação em estúdio da fala e das cinco leituras, na voz de Luciana Cadar.</span><audio controls preload="metadata" src="audio/${esc(c.id)}.mp3"></audio></div>
       ${c.leituras.map(l => `<div class="leit" style="--c:${corEscola(l.e)}"><b>${esc(nomeEscola(l.e))}${l.nota ? ` <small>· ${esc(l.nota)}</small>` : ""}</b><p>${esc(l.t)}</p></div>`).join("")}
     </div>${c.perguntas ? `<div class="panel stack"><span class="label">${esc(c.perguntasRot || "Para discutir")}</span><p>${esc(c.perguntas)}</p></div>` : ""}`;
 }
+/* Ao tocar uma gravação de estúdio, a leitura pela voz do sistema para, para as duas não se sobreporem. */
+document.addEventListener("play", e => { if (e.target && e.target.closest && e.target.closest(".grav-caso")) { try { pararTTS(); } catch (x) {} } }, true);
 function renderBibDet(c) {
   const temRes = !!S.libRes[c.id];
   $("#v-biblioteca").innerHTML = `
