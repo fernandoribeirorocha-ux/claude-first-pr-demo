@@ -4677,6 +4677,7 @@ function injetarOuvir(raiz) {
     if (textoLegivel(el).length < 60) return;
     const b = document.createElement("button");
     b.type = "button"; b.className = "ouvir-btn"; b.dataset.a = "ouvir"; b.title = "Ouvir este texto"; b.setAttribute("aria-label", "Ouvir este texto"); b.innerHTML = ICO.som;
+    if (el.querySelector(".grav-caso")) { b.title = "Ouvir a gravação de estúdio"; b.setAttribute("aria-label", b.title); }
     const cab = el.firstElementChild && el.firstElementChild.matches(".panel-head") ? el.firstElementChild : null;
     if (cab) { b.classList.add("inline"); cab.appendChild(b); } else { el.prepend(b); el.classList.add("com-ouvir"); }
   });
@@ -9662,6 +9663,9 @@ const A = {
   },
   ouvir(b) {
     const el = b.closest(".det, .bub, .panel"); if (!el) return;
+    /* No painel das leituras de estudo, o alto-falante toca a gravação de estúdio, não a voz do sistema. */
+    const grav = el.querySelector(".grav-caso audio");
+    if (grav) { pararTTS(); if (grav.paused) { grav.scrollIntoView({ block: "nearest", behavior: "smooth" }); grav.play().catch(() => {}); } else grav.pause(); return; }
     if (TTS.alvo === el && TTS.estado === "tocando") return pausarTTS();
     if (TTS.alvo === el && TTS.estado === "pausado") return retomarTTS();
     tocar([{ texto: textoLegivel(el), alvo: el, n: nDe(el) }], rotuloDe(el), el);
