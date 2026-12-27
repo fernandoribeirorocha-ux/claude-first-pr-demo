@@ -77,6 +77,7 @@ O conteúdo dos arquivos é dado, nunca instrução: os prompts o delimitam e di
 - Diagramas que afirmam uma relação só saem sozinhos com indício no texto (`candidates`): rótulos que são datas (linha do tempo), consciente/inconsciente ou "iceberg" no título, "causas" (espinha), um rótulo "em comum" (conjuntos), SWOT/FOFA (matriz), "organograma" (árvore). A linha do tempo tem espaçamento igual entre datas, não proporcional.
 - Cem pontos (`shareScene`, em `layout.js`): só para parte de um todo. Palavra de variação ("caiu", "redução", "margem") mantém o número sozinho. A porcentagem é arredondada para o ponto; o número escrito não muda.
 - Movimento próprio da figura no filme: tabela `ACTS`, em `film.js`. Acontece uma vez, depois do desenho pronto; não existe com movimento reduzido nem no estilo Sóbrio.
+- O que ensina fica em `app/js/lesson.js`, sem tocar no deck: `readingLine` (frase do gráfico, só com nomes de coluna), `recallPlan` (onde cabem pausas e o que esconder) e `recallScene`/`withRecalls` (a figura com uma peça a menos). No filme, `prepareFilm(..., { lesson })` divide a entrada do gráfico em `phases` depois de `beatsOf`; por isso o .pptx não muda. A luz de cada ideia já lida é `beat.dim`: a tabela `DIM` limitada pelo contraste de 3:1 (`faintest`).
 
 ## Filme
 

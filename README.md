@@ -21,6 +21,8 @@ No painel Editar, **Figura** troca a forma e o desenho de cada ideia (116 desenh
 O botão **Ver o filme**, na tela dos slides, transforma a apresentação num filme: a câmera viaja entre os slides, cada ideia entra no tempo de ser lida e a luz acompanha o que está sendo dito.
 
 - **Estilo.** *Quadro* tem papel claro, letra de mão e um lápis que desenha as figuras, para ensinar. *Lousa* é o mesmo em giz sobre quadro escuro, para sala com pouca luz. *Cinema* tem fundo escuro, feixe de luz, poeira e números que contam até o valor. *Sóbrio* usa o tema dos slides, sem efeito de luz.
+- **Uma ideia por vez.** Fora do *Sóbrio*, a ideia já lida perde um pouco de luz enquanto a seguinte aparece; no fim do slide, todas voltam.
+- **Modo aula.** Ligado em *Quadro* e *Lousa*, e disponível nos outros. O gráfico entra em três tempos: primeiro os eixos, com uma frase que diz como ler; depois os dados; por fim o ponto que prova o título. A cada bloco, uma figura já vista volta com uma peça faltando e cinco segundos para lembrar (até três pausas, em apresentações com seis slides de conteúdo ou mais). Para levar as pausas ao .pptx, marque *Incluir pausas para lembrar*: são dois slides por pausa, a pergunta e a resposta.
 - **Corte.** *Completo* mostra tudo. *Trailer* fica com o título e a prova de cada slide.
 - **Eu conduzo.** Sem trilha e sem relógio: cada clique, espaço ou seta traz a próxima ideia, e a imagem segue viva enquanto você fala. A tecla `f` abre a tela cheia.
 - **Trilha.** Composta na hora a partir dos tempos do filme, com silêncio antes da conclusão. Não há gravação de terceiros.

@@ -204,6 +204,8 @@ test('datas, causas, iceberg, conjuntos, SWOT e organograma chamam o diagrama ce
   // Mesmas palavras, outro assunto.
   assert.equal(formOf('Datas da virada', ['05/01/2027', '12/01/2027', '20/01/2027']), 'tempo');
   assert.equal(formOf('Datas da virada', ['28 de fevereiro', '10 de março', '1º de abril']), 'tempo');
+  assert.equal(formOf('Datas da virada', ['05/01', '12/01', '03/02']), 'tempo');
+  for (const labels of [['4.1', '4.2', '4.3'], ['1/3', '2/3', '3/3'], ['1/4', '1/3', '1/2'], ['10.5', '10.6', '10.7']]) assert.notEqual(formOf('Itens', labels), 'tempo', labels.join());
   assert.equal(formOf('Causas da devolução', ['Quantidade', 'Qualidade', 'Preço']), 'espinha');
   for (const title of ['Motivos de devolução ao fornecedor', 'Devolução de compras', 'Evolução do paciente']) assert.notEqual(formOf(title, ['Quantidade', 'Qualidade', 'Preço']), 'degraus', title);
   for (const [title, labels, not] of [

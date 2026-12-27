@@ -8,6 +8,8 @@ import { THEMES, DEFAULT_THEME } from './config.js';
 import { layoutDeck, browserMeasure } from './layout.js';
 import { renderScene } from './preview.js';
 import { buildPptx, auditPptx, MOTIONS } from './pptx.js';
+import { recallPlan, withRecalls } from './lesson.js';
+import { getTheme } from './config.js';
 import { FORMS, ICON_NAMES } from './figures.js';
 import { readMedia, mediaLayer, MEDIA_ACCEPT } from './media.js';
 
@@ -32,7 +34,7 @@ const state = {
   sources: [],
   options: {
     mode: 'read', structure: 'auto', audience: '', objective: '', instructions: '',
-    slideCount: null, theme: firstTheme, author: '', date: '', thanks: false, motion: null, figures: 'auto',
+    slideCount: null, theme: firstTheme, author: '', date: '', thanks: false, motion: null, figures: 'auto', recall: false,
   },
   film: { style: 'quadro', cut: 'completo', sound: true, conduct: false, size: '1080' },
   deck: null,
@@ -1369,6 +1371,10 @@ function renderExport() {
   $('watch').disabled = Boolean(busy || layoutError);
   $('deck-motion').value = motionOf();
   $('deck-figures').value = state.options.figures;
+  const pauses = layoutError ? 0 : recallPlan(scenes, state.deck).length;
+  $('deck-recall').checked = Boolean(state.options.recall && pauses);
+  $('deck-recall').disabled = !pauses;
+  $('deck-recall-text').textContent = pauses ? `Incluir pausas para lembrar no .pptx (mais ${pauses * 2} slides)` : 'Incluir pausas para lembrar no .pptx (não cabem nesta apresentação)';
   $('export-anyway').hidden = !blocking || Boolean(layoutError);
   $('export-anyway').disabled = Boolean(busy);
   $('save-again').hidden = !builtFile;
@@ -1415,7 +1421,8 @@ async function exportDeck() {
   renderDeck(); // garante que o arquivo saia do que está na tela, inclusive da última tecla
   const result = await run('Montando o arquivo .pptx', async ({ onProgress }) => {
     await document.fonts?.ready;
-    const blob = await buildPptx(scenes, state.deck, { ...state.options, motion: motionOf(), media: mediaFiles });
+    const pages = state.options.recall ? withRecalls(scenes, state.deck, getTheme(state.options.theme)) : scenes;
+    const blob = await buildPptx(pages, state.deck, { ...state.options, motion: motionOf(), media: mediaFiles });
     onProgress('Conferindo a estrutura do arquivo');
     return { blob, problems: await auditPptx(blob) };
   });
@@ -1587,6 +1594,7 @@ function bind() {
     h('optgroup', { label: 'Só entre slides' }, movements(false)), h('optgroup', { label: 'Uma ideia por clique' }, movements(true)));
   $('deck-motion').addEventListener('change', (event) => setOption('motion', event.target.value));
   $('deck-figures').addEventListener('change', (event) => setOption('figures', event.target.value));
+  $('deck-recall').addEventListener('change', (event) => setOption('recall', event.target.checked));
   $('see-slide').addEventListener('click', () => watchFilm(state.slideId));
   $('watch').addEventListener('click', () => watchFilm());
   $('export').addEventListener('click', exportDeck);

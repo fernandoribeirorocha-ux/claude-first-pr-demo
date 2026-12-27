@@ -2,7 +2,8 @@
 // no que está sendo dito. Tudo é função do tempo: o mesmo quadro sai no player e no arquivo de vídeo.
 import { iconFor, ICON_NAMES } from './figures.js';
 import { veilOf, coversPage } from './media.js';
-import { SLIDE, FONTS, FILM_THEMES, getTheme, isBleed } from './config.js';
+import { SLIDE, FONTS, FILM_THEMES, getTheme, isBleed, contrast, mix } from './config.js';
+import { readingLine, recallPlan, recallScene } from './lesson.js';
 import { layoutDeck, approxMeasure } from './layout.js';
 import { scenePieces } from './preview.js';
 import { beatsOf, textOf, wordsIn } from './beats.js';
@@ -39,6 +40,12 @@ export const STYLES = {
   lousa: { name: 'Lousa', note: 'Giz sobre quadro escuro, com as mesmas figuras desenhadas na hora. Para sala escura.' },
   sobrio: { name: 'Sóbrio', note: 'As cores do seu tema, com entradas discretas e sem efeitos de luz.' },
 };
+/** Quanto a luz baixa nas ideias já lidas. O Sóbrio não mexe na luz. */
+const DIM = { cinema: 0.36, quadro: 0.45, lousa: 0.4 };
+const THINK = 5; // segundos para lembrar antes da resposta
+/** O modo aula vem ligado nos estilos feitos para ensinar. */
+export const teaches = (style) => style === 'quadro' || style === 'lousa';
+
 export const CUTS = {
   completo: { name: 'Completo', note: 'Todos os slides, com tempo de leitura.' },
   trailer: { name: 'Trailer', note: 'A capa, os títulos e os dados principais.' },
@@ -114,6 +121,34 @@ function chartFocus(el, piece) {
   return { x: a.x ?? a.cx, y: a.y ?? a.cy, w: a.width || 0, h: a.height || 0 };
 }
 
+/** Menor opacidade em que todo texto da ideia ainda tem 3:1, com o painel dele também esmaecido sobre a página. */
+export function faintest(els, page) {
+  for (let a = 0.5; a < 1; a += 0.05) {
+    const ok = els.every((e) => {
+      if (e.kind !== 'text') return true;
+      const under = mix(e.bg || page, page, a);
+      return e.paras.every((p) => p.runs.every((r) => contrast(mix(r.color || e.color, under, a), under) >= 3));
+    });
+    if (ok) return a;
+  }
+  return 1;
+}
+
+/** Troca a entrada do gráfico por três: a moldura com a frase de leitura, os dados e o ponto que prova o título. Devolve a frase. */
+function chartInSteps(beats, slide, taught, lang) {
+  const at = beats.findIndex((b) => b.kind === 'chart');
+  const el = at < 0 ? null : beats[at].pieces.find((p) => p.el.kind === 'chart')?.el;
+  if (!el) return null;
+  const first = !taught.has(el.chartKind);
+  taught.add(el.chartKind);
+  const steps = [...(first ? ['frame'] : []), 'data', ...(el.hl?.i != null || el.data.series.length > 1 ? ['point'] : [])];
+  if (steps.length === 1) return null;
+  const lead = beats[at];
+  lead.phases = {};
+  beats.splice(at, 1, ...steps.map((phase, k) => Object.assign(k ? { kind: 'chart', els: [], pieces: [], words: 0 } : lead, { phase, lead, last: k === steps.length - 1 })));
+  return first ? readingLine(slide, el, lang) : null;
+}
+
 function creditsScene(deck, sources, theme) {
   const used = new Set(deck.slides.flatMap((s) => s.refs || []).map((ref) => ref.split('.')[0]));
   const names = sources.filter((s) => used.has(s.id)).map((s) => s.name);
@@ -150,9 +185,10 @@ function shortFigures(deck) {
 }
 
 /**
- * Prepara o filme. opts: { style, cut, media: Map(slideId -> { kind, el }), still } ; still = sem viagem de câmera.
+ * Prepara o filme. opts: { style, cut, media: Map(slideId -> { kind, el }), still, lesson } ; still = sem viagem de câmera; lesson = modo aula.
  */
-export async function prepareFilm(deck, sources, options, { style = 'cinema', cut = 'completo', media = new Map(), still = false } = {}) {
+export async function prepareFilm(deck, sources, options, { style = 'cinema', cut = 'completo', media = new Map(), still = false, lesson = false } = {}) {
+  const teach = lesson && cut === 'completo';
   if (typeof document !== 'undefined') await loadFilmFonts();
   const cinema = style === 'cinema';
   const board = style === 'quadro' || style === 'lousa';
@@ -164,10 +200,20 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
   if (credits) scenes.push(credits);
 
   const slideOf = new Map(deck.slides.map((s) => [s.id, s]));
+  if (teach) {
+    // A pausa que cairia junto do recuo final, ou do fim, não entra: duas paradas seguidas cansam.
+    for (const spot of recallPlan(scenes, deck)) {
+      const at = scenes.findLastIndex((s) => s.slideId === spot.afterSlideId);
+      if (at < 0 || at >= scenes.length - 1 || ['closing', 'credits'].includes(scenes[at + 1].type)) continue;
+      scenes.splice(at + 1, 0, recallScene(scenes.find((s) => s.slideId === spot.sourceSlideId), spot, { lang: deck.lang, title: slideOf.get(spot.sourceSlideId).title, theme }));
+    }
+  }
+  const taught = new Set(); // tipos de gráfico já explicados
   let shots = scenes.map((scene) => {
     const pieces = scenePieces(scene, measure);
     const pieceOf = new Map(pieces.map((p) => [p.el, p]));
     let beats = beatsOf(scene).map((b) => ({ ...b, pieces: b.els.map((e) => pieceOf.get(e)), words: b.els.reduce((n, e) => n + wordsIn(textOf(e)), 0) }));
+    const line = teach ? chartInSteps(beats, slideOf.get(scene.slideId), taught, deck.lang) : null;
     const total = beats.reduce((n, b) => n + (b.kind === 'source' ? 0 : b.words), 0);
     const visual = beats.some((b) => b.kind === 'chart') || scene.type === 'kpi';
     const keepsBody = visual || ['cover', 'closing', 'credits', 'section'].includes(scene.type) || total <= 26;
@@ -178,7 +224,7 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
       const keep = figure && scene.type !== 'closing' ? beats : scene.type === 'closing' && total > 45 ? [beats[0], beats.findLast((b) => b.kind !== 'source')] : ['cover', 'closing', 'credits'].includes(scene.type) ? beats : keepsBody && proof ? [beats[0], proof] : beats.slice(0, 1);
       beats = keep.filter((b) => b.kind !== 'source');
     }
-    return { scene, beats, visual, brief: cut === 'trailer' && Boolean(scene.form) && scene.type !== 'closing', titleOnly: beats.length === 1, slide: slideOf.get(scene.slideId), media: media.get(scene.slideId), veil: media.has(scene.slideId) ? veilOf(scene, media.get(scene.slideId).tones) : null };
+    return { scene, beats, visual, line, brief: cut === 'trailer' && Boolean(scene.form) && scene.type !== 'closing', titleOnly: beats.length === 1, slide: slideOf.get(scene.slideId), media: media.get(scene.slideId), veil: media.has(scene.slideId) ? veilOf(scene, media.get(scene.slideId).tones) : null };
   });
   if (cut === 'trailer') {
     // Continuação de tabela e divisória não cabem num trailer; o anexo também não.
@@ -219,7 +265,8 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     const all = inkOf(beats.flatMap((b) => b.pieces)) || ink;
     const bleeds = scene.elements.some((e) => e.kind === 'shape' && e.shape === 'rect' && e.y <= 0) || all.x <= 1 || all.y <= 1 || all.x + all.w >= W - 1;
     let fit = bleeds ? 1 : clamp(Math.min((0.9 * W) / all.w, (0.86 * H) / all.h), 1, shot.titleOnly && scene.type !== 'credits' ? 1.9 : 1.4);
-    const centre = !bleeds;
+    if (shot.line) fit = 1; // a faixa de leitura ocupa o rodapé da tela
+    const centre = !bleeds && !shot.line;
     if (shot.titleOnly && centre) {
       // Só o título: ele vira o plano inteiro, no centro e grande. A parede mostra o mesmo.
       shot.card = { x: all.x + all.w / 2, y: all.y + all.h / 2, z: fit };
@@ -227,7 +274,7 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     }
     const full = shot.card ? { x: shot.ox + W / 2, y: shot.oy + H / 2, z: 1 } : { x: shot.ox + (centre ? all.x + all.w / 2 : W / 2), y: shot.oy + (centre ? all.y + all.h / 2 : H / 2), z: fit };
     shot.full = full;
-    const open = ['cover', 'section', 'credits'].includes(scene.type) || beats.length === 1;
+    const open = ['cover', 'section', 'credits', 'recall'].includes(scene.type) || beats.length === 1;
     const z = open || still || !lively ? 1 : clamp(Math.min((0.8 * W) / ink.w, (0.42 * H) / ink.h), 1, 1.9);
     const close = !open && z > fit * 1.06 ? { x: shot.ox + ink.x + ink.w / 2, y: shot.oy + ink.y + ink.h / 2, z } : full;
     if (index === 0) {
@@ -259,9 +306,21 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
       const others = beat.els.filter((e) => e.kind !== 'shape');
       beat.focus = (chart && chartFocus(chart.el, chart)) || (k === 0 ? ink : boxOf(others.length ? others : beat.els));
       if (shot.card) beat.focus = { x: W * 0.2, y: H * 0.4, w: W * 0.6, h: H * 0.2 };
-      cues.push({ t: beat.at, type: beat.kind === 'title' ? (scene.type === 'cover' ? 'opening' : 'title') : beat.kind, strong: beat.kind === 'chart' });
+      if (beat.phase) {
+        beat.dur = beat.phase === 'frame' ? Math.max(2.4, read(wordsIn(shot.line || ''))) : beat.phase === 'data' ? 1.8 : 1.3;
+        beat.lead.phases[beat.phase] = beat.at;
+        if (beat === beat.lead) beat.phases.frame = beat.at;
+        beat.focus = (k && chartFocus(beat.lead.pieces.find((p) => p.el.kind === 'chart').el, beat.lead.pieces.find((p) => p.el.kind === 'chart'))) || beat.focus;
+      }
+      if (!beat.phase || beat.last) cues.push({ t: beat.at, type: beat.kind === 'title' ? (scene.type === 'cover' ? 'opening' : 'title') : beat.kind, strong: beat.kind === 'chart' });
       const quiet = beat.kind === 'source' ? 0.3 : beat.kind === 'chart' ? (cut === 'trailer' ? 2.8 : 3.4) : beat.kind === 'table' ? Math.min(9, 2.2 + beat.words * 0.12) : shot.brief && k ? Math.max(k === beats.length - 1 ? 1.4 : 0.9, read(beat.words, true) - 0.5) : Math.max(1.4, read(beat.words, cut === 'trailer'));
       at = beat.at + Math.max(quiet, counted >= 0 ? beat.dur + 0.1 : beat.dur * 0.8);
+      if (beat.phase && !beat.last) at = beat.at + beat.dur;
+      if (scene.type === 'recall' && k === 0) {
+        shot.ask = onTick(beat.at + 1.8);
+        at = shot.ask + THINK;
+        cues.push({ t: shot.ask, type: 'recall', dur: onTick(at) - shot.ask });
+      }
       if (k === 0 && close !== full && beats.length > 1) {
         keys.push({ t: at, dur: TICK * 3, ...full, kind: 'pull' });
         at += TICK * 1.5;
@@ -270,6 +329,11 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     const rest = { cover: 1.6, closing: 3, credits: 3 }[scene.type] ?? (shot.titleOnly ? 0.5 : 1);
     shot.end = onTick(at + rest);
     t = shot.end;
+  }
+  for (const shot of shots) {
+    const ideas = shot.beats.filter((b) => b.kind === 'item');
+    if (!DIM[style] || (!cinema && (ideas.length < 2 || ['cover', 'section', 'credits', 'recall'].includes(shot.scene.type)))) continue;
+    for (const beat of ideas) beat.dim = cinema ? DIM.cinema : Math.min(DIM[style], 1 - faintest(beat.els, shot.scene.bg));
   }
   const duration = onTick(t + 1.2);
   cues.push({ t: shots.at(-1).end - 1, type: 'end' });
@@ -281,7 +345,7 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
   /** Pontos em que quem apresenta para e fala: o fim de cada entrada, menos a da fonte. */
   film.stops = shots.flatMap((s) => {
     const last = s.beats.findLastIndex((b) => b.kind !== 'source');
-    return s.beats.slice(0, last + 1).map((b, k) => ({ shot: s.index, t: k === last ? s.end - 0.02 : Math.min(s.beats[k + 1].at - 0.02, b.at + Math.max(b.dur, k === 0 ? 1.2 : 0) + 0.3) }));
+    return s.beats.slice(0, last + 1).map((b, k) => ({ shot: s.index, ...(s.ask && !k ? { skip: s.beats[1].at } : {}), t: s.ask && !k ? s.ask : k === last ? s.end - 0.02 : Math.min(s.beats[k + 1].at - 0.02, b.at + Math.max(b.dur, k === 0 ? 1.2 : 0) + 0.3) }));
   });
   return film;
 }
@@ -582,7 +646,12 @@ function drawChart(ctx, root, t, beat, film) {
   root.children.forEach(walk);
   const n = el.data.categories.length;
   const step = Math.min(0.11, 0.8 / n);
-  const from = beat.at + 0.25;
+  const { phases } = beat;
+  const from = phases ? phases.data + (phases.frame === phases.data ? 0.25 : 0) : beat.at + 0.25;
+  // Em etapas, o que prova o título nasce neutro e ganha a cor no fim. Se a cor diz qual é a série, o resto é que baixa.
+  const proof = phases?.point;
+  const byColour = el.data.series.length > 1 || el.chartKind === 'pie' || el.stacked;
+  const tint = proof ? prog(t, proof, 0.5) : 1;
   const isHl = (a) => a['data-i'] === el.hl?.i && a['data-s'] === el.hl?.s;
   const sweep = 1.15; // tempo do traço inteiro de uma linha
   for (const p of flat) {
@@ -598,18 +667,27 @@ function drawChart(ctx, root, t, beat, film) {
     else if (name === 'dot') grow = out5(prog(inOut(prog(t, from, sweep)) * (n - 1) >= i - 0.02 ? 1 : 0, 0, 1)) * out3(prog(t, from + 0.1, 0.3));
     else if (name === 'value') {
       const base = el.chartKind === 'line' ? from + sweep * (0.25 + (0.7 * i) / n) : el.chartKind === 'pie' ? from + i * 0.16 + 0.35 : from + i * step + 0.5;
-      alpha = out3(prog(t, base + (isHl(a) ? 0.12 : 0), 0.4));
+      alpha = out3(prog(t, phases ? (proof ? proof + (isHl(a) ? 0.5 : 0.8) : from + 1.4) : base + (isHl(a) ? 0.12 : 0), 0.4));
     }
     if (!alpha || !grow) continue;
+    if (phases && film.still && ['bar', 'slice', 'segment', 'dot'].includes(name)) { alpha *= grow; grow = 1; }
+    const mine = a['data-s'] === el.hl?.s && (el.hl?.i == null || el.chartKind === 'line' && !byColour || a['data-i'] === el.hl.i || el.hl.also?.includes(a['data-i']));
+    let shown = p;
+    if (proof && ['bar', 'segment', 'dot', 'slice'].includes(name)) {
+      if (byColour) { if (!mine) alpha *= 1 - 0.55 * tint; } else if (mine && tint < 1) {
+        const dye = (key) => (a[key] && a[key] !== 'none' ? { [key]: `#${mix(a[key].slice(1), film.theme.colors.neutrals[0], tint)}` } : {});
+        shown = { ...p, flow: undefined, a: { ...a, ...dye('fill'), ...dye('stroke') } };
+      }
+    }
     ctx.save();
     ctx.globalAlpha *= alpha;
     const lit = film.cinema && (((name === 'bar' || name === 'dot') && isHl(a)) || (name === 'segment' && a['data-s'] === el.hl?.s));
-    if (lit) { ctx.shadowColor = a.fill && a.fill !== 'none' ? a.fill : a.stroke; ctx.shadowBlur = 26 * (0.45 + 0.55 * Math.sin(Math.PI * clamp((t - from - 0.6) / 1.6))) * ctx.getTransform().a; }
-    piece(ctx, p, grow);
+    if (lit) { ctx.shadowColor = a.fill && a.fill !== 'none' ? a.fill : a.stroke; ctx.shadowBlur = 26 * tint * (0.45 + 0.55 * Math.sin(Math.PI * clamp((t - (proof || from + 0.6)) / 1.6))) * ctx.getTransform().a; }
+    piece(ctx, shown, grow);
     ctx.restore();
   }
   // A ponta acesa que puxa a linha.
-  if (el.chartKind === 'line' && film.cinema) {
+  if (el.chartKind === 'line' && film.cinema && !(phases && film.still)) {
     const e = inOut(prog(t, from, sweep)) * (n - 1);
     const seg = flat.find((p) => p.a['data-part'] === 'segment' && p.a['data-s'] === el.hl?.s && p.a['data-i'] - 1 <= e && p.a['data-i'] > e);
     if (seg && e > 0) {
@@ -646,6 +724,54 @@ function drawTable(ctx, root, t, beat) {
   });
 }
 
+/** O tempo de pensar: um anel fino que se fecha em volta da interrogação, ou um número, para quem pediu menos movimento. */
+function countdown(ctx, el, p, film) {
+  if (p <= 0 || p >= 1) return;
+  const [cx, cy] = [(el.x + el.w / 2) * 100, (el.y + el.h / 2) * 100];
+  const r = Math.min(el.h * 50 - 4, el.size * 1.1);
+  ctx.save();
+  if (film.still) {
+    ctx.font = `700 24px ${FONTS[film.theme.fonts.body]?.css || 'sans-serif'}`;
+    ctx.fillStyle = `#${film.theme.colors.muted}`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(Math.ceil((1 - p) * THINK)), cx + r + 8, cy);
+  } else {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2);
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = `#${film.theme.colors.accent}`;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Faixa no rodapé da tela com a frase que ensina a ler o gráfico. */
+function drawReading(ctx, shot, t, film) {
+  const { phases } = shot.beats.find((b) => b.phases);
+  const until = phases.point ?? shot.end - 1;
+  const alpha = Math.min(prog(t, phases.frame, 0.3), 1 - prog(t, until - 0.3, 0.3));
+  if (alpha <= 0) return;
+  const { width: w, height: h } = ctx.canvas;
+  const C = film.theme.colors;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = rgba(shot.scene.bg, 0.92);
+  ctx.fillRect(0, h * 0.9, w, h * 0.1);
+  ctx.fillStyle = `#${C.accent}`;
+  ctx.fillRect(0, h * 0.9, w, Math.max(1, h * 0.003));
+  const font = (size) => { ctx.font = `400 ${size}px ${FONTS[film.theme.fonts.body]?.css || 'sans-serif'}`; };
+  let size = h * 0.038;
+  font(size);
+  const wide = ctx.measureText(shot.line).width;
+  if (wide > w * 0.92) font(size *= (w * 0.92) / wide);
+  ctx.fillStyle = `#${C.ink}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(shot.line, w / 2, h * 0.952);
+  ctx.restore();
+}
+
 function drawShot(ctx, shot, t, film) {
   if (shot.card) {
     ctx.translate(W / 2, H / 2);
@@ -660,14 +786,24 @@ function drawShot(ctx, shot, t, film) {
     if (t < beat.at) continue;
     ctx.save();
     // Enquanto uma ideia é lida, as anteriores baixam a luz; no fim todas voltam.
-    if (film.cinema && beat.kind === 'item' && reading !== beat) {
+    if (beat.dim && reading !== beat) {
       const down = out3(prog(t, reading.at, 0.5));
       const back = reading === last ? out3(prog(t, shot.end - 1.3, 0.6)) : 0;
-      ctx.globalAlpha *= 1 - 0.36 * down * (1 - back);
+      ctx.globalAlpha *= 1 - beat.dim * down * (1 - back);
     }
     beat.pieces.forEach((root, k) => {
       const { el } = root;
       const at = beat.at + (beat.kind === 'item' ? k * 0.07 : 0);
+      if (el.mask) {
+        const gone = prog(t, beats[1].at, 0.3);
+        if (gone >= 1) return;
+        ctx.save();
+        ctx.globalAlpha *= out3(prog(t, beat.at + 0.5, 0.4)) * (1 - gone);
+        for (const p of root.children) { const walk = (q) => { if (q.tag !== 'g') piece(ctx, q, 1); q.children?.forEach(walk); }; walk(p); }
+        ctx.restore();
+        if (el.kind === 'text') countdown(ctx, el, prog(t, shot.ask, beats[1].at - shot.ask), film);
+        return;
+      }
       if (el.kind === 'chart') drawChart(ctx, root, t, beat, film);
       else if (el.kind === 'table') drawTable(ctx, root, t, beat);
       else if (el.kind === 'shape' && el.shape === 'path') drawFree(ctx, root, t, beat.at + 0.15 + Math.min(0.5, k * 0.07), film);
@@ -678,7 +814,7 @@ function drawShot(ctx, shot, t, film) {
           if (el.shape === 'line') piece(ctx, p, e);
           else { ctx.save(); ctx.globalAlpha *= (film.cinema ? e : out3(prog(t, beat.at, 0.4))) * (shot.media && isBleed(el) ? shot.veil.field : 1); piece(ctx, p, 1); ctx.restore(); }
         }
-      } else if (el.role === 'title' && film.board) writtenText(ctx, root, t, at, film);
+      } else if ((el.role === 'title' || (shot.scene.type === 'recall' && k !== undefined && beat === beats[1])) && film.board) writtenText(ctx, root, t, at, film);
       else if (el.role === 'title') risingText(ctx, root, t, at, { gap: 0.12, dur: shot.scene.type === 'cover' ? 1.1 : 0.8 });
       else if (el.role === 'number') risingText(ctx, root, t, at, { dur: 0.7, count: film.lively && !film.settled ? COUNT : 0 });
       else risingText(ctx, root, t, at, { mask: false, gap: 0.05, dur: 0.6 });
@@ -948,6 +1084,7 @@ function painter(film) {
     }
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (shot.line) drawReading(ctx, shot, t, film);
     if (cinema) {
       // Tarjas de cinema: fecham no título e na viagem, abrem quando o slide inteiro precisa ser lido.
       const wide = film.still ? 0 : clamp((cam.z / shot.full.z - 1.04) / 0.2) || (cam.speed > 0 && !recap ? 0.5 * Math.sin(Math.PI * prog(t, shot.enter, shot.start - shot.enter)) : 0);

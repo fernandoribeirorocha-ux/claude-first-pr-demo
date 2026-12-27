@@ -5,17 +5,22 @@ import http from 'node:http';
 import { readFile, writeFile, mkdtemp } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import vm from 'node:vm';
 import { extname, join, normalize } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { layoutDeck } from '../app/js/layout.js';
 import { beatsOf, textOf } from '../app/js/beats.js';
-import { prepareFilm } from '../app/js/film.js';
+import { prepareFilm, faintest } from '../app/js/film.js';
+import { readingLine, recallPlan, recallScene, withRecalls } from '../app/js/lesson.js';
+import { buildPptx, auditPptx } from '../app/js/pptx.js';
 import { veilOf } from '../app/js/media.js';
-import { contrast, FILM_THEMES } from '../app/js/config.js';
+import { contrast, mix, getTheme, FILM_THEMES } from '../app/js/config.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const APP = fileURLToPath(new URL('../app/', import.meta.url));
+vm.runInThisContext(await readFile(join(APP, 'vendor/jszip.min.js'), 'utf8'));
+const { JSZip } = globalThis;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 
 const cells = (rows) => rows.map((r) => r.map((value) => ({ text: String(value), value })));
@@ -219,6 +224,21 @@ test('sala de cinema: assistir, conduzir por clique, gravar e fechar', async (t)
   await page.click('#cinema-full');
   await page.waitForFunction(() => !document.fullscreenElement);
 
+  // Modo aula: ligado no Quadro, desligado no Sóbrio; a escolha da pessoa prevalece; no Trailer não se aplica.
+  const ready = () => page.waitForFunction(() => !document.querySelector('#cinema-play').disabled);
+  const pick = async (id, value) => { await page.selectOption(id, value); await ready(); };
+  assert.equal(await page.isChecked('#cinema-lesson'), true);
+  await pick('#cinema-style', 'sobrio');
+  assert.equal(await page.isChecked('#cinema-lesson'), false);
+  await page.check('#cinema-lesson');
+  await ready();
+  await pick('#cinema-style', 'cinema');
+  assert.equal(await page.isChecked('#cinema-lesson'), true);
+  await pick('#cinema-cut', 'trailer');
+  assert.equal(await page.isDisabled('#cinema-lesson'), true);
+  await pick('#cinema-cut', 'completo');
+  await pick('#cinema-style', 'quadro');
+
   await page.check('#cinema-conduct');
   await page.focus('#cinema-play');
   const title = () => page.getAttribute('#cinema-canvas', 'aria-label');
@@ -302,4 +322,104 @@ test('véu: imagem escura pede menos que imagem clara, e o texto segue legível 
     assert.ok(any.veil >= Math.max(dark.veil, light.veil) - 0.001 && any.veil <= 0.92, `${theme}/${scene.type}`);
     if (contrast(scene.bg, 'FFFFFF') > 4.5) assert.ok(dark.veil <= light.veil, `${theme}/${scene.type}`);
   }
+});
+
+// ---------------------------------------------------------------- o que ensina: foco, gráfico em três tempos e pausa
+
+const step4 = [['Pedido', 'Nasce no sistema.'], ['Aprovação', 'O gestor confere.'], ['Recebimento', 'A nota entra.'], ['Pagamento', 'O banco liquida.']].map(([label, text]) => ({ label, text }));
+const bar = (highlight) => ({ kind: 'bar', tableRef: 'A1.b1', category: 'Setor', series: ['Valor'], highlight });
+const facts = (title) => ({ type: 'bullets', title, bullets: ['Um ponto', 'Outro ponto'] });
+const aula = {
+  title: 'Aula', lang: 'pt-BR', mode: 'read', slides: [
+    { type: 'cover', title: 'Aula' }, { type: 'section', title: 'Processo' },
+    { type: 'chart', title: 'Norte concentra o gasto', chart: bar('Norte'), takeaway: 'Norte soma 30.' },
+    { type: 'process', title: 'A compra segue uma ordem', steps: step4, visual: { form: 'trilha' } },
+    facts('O que se confere'), { type: 'section', title: 'Resultado' },
+    { type: 'chart', title: 'O gasto por setor', chart: bar('Norte') },
+    { type: 'blocks', title: 'Quatro áreas respondem', blocks: step4, visual: { form: 'cartoes' } },
+    facts('O que muda'), { type: 'closing', title: 'Pedimos a aprovação', bullets: ['Prazo menor'] },
+  ].map((s, i) => ({ id: `a${i + 1}`, refs: ['A1.b1'], notes: '', ...s })),
+};
+const filmOf = (style, more = {}) => prepareFilm(aula, sources, options, { style, cut: 'completo', ...more });
+const tick = 60 / 84 / 2;
+
+test('foco: a ideia já lida baixa até onde o texto ainda se lê, e o Sóbrio não muda', async () => {
+  for (const style of ['quadro', 'lousa', 'cinema', 'sobrio']) {
+    const film = await filmOf(style);
+    const cards = film.shots.find((s) => s.scene.slideId === 'a8').beats.filter((b) => b.kind === 'item');
+    assert.equal(cards.length, 4);
+    for (const { dim } of cards) if (style === 'sobrio') assert.equal(dim, undefined); else if (style === 'cinema') assert.equal(dim, 0.36); else assert.ok(dim > 0.15 && dim <= 0.45, `${style} ${dim}`);
+    assert.ok(film.shots.every((s) => s.beats.every((b) => b.kind === 'item' || b.dim === undefined)), 'gráfico e título ficam acesos');
+  }
+  const page = 'FFFFFF';
+  const text = { kind: 'text', color: '767676', paras: [{ runs: [{ text: 'a' }] }] };
+  const a = faintest([text], page);
+  assert.ok(contrast(mix(text.color, page, a), page) >= 3 && a > 0.5);
+});
+
+test('gráfico em três tempos: frase na primeira vez, dois tempos na repetição, tudo na grade', async () => {
+  const [on, off] = [await filmOf('quadro', { lesson: true }), await filmOf('quadro')];
+  const phasesOf = (film, id) => film.shots.find((s) => s.scene.slideId === id).beats.filter((b) => b.kind === 'chart').map((b) => b.phase);
+  assert.deepEqual(phasesOf(on, 'a3'), ['frame', 'data', 'point']);
+  assert.deepEqual(phasesOf(on, 'a7'), ['data', 'point']);
+  assert.deepEqual(phasesOf(off, 'a3'), [undefined]);
+  assert.equal(on.shots.find((s) => s.scene.slideId === 'a3').line, 'Cada barra é um item de "Setor". O comprimento mostra "Valor".');
+  assert.equal(on.shots.find((s) => s.scene.slideId === 'a7').line, null);
+  for (const b of on.shots.flatMap((s) => s.beats)) assert.ok(Math.abs(b.at / tick - Math.round(b.at / tick)) < 1e-6);
+  assert.equal(on.cues.filter((c) => c.type === 'chart').length, 2, 'um acento por gráfico');
+  const pauses = on.shots.filter((s) => s.ask);
+  assert.equal(on.stops.length, off.stops.length + 3 + pauses.length * 2);
+  const trailer = (lesson) => prepareFilm(aula, sources, options, { style: 'quadro', cut: 'trailer', lesson });
+  assert.equal((await trailer(true)).duration, (await trailer(false)).duration);
+});
+
+test('a frase que ensina a ler o gráfico usa os nomes das colunas ou não aparece', () => {
+  const line = (kind, lang, category = 'Mês', name = 'Valor', unit = 'R$') => readingLine({ chart: { category } }, { chartKind: kind, unit, data: { series: [{ name }] } }, lang);
+  assert.equal(line('column', 'pt-BR'), 'Cada barra é um item de "Mês". A altura mostra "Valor", em R$.');
+  assert.equal(line('line', 'pt-BR'), 'Cada ponto é um período de "Mês", da esquerda para a direita. A altura mostra "Valor", em R$.');
+  assert.equal(line('pie', 'pt-BR'), 'O círculo inteiro é o total de "Valor". Cada fatia é um item de "Mês".');
+  assert.equal(line('stacked', 'pt-BR'), 'Cada barra é um item de "Mês". As cores mostram as partes.');
+  assert.equal(line('bar', 'en'), 'Each bar is one item of "Mês". Its length shows "Valor", in R$.');
+  assert.equal(line('bar', 'es'), 'Cada barra es un elemento de "Mês". La longitud muestra "Valor", en R$.');
+  for (const name of ['', 'Coluna 2', 'VLR', 'Um nome de coluna comprido demais para ler']) assert.equal(line('bar', 'pt-BR', name), null, name);
+});
+
+test('pausa para lembrar: onde entra, o que esconde e o que nunca esconde', async () => {
+  const scenes = layoutDeck(aula, sources, options);
+  const before = JSON.stringify([aula, scenes]);
+  const plan = recallPlan(scenes, aula);
+  assert.deepEqual(plan.map((p) => [p.afterSlideId, p.sourceSlideId, p.label]), [['a5', 'a4', 'Pagamento'], ['a9', 'a8', 'Pagamento']]);
+  const named = structuredClone(aula);
+  named.slides[3].title = 'O pagamento fecha a compra';
+  assert.equal(recallPlan(layoutDeck(named, sources, options), named)[0].label, 'Recebimento');
+  const short = { ...aula, slides: aula.slides.filter((s) => s.id !== 'a5') };
+  assert.deepEqual(recallPlan(layoutDeck(short, sources, options), short), []);
+  const long = { ...aula, slides: [aula.slides[0], ...Array.from({ length: 10 }, (_, k) => aula.slides.slice(2, 5).concat(aula.slides[8]).map((s) => ({ ...s, id: `${s.id}-${k}` }))).flat()] };
+  assert.equal(recallPlan(layoutDeck(long, sources, options), long).length, 3);
+
+  const scene = recallScene(scenes.find((s) => s.slideId === 'a4'), plan[0], { lang: 'pt-BR', title: 'x', theme: getTheme('petroleo') });
+  const [ask, answer] = beatsOf(scene);
+  const words = (b) => b.els.filter((e) => e.kind === 'text').map(textOf).join(' ');
+  assert.doesNotMatch(words(ask), /Pagamento|liquida/);
+  assert.match(words(answer), /Pagamento.*O banco liquida/s);
+
+  const film = await filmOf('quadro', { lesson: true });
+  const pause = film.shots.find((s) => s.ask);
+  assert.equal(film.shots.filter((s) => s.ask).length, 1, 'a que cairia junto da conclusão fica de fora');
+  assert.ok(pause.beats[1].at - pause.ask >= 5 - 1e-6);
+  assert.deepEqual(film.stops.filter((s) => s.skip).map((s) => [s.t, s.skip]), [[pause.ask, pause.beats[1].at]]);
+
+  // No arquivo: dois slides por pausa, e a resposta só nas notas do primeiro.
+  const pages = withRecalls(scenes, aula, getTheme('petroleo'));
+  assert.equal(pages.length, scenes.length + 4);
+  const blob = await buildPptx(pages, aula, options);
+  assert.deepEqual(await auditPptx(blob), []);
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  const at = pages.findIndex((p) => p.type === 'recall') + 1;
+  const xml = (path) => zip.file(path).async('string');
+  assert.doesNotMatch(await xml(`ppt/slides/slide${at}.xml`), /Pagamento|liquida/);
+  assert.match(await xml(`ppt/slides/slide${at}.xml`), /O que falta aqui\? \(1 de 2\)/);
+  assert.match(await xml(`ppt/slides/slide${at + 1}.xml`), /Resposta 1 de 2: Pagamento/);
+  assert.match(await xml(`ppt/notesSlides/notesSlide${at}.xml`), /Resposta: Pagamento/);
+  assert.equal(JSON.stringify([aula, scenes]), before, 'o deck e as cenas não mudam');
 });

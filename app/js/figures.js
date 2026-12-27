@@ -130,7 +130,7 @@ function whenOf(label) {
   const month = /^([a-z]+)\.?(?:[ /.-]+(?:de )?(\d{2}|\d{4}))?$/.exec(text);
   const m = month ? MONTHS.findIndex((re) => re.test(month[1])) : -1;
   if (m >= 0) return { kind: month[2] ? 'ano' : 'mes', at: (month[2] ? (Number(month[2]) % 2000 + 2000) * 12 : 0) + m };
-  const day = /^(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}|\d{2}))?$/.exec(text); // dia/mês, com ou sem ano
+  const day = /^(\d{1,2})(?:[/.](\d{1,2})[/.](\d{4}|\d{2})|\/(\d\d))$/.exec(text)?.filter((v, i) => i < 2 || v !== undefined); // sem ano, só "05/01": 4.1 é item de norma e 1/3 é fração
   if (day && Number(day[1]) <= 31 && Number(day[2]) <= 12 && Number(day[2])) return { kind: day[3] ? 'data' : 'dia-mes', at: (day[3] ? (Number(day[3]) % 2000 + 2000) * 372 : 0) + Number(day[2]) * 31 + Number(day[1]) };
   const long = /^(\d{1,2})[o\u00ba]? (?:de )?([a-z]+)(?: (?:de )?(\d{4}))?$/.exec(text);
   const lm = long ? MONTHS.findIndex((re) => re.test(long[2])) : -1;

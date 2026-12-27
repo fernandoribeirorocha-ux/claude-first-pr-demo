@@ -43,7 +43,7 @@ export async function renderScore(film, { signal } = {}) {
     const from = t >= opens - 0.01 ? t - opens : t;
     return set[Math.floor(Math.max(0, from) / (beat * 8) + 1e-6) % 4];
   };
-  const hushed = (t) => recapAt !== null && t > recapAt - tick && t < opens - tick;
+  const hushed = (t) => (recapAt !== null && t > recapAt - tick && t < opens - tick) || cues.some((c) => c.type === 'recall' && t > c.t - 0.5 && t < c.t + c.dur - 0.01);
 
   /** dest: nomes de saída do trecho ('out', 'room', 'bed', 'bedGain') ou um número, que é a posição no estéreo. */
   const tone = (type, f, t, dur, points, dest, { detune = 0, glide = null } = {}) => {
@@ -68,6 +68,12 @@ export async function renderScore(film, { signal } = {}) {
   const curve = [[0, 0], [2, level]];
   if (recapAt !== null) curve.push([Math.max(2.1, recapAt - tick * 2), level], [recapAt, 0], [opens - tick, 0], [opens + 0.4, level * 1.35]);
   curve.push([Math.max(curve.at(-1)[0] + 0.1, duration - 3), curve.at(-1)[1]], [Math.max(curve.at(-1)[0] + 0.2, duration - 0.1), 0]);
+  // Tempo de pensar: o leito baixa e nenhuma nota toca.
+  const pauses = cues.filter((c) => c.type === 'recall');
+  for (const { t, dur } of pauses) {
+    const next = curve.findIndex(([at]) => at > t);
+    if (next > 0) curve.splice(next, 0, [t - 0.4, level], [t, level * 0.4], [t + dur - 0.4, level * 0.4], [t + dur, level]);
+  }
   const bedAt = (t) => {
     const next = curve.findIndex(([at]) => at > t);
     if (next < 0) return 0;

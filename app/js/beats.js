@@ -36,6 +36,11 @@ function bands(list, axis) {
  * [{ kind:'title'|'item'|'chart'|'table'|'source', els:[El] }]. Fio e fundo entram com o conteúdo de que estão mais perto.
  */
 export function beatsOf(scene) {
+  if (scene.type === 'recall') {
+    // Pausa para lembrar: a figura inteira com a pergunta; a peça que falta vem depois.
+    const answer = scene.elements.filter((e) => e.group === 1);
+    return [{ kind: 'title', els: scene.elements.filter((e) => e.group !== 1) }, ...(answer.length ? [{ kind: 'item', els: answer }] : [])];
+  }
   const title = scene.elements.find((e) => e.role === 'title');
   const loose = scene.elements.filter((e) => !FIXED.includes(e.role));
   const top = title ? span(title, 'y')[0] : 0;

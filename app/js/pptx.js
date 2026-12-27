@@ -483,7 +483,7 @@ function slideXml(ctx, scene, addChart, addMedia) {
     if (ph) seen.add(ph);
     return textXml(ctx, el, id, ph);
   }).join('');
-  const still = ['cover', 'section'].includes(scene.type);
+  const still = ['cover', 'section', 'recall'].includes(scene.type);
   return `${HEAD}<p:sld ${NS}><p:cSld><p:spTree>${TREE_HEAD}${behind.xml}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`
     + `${ctx.motion.pass ? transitionXml(ctx.motion.pass) : ''}${timingXml(scene, ids, behind.id, still ? null : ctx.motion.entry)}</p:sld>`;
 }

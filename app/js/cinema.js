@@ -1,5 +1,5 @@
 // A sala de cinema: assiste ao filme, conduz a apresentação parada a parada e grava o vídeo.
-import { prepareFilm, shotAt, STYLES, CUTS } from './film.js';
+import { prepareFilm, shotAt, teaches, STYLES, CUTS } from './film.js';
 import { renderScore } from './score.js';
 import { recordFilm, videoSupport, weightOf } from './video.js';
 
@@ -27,6 +27,8 @@ export async function openCinema(opts) {
   let composing = null;
   let composer = null;
 
+  // A escolha da pessoa vale em todo estilo; sem escolha, vale o padrão do estilo.
+  const lesson = () => prefs.cut === 'completo' && (prefs.lesson ?? teaches(prefs.style));
   const say = (id, text) => { $(id).textContent = text; };
   const now = () => (source ? audio.currentTime : performance.now() / 1000);
 
@@ -45,7 +47,7 @@ export async function openCinema(opts) {
     const shot = shotAt(me.film, me.t);
     $('cinema-seek').value = String(me.t);
     say('cinema-time', `${clock(me.t)} de ${clock(me.film.duration)}`);
-    const label = shot.slide?.title || 'Fontes';
+    const label = shot.slide?.title || (shot.ask ? 'Pausa para lembrar: o que falta aqui?' : 'Fontes');
     if (canvas.getAttribute('aria-label') !== label) canvas.setAttribute('aria-label', label);
     for (const s of me.film.shots) {
       const el = s.media?.kind === 'video' ? s.media.el : null;
@@ -92,8 +94,10 @@ export async function openCinema(opts) {
     $('cinema-style').value = prefs.style;
     $('cinema-cut').value = prefs.cut;
     $('cinema-size').value = prefs.size;
+    $('cinema-lesson').checked = lesson();
     const recording = Boolean(me.recording);
-    for (const id of ['cinema-play', 'cinema-prev', 'cinema-next', 'cinema-seek', 'cinema-style', 'cinema-cut', 'cinema-conduct', 'cinema-size', 'cinema-save']) $(id).disabled = recording || !me.film;
+    for (const id of ['cinema-play', 'cinema-prev', 'cinema-next', 'cinema-seek', 'cinema-style', 'cinema-cut', 'cinema-conduct', 'cinema-size', 'cinema-save', 'cinema-lesson']) $(id).disabled = recording || !me.film;
+    if (prefs.cut !== 'completo') $('cinema-lesson').disabled = true;
     if (!me.canRecord) $('cinema-save').disabled = true;
     $('cinema-cancel').hidden = !recording;
     say('cinema-save', me.pending && !recording ? 'Salvar o vídeo pronto' : 'Gravar vídeo .mp4');
@@ -132,6 +136,7 @@ export async function openCinema(opts) {
       if (next) { me.t = next.t; hold(next); }
       return;
     }
+    if (me.stop?.skip) me.t = me.stop.skip; // na pausa, o clique já traz a resposta
     if (!stopAfter(me.t)) { if (me.t > me.film.duration - 3) return; me.t = me.t || 0; }
     play();
   }
@@ -195,7 +200,7 @@ export async function openCinema(opts) {
     render();
     status('Preparando o filme.');
     try {
-      const film = await prepareFilm(opts.deck, opts.sources, opts.options, { style: prefs.style, cut: prefs.cut, media: opts.media, still: calm });
+      const film = await prepareFilm(opts.deck, opts.sources, opts.options, { style: prefs.style, cut: prefs.cut, media: opts.media, still: calm, lesson: lesson() });
       if (me.closed || number !== me.build) return;
       me.film = film;
       me.t = 0;
@@ -298,6 +303,7 @@ export async function openCinema(opts) {
   on($('cinema-seek'), 'input', (e) => { me.t = Number(e.target.value); me.stop = null; if (me.playing) startClock(); render(); paint(); });
   on($('cinema-style'), 'change', (e) => set('style', e.target.value, true));
   on($('cinema-cut'), 'change', (e) => set('cut', e.target.value, true));
+  on($('cinema-lesson'), 'change', (e) => set('lesson', e.target.checked, true));
   on($('cinema-size'), 'change', (e) => { me.pending = null; set('size', e.target.value); if (me.film && !me.recording) status(summary()); });
   on($('cinema-sound'), 'change', async (e) => {
     me.pending = null;

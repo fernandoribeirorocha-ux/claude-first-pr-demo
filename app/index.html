@@ -165,6 +165,7 @@
           <select id="deck-motion"></select></label>
         <label for="deck-figures">Figuras
           <select id="deck-figures"><option value="auto">Com figuras</option><option value="none">Só texto</option></select></label>
+        <label class="check" for="deck-recall"><input type="checkbox" id="deck-recall"> <span id="deck-recall-text">Incluir pausas para lembrar</span></label>
         <div class="export">
           <p id="export-status" role="status"></p>
           <button type="button" class="quiet" id="export-anyway" hidden>Exportar mesmo assim</button>
@@ -236,6 +237,7 @@
     <div class="keys">
       <label for="cinema-style">Estilo <select id="cinema-style"></select></label>
       <label for="cinema-cut">Corte <select id="cinema-cut"></select></label>
+      <label class="check" title="Explica como ler o gráfico e faz pausas para lembrar."><input type="checkbox" id="cinema-lesson"> Modo aula</label>
       <label for="cinema-size">Vídeo <select id="cinema-size"><option value="1080">1080p</option><option value="720">720p, mais leve</option></select></label>
       <button type="button" id="cinema-save" disabled>Gravar vídeo .mp4</button>
       <button type="button" id="cinema-cancel" hidden>Interromper</button>
