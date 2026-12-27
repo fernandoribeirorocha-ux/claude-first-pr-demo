@@ -202,6 +202,10 @@ test('datas, causas, iceberg, conjuntos, SWOT e organograma chamam o diagrama ce
   assert.equal(formOf('Análise do projeto', ['Forças', 'Fraquezas', 'Oportunidades', 'Ameaças']), 'matriz');
   assert.equal(formOf('Organograma', ['Gerente do projeto', 'Compras', 'Vendas']), 'arvore');
   // Mesmas palavras, outro assunto.
+  assert.equal(formOf('Datas da virada', ['05/01/2027', '12/01/2027', '20/01/2027']), 'tempo');
+  assert.equal(formOf('Datas da virada', ['28 de fevereiro', '10 de março', '1º de abril']), 'tempo');
+  assert.equal(formOf('Causas da devolução', ['Quantidade', 'Qualidade', 'Preço']), 'espinha');
+  for (const title of ['Motivos de devolução ao fornecedor', 'Devolução de compras', 'Evolução do paciente']) assert.notEqual(formOf(title, ['Quantidade', 'Qualidade', 'Preço']), 'degraus', title);
   for (const [title, labels, not] of [
     ['Quem decide o quê', ['Marketing', 'Outros', 'Setor'], 'tempo'], ['Entregas', ['2026', '2025', '2024'], 'tempo'], ['Meses com mais pedidos', ['Dezembro', 'Março', 'Julho'], 'tempo'],
     ['Organograma da área', ['Compras', 'Logística', 'Almoxarifado'], 'arvore'], ['Organograma da diretoria', ['Diretoria', 'Gerência', 'Coordenação', 'Analistas'], 'arvore'],

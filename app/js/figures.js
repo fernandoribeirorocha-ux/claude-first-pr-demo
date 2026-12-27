@@ -130,6 +130,11 @@ function whenOf(label) {
   const month = /^([a-z]+)\.?(?:[ /.-]+(?:de )?(\d{2}|\d{4}))?$/.exec(text);
   const m = month ? MONTHS.findIndex((re) => re.test(month[1])) : -1;
   if (m >= 0) return { kind: month[2] ? 'ano' : 'mes', at: (month[2] ? (Number(month[2]) % 2000 + 2000) * 12 : 0) + m };
+  const day = /^(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}|\d{2}))?$/.exec(text); // dia/mês, com ou sem ano
+  if (day && Number(day[1]) <= 31 && Number(day[2]) <= 12 && Number(day[2])) return { kind: day[3] ? 'data' : 'dia-mes', at: (day[3] ? (Number(day[3]) % 2000 + 2000) * 372 : 0) + Number(day[2]) * 31 + Number(day[1]) };
+  const long = /^(\d{1,2})[o\u00ba]? (?:de )?([a-z]+)(?: (?:de )?(\d{4}))?$/.exec(text);
+  const lm = long ? MONTHS.findIndex((re) => re.test(long[2])) : -1;
+  if (lm >= 0) return { kind: long[3] ? 'data' : 'dia-mes', at: (long[3] ? Number(long[3]) * 372 : 0) + (lm + 1) * 31 + Number(long[1]) };
   const slash = /^(\d{1,2})[/.](\d{4})$/.exec(text);
   if (slash && Number(slash[1]) <= 12) return { kind: 'ano', at: Number(slash[2]) * 12 + Number(slash[1]) - 1 };
   const part = /^(?:q([1-4])|([1-4])[oº°.]? ?(?:tri|sem|quarter)[a-z]*|(semana|week|dia|day|mes|month) (\d{1,3}))$/.exec(text);
@@ -139,7 +144,7 @@ function inTime(items) {
   const dates = items.map((i) => whenOf(i.label));
   return dates.every((d, i) => d && d.kind === dates[0].kind && (!i || d.at > dates[i - 1].at));
 }
-const COMMON = /^(o que (tem|ha) )?em comum$|^(ambos|ambas|both|shared|in common|en comun|intersecao|interseccao|intersection)$/;
+const COMMON = /^((o que (tem|ha)|pontos?) )?em comum$|^os dois$|^as duas$|^(ambos|ambas|both|shared|in common|en comun|intersecao|interseccao|intersection)$/;
 const CAUSES = /^((as|os|the|las) )?((\d+|duas|tres|quatro|cinco|seis|two|three|four|five|six) )?((principais|possiveis|provaveis|main|root|possible) )?(causas?|causes?)( raiz)? (d[aeo]s?|of|para|por tras)\b|\bishikawa\b|espinha de peixe|fishbone|causas? explica|^causa raiz\b/;
 const CHIEF = /^((diretor|gerent|coordenador|presidente|patrocinador|supervisor|chefe|lider|ceo|cio|cfo|manager|director|sponsor|head)[a-z]*|diretoria|presidencia|gerencia|coordenacao)\b/;
 const SWOT = [/^(forcas?|strengths?|fortalezas?)\b/, /^(fraquezas?|weakness|debilidades?)/, /^(oportunidades?|opportunit)/, /^(ameacas?|threats?|amenazas?)/];
@@ -155,7 +160,7 @@ function candidates(st, items) {
     if (said(st, items, /\bciclo|\bcycle|retroaliment|melhoria continua|pdca/)) out.push('ciclo');
     if (said(st, items, /\bfunil|\bfunnel|triagem|embudo/)) out.push('funil');
     if (said(st, items, /piramide|pyramid|hierarqu|hierarch|jerarqu/)) out.push(...pyramidOrder(items));
-    if (!falling(items) && said(st, items, /maturidade|evolucao|degrau|maturity|escalada/)) out.push('degraus');
+    if (!falling(items) && said(st, items, /\b(maturidade|degraus?|maturity|escalada)\b|\bevolucao (d[aeo]s? )?(maturidade|nivel|niveis|carreira)/)) out.push('degraus');
     if (items.length === 2 && said(st, items, /\bantes\b|\bdepois\b|\bbefore\b|\bafter\b|\bhoje\b|\bfuturo\b|\bde\b.*\bpara\b.*/) && said({ slide: {} }, items, /antes|hoje|before|today|atual/)) out.push('virada');
   }
   if (labelled && whole) {
@@ -163,7 +168,7 @@ function candidates(st, items) {
     const names = items.map((i) => plain(i.label).trim());
     if (inTime(items)) out.push('tempo');
     if ((/iceberg/.test(title) && !items.slice(1).some((i) => /\bse ve\b|visive|aparente|visible|\bseen\b/.test(plain(`${i.label} ${i.text}`)))) || (/^(consciente|manifest|visive|conscious|visible)/.test(names[0]) && names.some((n) => /^(inconsciente|latente|invisive|unconscious|latent|hidden)/.test(n)))) out.push('iceberg');
-    if (CAUSES.test(title.trim()) && !/consequenc|efeito|effect|\bsoluc|solution|\bacoes\b|\bacao\b|\btratar\b/.test([title, ...names].join(' ')) && !names.some((n) => /^responsave/.test(n))) out.push('espinha');
+    if (CAUSES.test(title.trim()) && !/consequenc|efeito|effect|\bsoluc|solution|\bacoes\b|\bacao\b|\btratar\b|\bevitar\b|^causas? para/.test([title, ...names].join(' ')) && !names.some((n) => /^responsave/.test(n))) out.push('espinha');
     if (names.filter((n) => COMMON.test(n)).length === 1 && !names.some((n) => /^(diferenc|difference|tratamento|semelhanc)/.test(n))) out.push('venn');
     if (/\b(swot|fofa|eisenhower|quadrantes?|quadrants?|matriz bcg|bcg matrix)\b/.test(title) || SWOT.every((re) => names.some((n) => re.test(n)))) out.push('matriz');
     // O título não prova quem manda: só com um cargo de chefia no começo e nenhum outro abaixo.
