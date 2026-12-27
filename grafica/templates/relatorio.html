@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block titulo %}Relatório{% endblock %}
+{% macro pct(v) %}{{ '–' if v is none else v ~ '%' }}{% endmacro %}{% block corpo %}
+<div class="linha"><h1>Relatório do mês</h1><form class="mini"><label>Mês <input type="month" name="mes" value="{{ mes }}"></label><button>Ver</button><a class="botao claro" href="/relatorio.csv?mes={{ mes }}">Baixar planilha</a></form></div>
+<dl class="resumo"><div><dt>Vendas aprovadas</dt><dd>{{ r.total|reais }}</dd></div><div><dt>Pedidos</dt><dd>{{ r.pedidos }}</dd></div><div><dt>Valor médio</dt><dd>{{ r.ticket|reais }}</dd></div>
+<div><dt>Orçamentos aprovados</dt><dd>{{ pct(r.conversao) }}</dd><small>{{ r.aprovados }} de {{ r.orcados }}</small></div><div><dt>Entregues no prazo</dt><dd>{{ pct(r.no_prazo) }}</dd><small>{{ r.entregues }} entregas</small></div>
+<div><dt>Recebido</dt><dd>{{ r.recebido|reais }}</dd></div><div><dt>Pago</dt><dd>{{ r.pago|reais }}</dd></div></dl>
+<section class="bloco"><h2>Vendas por linha</h2>{% if r.linhas %}<div class="rolar"><table><thead><tr><th>Linha<th class="n">Pedidos<th class="n">Vendas<th class="n">Custo estimado<th class="n">Margem antes do imposto</tr></thead><tbody>
+{% for l in r.linhas %}<tr><td>{{ linhas.get(l.linha, 'Itens avulsos') }}<td class="n">{{ l.pedidos }}<td class="n">{{ l.total|reais }}<td class="n">{{ l.custo|reais if l.custo else 'não informado' }}<td class="n">{{ '%.0f%%'|format(100 * (l.total - l.custo) / l.total) if l.custo and l.total else '–' }}</tr>{% endfor %}</tbody></table></div>
+{% else %}<p>Nenhuma venda aprovada neste mês.</p>{% endif %}
+<p class="nota">O custo vem dos parâmetros de preço no momento do orçamento, não das compras reais.</p></section>{% endblock %}

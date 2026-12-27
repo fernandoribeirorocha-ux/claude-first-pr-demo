@@ -20,8 +20,8 @@ Entregue `Instalar-Grafica.exe` e `GUIA-DO-CLIENTE.txt`. O cliente não precisa 
 senha de administrador. Cada envio de código monta e testa o instalador numa máquina Windows
 (*Actions > Instalador do Windows > Artifacts*). Para montar à mão: `instalador/montar.ps1`.
 
-O programa instalado abre só no próprio computador e usa o WhatsApp simulado. Para a equipe usar
-de vários computadores, ou para ligar o WhatsApp real, hospede o sistema como descrito abaixo.
+O programa instalado usa o WhatsApp simulado. Abre só no próprio computador até o gestor liberar o
+uso pela rede local em *Configurações*. Para ligar o WhatsApp real, hospede o sistema como abaixo.
 
 ## Experimentar
 
@@ -82,8 +82,11 @@ Rode um único processo do servidor.
 ## Limites atuais
 
 - Não emite nota fiscal; registra o número e mostra um indício de ISS ou ICMS para o contador.
-- O Pix é conferido manualmente.
-- O prazo pula fins de semana, mas não feriados.
+- Gera Pix copia e cola e QR Code com valor, mas o crédito é conferido manualmente.
+- O prazo pula fins de semana, feriados nacionais e as folgas cadastradas; carnaval e Corpus Christi
+  não são feriados nacionais e precisam ser cadastrados.
+- A margem do relatório usa o custo estimado no orçamento, não o custo das compras.
+- Na rede local o painel usa HTTP, sem criptografia: use só em rede privada.
 - Itens avulsos não reservam material.
 - Áudio, vídeo e localização acionam o atendente, mas o conteúdo não aparece no painel; é preciso
   pedir ao cliente que escreva.

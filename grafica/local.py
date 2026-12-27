@@ -50,18 +50,42 @@ def _ativo(dados: Path) -> dict | None:
     return info if ok else None
 
 
-def _soquete() -> socket.socket:
-    """Reserva a primeira porta livre, visível só neste computador."""
-    for porta in PORTAS:
-        s = socket.socket()
+def endereco_rede() -> str:
+    """IP deste computador na rede local. Não envia nenhum pacote."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
-            if sys.platform == "win32":
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            s.bind(("127.0.0.1", porta))
-            return s
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
         except OSError:
-            s.close()
+            return ""
+
+
+def _soquete(rede: bool, anterior: int | None = None) -> socket.socket:
+    """Reserva a porta. Ao reiniciar, insiste na anterior para o endereço não mudar."""
+    if anterior:
+        for _ in range(20):
+            try:
+                return _reservar(anterior, rede)
+            except OSError:
+                time.sleep(0.5)
+    for porta in PORTAS:
+        try:
+            return _reservar(porta, rede)
+        except OSError:
+            continue
     raise RuntimeError("Nenhuma porta livre entre 8765 e 8774.")
+
+
+def _reservar(porta: int, rede: bool) -> socket.socket:
+    s = socket.socket()
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if sys.platform == "win32"
+                     else socket.SO_REUSEADDR, 1)
+        s.bind(("0.0.0.0" if rede else "127.0.0.1", porta))
+        return s
+    except OSError:
+        s.close()
+        raise
 
 
 def copiar(cfg: Config) -> Path:
@@ -88,8 +112,11 @@ def _diario(cfg: Config, fim: threading.Event) -> None:
         try:
             copiar(cfg)
             agora = datetime.now(db.FUSO)
+            con = db.conectar(cfg.banco)
+            util = db.eh_util(agora.date(), db.folgas(con))
+            con.close()
             # Mensagens a clientes só em dia útil e a partir das 9h.
-            if feito != agora.date() and agora.weekday() < 5 and 9 <= agora.hour < 18:
+            if feito != agora.date() and util and 9 <= agora.hour < 18:
                 log.info("Rotina diária: %s", rotina.executar(cfg))
                 feito = agora.date()
         except Exception:
@@ -122,7 +149,11 @@ def abrir(navegador: bool = True) -> None:
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        _servir(dados, navegador)
+        porta = None
+        while True:
+            porta, reiniciar = _servir(dados, navegador and porta is None, porta)
+            if not reiniciar:
+                break
     except (Exception, SystemExit) as e:
         log.exception("O programa não iniciou")
         if navegador:
@@ -130,7 +161,7 @@ def abrir(navegador: bool = True) -> None:
         sys.exit(1)
 
 
-def _servir(dados: Path, navegador: bool) -> None:
+def _servir(dados: Path, navegador: bool, anterior: int | None) -> tuple[int, bool]:
     import uvicorn
     from fastapi import HTTPException, Request
 
@@ -139,7 +170,7 @@ def _servir(dados: Path, navegador: bool) -> None:
     cfg.local = True
     app = criar_app(cfg)
     chave = secrets.token_hex(16)
-    soquete = _soquete()
+    soquete = _soquete(cfg.rede, anterior)
     porta = soquete.getsockname()[1]
     servidor = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False,
                                              timeout_graceful_shutdown=5))
@@ -151,6 +182,14 @@ def _servir(dados: Path, navegador: bool) -> None:
         servidor.should_exit = True
         return "ok"
 
+    pedido = threading.Event()
+
+    def reiniciar():
+        pedido.set()
+        servidor.should_exit = True
+
+    app.state.reiniciar = reiniciar
+    app.state.endereco = f"http://{endereco_rede()}:{porta}" if cfg.rede else ""
     arq = dados / "execucao.json"
     arq.write_text(json.dumps({"porta": porta, "chave": chave}))
     fim = threading.Event()
@@ -168,7 +207,9 @@ def _servir(dados: Path, navegador: bool) -> None:
         servidor.run(sockets=[soquete])
     finally:
         fim.set()
+        soquete.close()
         arq.unlink(missing_ok=True)
+    return porta, pedido.is_set()
 
 
 def parar() -> None:

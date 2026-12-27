@@ -4,6 +4,8 @@ import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import pix
+
 
 def _ler_env(caminho: Path) -> None:
     if not caminho.exists():
@@ -28,6 +30,8 @@ class Config:
     app_secret: str
     verify_token: str
     versao: str
+    cidade: str = ""
+    rede: bool = False  # aceita outros computadores da rede local
     local: bool = False  # aberto pelo programa instalado neste computador
 
     @property
@@ -40,9 +44,17 @@ class Config:
 
     def aplicar_empresa(self, valores: dict[str, str]) -> None:
         """O que foi salvo na tela de configurações prevalece sobre o ambiente."""
-        for campo in ("nome", "pix", "horario"):
+        self.rede = valores.get("rede") == "1"
+        for campo in ("nome", "pix", "horario", "cidade"):
             if campo in valores:
                 setattr(self, campo, valores[campo])
+
+    def codigo_pix(self, centavos: int, txid: str) -> str:
+        """Vazio quando não há chave válida: a mensagem segue só com a chave informada."""
+        try:
+            return pix.codigo(self.pix, self.nome, self.cidade, centavos, txid)
+        except ValueError:
+            return ""
 
     def validar(self) -> None:
         if self.modo not in ("simulado", "cloud"):
@@ -70,7 +82,7 @@ def carregar(env: Path = Path(".env")) -> Config:
     e = os.environ.get
     return Config(
         nome=e("GRAFICA_NOME", "Minha Gráfica"), pix=e("GRAFICA_PIX", ""),
-        horario=e("GRAFICA_HORARIO", "segunda a sexta, das 8h às 18h"),
+        cidade=e("GRAFICA_CIDADE", ""), horario=e("GRAFICA_HORARIO", "segunda a sexta, das 8h às 18h"),
         dados=Path(e("GRAFICA_DADOS", "dados")), https=e("GRAFICA_HTTPS", "0") == "1",
         modo=e("WHATSAPP_MODO", "simulado"), token=e("WHATSAPP_TOKEN", ""),
         phone_id=e("WHATSAPP_PHONE_ID", ""), app_secret=e("WHATSAPP_APP_SECRET", ""),

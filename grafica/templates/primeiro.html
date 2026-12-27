@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% block titulo %}Primeiro acesso{% endblock %}{% block corpo %}
 <form method="post" class="bloco estreito centro"><h1>Vamos configurar sua gráfica</h1>
 <label>Nome da gráfica <input name="nome" required maxlength="120" autofocus></label>
-<label>Chave Pix, se já quiser informar <input name="pix" maxlength="120"></label>
+<label>Chave Pix, se já quiser informar <input name="pix" maxlength="77" placeholder="telefone: +55 11 99999-0000"></label>
+<label>Cidade <input name="cidade" maxlength="60"></label>
 <label>Horário de atendimento <input name="horario" value="{{ horario }}" required maxlength="120"></label>
 <h2>Seu acesso de gestor</h2>
 <label>Usuário <input name="login" autocomplete="username" required maxlength="40"></label>

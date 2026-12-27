@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block titulo %}Simulador{% endblock %}{% block corpo %}
 <h1>Simulador do WhatsApp</h1><p>Converse como se fosse o cliente. Nada é enviado de verdade.</p>
 <section class="bloco celular"><div class="chat">
-{% for m in msgs %}<div class="msg {{ 'saida' if m.direcao == 'entrada' else 'entrada' }}">{% if m.arq %}<p><b>{{ m.arq }}</b></p>{% endif %}<p>{{ m.texto }}</p>
+{% for m in msgs %}<div class="msg {{ 'saida' if m.direcao == 'entrada' else 'entrada' }}">{% if m.arq %}<p><b>{{ m.arq }}</b></p>{% endif %}<p>{{ m.texto|zap }}</p>
 {% if m.direcao == 'saida' %}{% for id, t, d in m.opcoes|js %}<form method="post"><input type="hidden" name="fone" value="{{ fone }}"><input type="hidden" name="escolha" value="{{ id }}"><input type="hidden" name="texto" value="{{ t }}"><button class="opcao">{{ t }}{% if d %}<small>{{ d }}</small>{% endif %}</button></form>{% endfor %}{% endif %}</div>
 {% else %}<p>Envie "oi" para começar.</p>{% endfor %}<span id="fim"></span></div>
 <form method="post" class="mini"><input type="hidden" name="fone" value="{{ fone }}"><input name="texto" aria-label="Mensagem" placeholder="Mensagem" autocomplete="off"><button>Enviar</button><button class="sec" name="anexo" value="1">Enviar arte</button></form></section>

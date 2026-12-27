@@ -1,0 +1,8 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>OS {{ p.id }}</title><link rel="stylesheet" href="/static/app.css"></head>
+<body class="os"><p class="nao-imprime"><button onclick="print()">Imprimir</button> <a href="/pedidos/{{ p.id }}">Voltar ao pedido</a></p>
+<header><h1>Ordem de serviço nº {{ p.id }}</h1><p>{{ empresa }}</p></header>
+<p><b>Cliente:</b> {{ p.nome or p.telefone }}<br><b>Entrega:</b> {{ p.prometido|data or 'a definir na aprovação da arte' }}<br><b>Arte aprovada:</b> {{ 'versão %s'|format(p.versao_arte) if p.prometido else 'ainda não' }}</p>
+{% if p.obs %}<p><b>Observações:</b> {{ p.obs }}</p>{% endif %}
+<table><thead><tr><th>Item<th class="n">Quantidade<th>Impressão<th>Aproveitamento</tr></thead><tbody>{% for i in itens %}<tr><td>{{ i.descricao }}<td class="n">{{ i.qtd }}<td>{{ '%s face(s)'|format(i.faces) if i.linha in ('digital', 'offset') else '' }}<td>{{ (i.memoria|js)[0] if i.linha else '' }}</tr>{% endfor %}</tbody></table>
+{% if materiais %}<h2>Material a separar</h2><ul>{% for m, q in materiais %}<li>{{ m.nome }}: {{ q|num }} {{ m.unidade }}</li>{% endfor %}</ul>{% endif %}
+<h2>Conferência</h2><table class="visto"><thead><tr><th>Etapa<th>Responsável<th>Data e hora</tr></thead><tbody>{% for e in ['Material separado', 'Impressão', 'Acabamento', 'Quantidade conferida', 'Entrega'] %}<tr><td>☐ {{ e }}<td><td></tr>{% endfor %}</tbody></table></body></html>

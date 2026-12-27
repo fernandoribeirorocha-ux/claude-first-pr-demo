@@ -11,6 +11,13 @@
 <label class="check"><input type="checkbox" name="no_robo" value="1" {% if p.no_robo %}checked{% endif %}> Robô pode orçar</label><button class="sec">Salvar</button></form>{% endmacro %}
 {% block corpo %}<h1>Preços</h1>
 <p class="aviso erro">Os valores iniciais são fictícios. Substitua custos, margem e impostos pelos reais antes de orçar para clientes.</p>
+<section class="bloco" id="teste"><h2>Testar um preço</h2><p>Repita aqui orçamentos antigos e compare com o que a gráfica cobrou.</p>
+<form class="em-linha" action="/precos#teste"><label>Produto <select name="produto">{% for p in produtos %}<option value="{{ p.id }}" {% if p.id == f.produto %}selected{% endif %}>{{ p.nome }}</option>{% endfor %}</select></label>
+<label>Quantidade <input name="qtd" type="number" min="1" value="{{ f.qtd }}" required></label><label>Largura cm <input name="largura" value="{{ f.largura }}" placeholder="só com. visual"></label><label>Altura cm <input name="altura" value="{{ f.altura }}" placeholder="só com. visual"></label>
+<label>Preço cobrado R$, opcional <input name="atual" value="{{ f.atual }}" inputmode="decimal"></label><button>Calcular</button></form>
+{% if falha %}<p class="falha">{{ falha }}</p>{% endif %}
+{% if teste %}<p><b>{{ teste.c.preco|reais }}</b> pelo sistema, com custo de {{ teste.c.custo|reais }}.{% if teste.cobrado %} {% if teste.dif == 0 %}Igual ao cobrado.{% else %}Está {{ teste.dif|abs }}% {{ 'acima' if teste.dif > 0 else 'abaixo' }} dos {{ teste.cobrado|reais }} cobrados.{% endif %} Com estes custos, o preço cobrado deixava {{ teste.sobra }}% antes do imposto.{% endif %}</p>
+<ul>{% for m in teste.c.memoria %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}</section>
 <section class="bloco"><h2>Parâmetros</h2><form method="post" action="/precos/parametros" class="grade">
 {% for p in parametros %}<label>{{ p.descricao }} <input name="{{ p.chave }}" value="{{ ('%.10g'|format(p.valor))|replace('.', ',') }}" inputmode="decimal" required></label>{% endfor %}<button>Salvar parâmetros</button></form></section>
 <section class="bloco"><h2>Materiais</h2>

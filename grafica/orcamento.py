@@ -36,6 +36,10 @@ def aproveitamento(linha: str, largura: float, altura: float) -> int:
     return max(int(w // a) * int(h // b), int(w // b) * int(h // a))
 
 
+def _m2(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
+
+
 def calcular(con, produto, qtd: int, largura_cm: float | None = None,
              altura_cm: float | None = None) -> Calculo:
     p = db.parametros(con)
@@ -71,10 +75,10 @@ def calcular(con, produto, qtd: int, largura_cm: float | None = None,
         real = largura_cm * altura_cm / 10_000
         cobrada = max(real, p["visual_area_min"]) * qtd
         consumo = round(cobrada * perda, 3)
-        partes += [(f"Impressão: {cobrada:.2f} m²", cobrada * p["visual_m2"]),
+        partes += [(f"Impressão: {_m2(cobrada)} m²", cobrada * p["visual_m2"]),
                    ("Acabamento", cobrada * produto["acabamento"])]
         descricao += f" {largura_cm:g}x{altura_cm:g} cm"
-        nota = f"{real:.2f} m² por peça; {cobrada:.2f} m² cobrados"
+        nota = f"{_m2(real)} m² por peça; {_m2(cobrada)} m² cobrados"
     else:
         consumo = math.ceil(round(qtd * perda, 6)) if qtd >= 20 else qtd
         partes += [(f"Gravação: {qtd} peças", qtd * p["brinde_gravacao"]),

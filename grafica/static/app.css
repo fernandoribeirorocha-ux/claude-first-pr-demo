@@ -35,5 +35,9 @@ ul{padding-left:18px;margin:.4em 0}summary{cursor:pointer;color:var(--c)}.histor
 .chat{display:flex;flex-direction:column;gap:8px;max-height:58vh;overflow:auto;background:var(--papel);padding:14px;border-radius:3px;margin-bottom:12px}
 .msg{max-width:78%;background:#fff;border:1px solid var(--fio);border-radius:6px;padding:8px 12px;overflow-wrap:anywhere}.msg p{margin:0;white-space:pre-line}.msg small{color:var(--cinza)}.msg.saida{align-self:flex-end;background:#e6f1f6}
 .celular{max-width:480px}.opcao{width:100%;margin-top:6px;background:#fff;color:var(--c);white-space:normal}.opcao small{display:block;font-weight:400}
-@media(max-width:850px){main{padding:14px}.duas,.conversas{grid-template-columns:1fr}.lista{max-height:220px}.quadro{grid-template-columns:repeat(6,78vw)}}
+@media(max-width:850px){main{padding:14px}.duas,.conversas{grid-template-columns:minmax(0,1fr)}.lista{max-height:220px}.quadro{grid-template-columns:repeat(6,78vw)}}
 .centro{margin:5vh auto}.junto{display:inline}
+.botao.claro{background:#fff;color:var(--tinta)}.resumo small{color:var(--cinza)}.pix{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;margin-top:10px}.pix>div{flex:1 1 240px}.pix svg{background:#fff}
+.os{background:#fff;padding:24px;max-width:800px;margin:auto}.os header{border-bottom:3px solid var(--tinta);display:flex;justify-content:space-between;align-items:baseline}.visto td{height:38px;width:33%}
+@media print{.nao-imprime{display:none}.os{padding:0}}
+.pix svg{max-width:100%;height:auto}

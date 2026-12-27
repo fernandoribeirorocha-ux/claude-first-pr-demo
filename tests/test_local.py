@@ -10,7 +10,7 @@ from grafica import local
 from grafica.web import criar_app
 from tests.conftest import SENHA
 
-DADOS = {"nome": "Gráfica Nova", "pix": "a@b", "horario": "8h às 17h", "login": "Dono",
+DADOS = {"nome": "Gráfica Nova", "pix": "a@b.com", "horario": "8h às 17h", "login": "Dono",
          "senha": SENHA, "repetir": SENHA}
 
 

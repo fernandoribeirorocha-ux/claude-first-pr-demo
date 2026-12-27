@@ -10,22 +10,24 @@ INSTALAR
 PRIMEIRO USO
 1. Preencha o nome da gráfica e crie o usuário do gestor. Anote a senha: não há
    recuperação por e-mail.
-2. Em Preços, troque os valores de exemplo pelos seus. Não envie orçamento a
-   cliente antes disso.
+2. Em Preços, troque os valores de exemplo pelos seus e use "Testar um preço" para
+   comparar com orçamentos antigos. Não envie orçamento a cliente antes disso.
 3. Em Estoque e compras, ajuste os saldos. Em Configurações, cadastre a equipe.
 4. Em Simulador, converse como se fosse um cliente e acompanhe o pedido no painel.
 
 NO DIA A DIA
 - Abra pelo ícone Gráfica na área de trabalho. O programa inicia com o Windows.
 - Fechar o navegador não encerra o programa.
-- O painel abre somente neste computador.
+- Para usar em outros computadores da gráfica: Configurações > Uso em outros
+  computadores > Liberar para a rede. Se o Windows pedir autorização, marque só
+  redes privadas. Este computador precisa ficar ligado.
 - O WhatsApp está em modo de simulação: nada é enviado aos clientes até a ligação
   com a conta oficial.
 
 SEUS DADOS
 Ficam em %LOCALAPPDATA%\GraficaWhatsApp (cole esse endereço na barra do Explorador
-de Arquivos). A pasta "copias" guarda o banco dos últimos 14 dias de uso. Copie a
-pasta inteira para um pen drive ou nuvem toda semana: se o disco falhar, as cópias
+de Arquivos). A pasta "copias" guarda o banco dos últimos 14 dias de uso. Toda
+semana, use Configurações > Baixar cópia e guarde o arquivo em pen drive ou nuvem: se o disco falhar, as cópias
 que estão nele se perdem junto.
 Atualizar ou desinstalar o programa não apaga os dados.
 

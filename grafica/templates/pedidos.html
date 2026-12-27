@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block titulo %}Pedidos{% endblock %}{% block corpo %}<h1>Todos os pedidos</h1>
+<form class="em-linha" role="search"><label>Número, nome ou telefone <input name="q" value="{{ q }}" type="search"></label><button>Buscar</button></form>
+<section class="bloco">{% if achados %}<div class="rolar"><table><thead><tr><th>Nº<th>Cliente<th>Itens<th class="n">Total<th>Etapa<th>Criado em</tr></thead><tbody>
+{% for p in achados %}<tr><td><a href="/pedidos/{{ p.id }}">{{ p.id }}</a><td>{{ p.nome or p.telefone }}<td>{{ p['itens'] or 'Sem itens' }}<td class="n">{{ p.total|reais }}<td>{{ etapas[p.etapa][0] }}<td>{{ p.criado_em|dia }}</tr>{% endfor %}</tbody></table></div>
+{% else %}<p>Nenhum pedido encontrado.</p>{% endif %}
+<p>{% if pag > 1 %}<a href="?q={{ q|urlencode }}&pag={{ pag - 1 }}">Mais recentes</a>{% endif %} {% if mais %}<a href="?q={{ q|urlencode }}&pag={{ pag + 1 }}">Mais antigos</a>{% endif %}</p></section>{% endblock %}

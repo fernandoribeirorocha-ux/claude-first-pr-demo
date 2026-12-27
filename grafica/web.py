@@ -1,22 +1,31 @@
 """Painel dos departamentos e webhook do WhatsApp."""
+import csv
 import hashlib
 import hmac
+import io
 import json
 import mimetypes
+import re
 import secrets
 import sqlite3
+import tempfile
 import time
+import zipfile
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+import segno
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
+from markupsafe import Markup, escape
+from starlette.background import BackgroundTask
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import bot, db, orcamento, pedidos, whatsapp
+from . import bot, db, orcamento, pedidos, pix, relatorio, whatsapp
 from .config import Config, carregar
 from .db import todos, um
 
@@ -48,6 +57,11 @@ def centavos(texto: str) -> int:
     return valor
 
 
+def negrito(texto: str) -> Markup:
+    """*negrito* do WhatsApp, sempre depois de neutralizar o HTML."""
+    return Markup(re.sub(r"\*(\S(?:[^*\n]*\S)?)\*", r"<b>\1</b>", str(escape(texto))))
+
+
 def decimal(texto: str) -> float:
     valor = float(texto.strip().replace(",", "."))
     if not abs(valor) < 1e9:  # também barra nan e inf
@@ -72,7 +86,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
                        https_only=cfg.https, max_age=12 * 3600)
     app.mount("/static", StaticFiles(directory=AQUI / "static"), name="static")
     tpl = Jinja2Templates(directory=AQUI / "templates")
-    tpl.env.filters.update(reais=db.reais, data=db.data_br, hora=db.hora_br, js=json.loads,
+    tpl.env.filters.update(reais=db.reais, data=db.data_br, dia=db.dia_br, hora=db.hora_br, zap=negrito, js=json.loads,
                            num=lambda v: f"{v:.10g}".replace(".", ","))
     tpl.env.globals.update(empresa=cfg.nome, modo=cfg.modo, etapas=pedidos.ETAPAS,
                            departamentos=pedidos.DEPARTAMENTOS, papeis=PAPEIS)
@@ -171,10 +185,17 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
         req.session.clear()
         return RedirectResponse("/entrar", 303)
 
-    def gravar_empresa(con, nome: str, pix: str, horario: str) -> None:
+    def gravar_empresa(con, nome: str, chave_pix: str, horario: str, cidade: str,
+                       folgas: str = "") -> None:
         if not nome.strip():
             raise ValueError("Informe o nome da gráfica.")
-        for chave, valor in (("nome", nome), ("pix", pix), ("horario", horario)):
+        if chave_pix.strip():
+            chave_pix = pix.chave(chave_pix)
+        db.ler_folgas(folgas)
+        con.execute("INSERT INTO empresa VALUES('folgas',?) ON CONFLICT(chave) DO UPDATE SET "
+                    "valor=excluded.valor", (folgas.strip()[:2000],))
+        for chave, valor in (("nome", nome), ("pix", chave_pix), ("horario", horario),
+                             ("cidade", cidade)):
             con.execute("INSERT INTO empresa VALUES(?,?) ON CONFLICT(chave) DO UPDATE SET "
                         "valor=excluded.valor", (chave, valor.strip()[:120]))
 
@@ -202,7 +223,8 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
         return pagina(req, "primeiro.html", None, horario=cfg.horario)
 
     @app.post("/primeiro-acesso")
-    def configurar(req: Request, nome: str = Form(...), pix: str = Form(""),
+    def configurar(req: Request, nome: str = Form(...), chave_pix: str = Form("", alias="pix"),
+                   cidade: str = Form(""),
                    horario: str = Form(...), login: str = Form(...), senha: str = Form(...),
                    repetir: str = Form(...)):
         if not primeiro_acesso(req):
@@ -213,7 +235,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
                 raise ValueError("As senhas não coincidem.")
             if um(con, "SELECT 1 FROM usuarios"):
                 raise ValueError("O primeiro acesso já foi concluído.")
-            gravar_empresa(con, nome, pix, horario)
+            gravar_empresa(con, nome, chave_pix, horario, cidade)
             usuario_novo = gravar_usuario(con, login, "gestor", senha)
             req.session["uid"] = um(con, "SELECT id FROM usuarios WHERE login=?",
                                     usuario_novo)["id"]
@@ -228,17 +250,53 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     def configuracoes(req: Request):
         u, con = usuario(req, "gestor"), leitura()
         lista = todos(con, "SELECT id, login, papel FROM usuarios ORDER BY login")
+        folgas = um(con, "SELECT valor FROM empresa WHERE chave='folgas'")
         con.close()
-        return pagina(req, "configuracoes.html", u, cfg=cfg, usuarios=lista)
+        return pagina(req, "configuracoes.html", u, cfg=cfg, usuarios=lista,
+                      folgas=folgas["valor"] if folgas else "",
+                      pode_rede=hasattr(app.state, "reiniciar"),
+                      endereco=getattr(app.state, "endereco", ""))
 
     @app.post("/configuracoes/empresa")
-    def salvar_empresa(req: Request, nome: str = Form(...), pix: str = Form(""),
-                       horario: str = Form(...)):
+    def salvar_empresa(req: Request, nome: str = Form(...), horario: str = Form(...),
+                       chave_pix: str = Form("", alias="pix"), cidade: str = Form(""),
+                       folgas: str = Form("")):
         usuario(req, "gestor")
         r = executar("/configuracoes", None,
-                     lambda con: gravar_empresa(con, nome, pix, horario), "Dados salvos.")
+                     lambda con: gravar_empresa(con, nome, chave_pix, horario, cidade, folgas),
+                     "Dados salvos.")
         ler_empresa()
         return r
+
+    @app.post("/configuracoes/rede")
+    def salvar_rede(req: Request, tarefas: BackgroundTasks, rede: str = Form("")):
+        usuario(req, "gestor")
+        if not hasattr(app.state, "reiniciar"):
+            raise HTTPException(404)
+        with db.transacao(cfg.banco) as con:
+            con.execute("INSERT INTO empresa VALUES('rede',?) ON CONFLICT(chave) DO UPDATE SET "
+                        "valor=excluded.valor", ("1" if rede else "0",))
+        tarefas.add_task(app.state.reiniciar)
+        return HTMLResponse('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" '
+                            'content="5;url=/configuracoes"><p>Aplicando. A página volta em '
+                            'alguns segundos.</p>', background=tarefas)
+
+    @app.get("/configuracoes/copia")
+    def baixar_copia(req: Request):
+        """Banco e arquivos num ZIP, para guardar fora deste computador."""
+        usuario(req, "gestor")
+        pasta = tempfile.TemporaryDirectory()
+        base = Path(pasta.name)
+        origem, copia = db.conectar(cfg.banco), sqlite3.connect(base / "grafica.db")
+        origem.backup(copia)
+        copia.close()
+        origem.close()
+        with zipfile.ZipFile(base / "copia.zip", "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(base / "grafica.db", "grafica.db")
+            for a in cfg.arquivos.glob("*") if cfg.arquivos.exists() else ():
+                z.write(a, f"arquivos/{a.name}")
+        return FileResponse(base / "copia.zip", filename=f"grafica-{db.hoje().isoformat()}.zip",
+                            background=BackgroundTask(pasta.cleanup))
 
     @app.post("/configuracoes/usuario")
     def salvar_usuario(req: Request, login: str = Form(...), papel: str = Form(...),
@@ -279,7 +337,65 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
                       atrasados=sum(1 for p in linhas if p["prometido"] and p["prometido"] < hoje
                                     and p["etapa"] != "pronto"))
 
+    @app.get("/novidades")
+    def novidades(req: Request):
+        """Marca que muda quando há mensagem ou andamento novo; a tela se atualiza."""
+        usuario(req)
+        con = leitura()
+        r = um(con, "SELECT (SELECT MAX(id) FROM mensagens) m, (SELECT MAX(id) FROM historico) h")
+        con.close()
+        return JSONResponse(f"{r['m']}.{r['h']}")
+
+    # ---------- relatório (gestor) ----------
+    def mes_pedido(texto: str) -> date:
+        try:
+            return datetime.strptime(texto, "%Y-%m").date()
+        except ValueError:
+            return db.hoje().replace(day=1)
+
+    @app.get("/relatorio")
+    def ver_relatorio(req: Request, mes: str = ""):
+        u, con = usuario(req, "gestor"), leitura()
+        inicio = mes_pedido(mes)
+        r = relatorio.gerar(con, inicio)
+        con.close()
+        return pagina(req, "relatorio.html", u, r=r, mes=inicio.strftime("%Y-%m"),
+                      linhas=orcamento.LINHAS)
+
+    @app.get("/relatorio.csv")
+    def exportar(req: Request, mes: str = ""):
+        usuario(req, "gestor")
+        con, inicio, saida = leitura(), mes_pedido(mes), io.StringIO()
+        w = csv.writer(saida, delimiter=";")
+        w.writerow(["Pedido", "Cliente", "Telefone", "Etapa", "Itens", "Total", "Custo",
+                    "Aprovado em", "Prometido", "Entregue em", "Nota fiscal"])
+        for p in relatorio.pedidos_do_mes(con, inicio):
+            w.writerow([relatorio.celula(x) for x in (
+                p["id"], p["nome"], p["telefone"], pedidos.ETAPAS[p["etapa"]][0], p["itens"],
+                f"{p['total'] / 100:.2f}".replace(".", ","),
+                f"{p['custo'] / 100:.2f}".replace(".", ","), db.dia_br(p["aprovado_em"]),
+                db.data_br(p["prometido"]), db.dia_br(p["entregue_em"]), p["nota_fiscal"])])
+        con.close()
+        return PlainTextResponse("\ufeff" + saida.getvalue(), media_type="text/csv", headers={
+            "Content-Disposition": f'attachment; filename="pedidos-{inicio:%Y-%m}.csv"'})
+
     # ---------- pedido ----------
+    @app.get("/pedidos")
+    def buscar(req: Request, q: str = "", pag: int = 1):
+        u, con = usuario(req), leitura()
+        q, pag = q.strip()[:80], min(max(pag, 1), 10_000)
+        digitos = re.sub(r"\D", "", q)
+        achados = todos(con, "SELECT p.*, c.nome, c.telefone, (SELECT COALESCE(SUM(preco),0) FROM "
+                             "itens WHERE pedido_id=p.id) total, (SELECT GROUP_CONCAT(qtd||' x '||"
+                             "descricao, ', ') FROM itens WHERE pedido_id=p.id) itens "
+                             "FROM pedidos p JOIN contatos c ON c.id=p.contato_id WHERE ?1='' "
+                             "OR instr(lower(c.nome), lower(?1)) OR CAST(p.id AS TEXT)=?2 "
+                             "OR (length(?2)>=4 AND instr(c.telefone, ?2)) "
+                             "ORDER BY p.id DESC LIMIT 51 OFFSET ?3", q, digitos, (pag - 1) * 50)
+        con.close()
+        return pagina(req, "pedidos.html", u, achados=achados[:50], q=q, pag=pag,
+                      mais=len(achados) > 50)
+
     @app.get("/pedidos/novo")
     def novo(req: Request):
         return pagina(req, "novo.html", usuario(req, "comercial"))
@@ -305,6 +421,9 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
             raise HTTPException(404, str(e))
         itens = todos(con, "SELECT i.*, p.linha FROM itens i LEFT JOIN produtos p "
                            "ON p.id=i.produto_id WHERE pedido_id=? ORDER BY i.id", pid)
+        # Na etapa de sinal, cobra só o sinal; depois, tudo o que resta.
+        cobrar = um(con, "SELECT COALESCE(SUM(valor),0) v FROM titulos WHERE pedido_id=? AND "
+                         "status='aberto' AND (tipo='sinal' OR ?<>'sinal')", pid, ped["etapa"])["v"]
         ctx = dict(
             p=ped, itens=itens, total=pedidos.total(con, pid),
             arquivos=todos(con, "SELECT * FROM arquivos WHERE pedido_id=? ORDER BY id DESC", pid),
@@ -312,10 +431,28 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
             historico=todos(con, "SELECT * FROM historico WHERE pedido_id=? ORDER BY id DESC", pid),
             produtos=todos(con, "SELECT * FROM produtos ORDER BY linha, nome"),
             linhas=orcamento.LINHAS,
+            pix=cfg.codigo_pix(cobrar, f"PEDIDO{pid}") if cobrar else "", cobrar=cobrar,
             fiscal=pedidos.indicacao_fiscal({i["linha"] for i in itens if i["linha"]},
                                             ped["destinacao"]))
         con.close()
+        if ctx["pix"]:
+            ctx["qr"] = Markup(segno.make(ctx["pix"], error="m").svg_inline(scale=4, border=3))
         return pagina(req, "pedido.html", u, **ctx)
+
+    @app.get("/pedidos/{pid}/os")
+    def ordem(req: Request, pid: int):
+        u, con = usuario(req), leitura()
+        try:
+            ped = pedidos.obter(con, pid)
+        except pedidos.ErroFluxo as e:
+            raise HTTPException(404, str(e))
+        finally:
+            itens = todos(con, "SELECT i.*, p.faces, p.linha FROM itens i LEFT JOIN produtos p ON "
+                               "p.id=i.produto_id WHERE pedido_id=? ORDER BY i.id", pid)
+            materiais = [(um(con, "SELECT * FROM materiais WHERE id=?", m), q)
+                         for m, q in pedidos.consumo(con, pid).items()]
+            con.close()
+        return pagina(req, "os.html", u, p=ped, itens=itens, materiais=materiais)
 
     @app.post("/pedidos/{pid}/item")
     def item(req: Request, pid: int, produto_id: int = Form(...), qtd: int = Form(...),
@@ -359,7 +496,8 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
         "aprovar-arte": ("arte", lambda con, pid, u: pedidos.aprovar_arte(
             con, pid, pedidos.obter(con, pid)["versao_arte"], u) and None),
         "impresso": ("producao", lambda con, pid, u: pedidos.concluir_impressao(con, pid, u)),
-        "acabado": ("producao", lambda con, pid, u: pedidos.concluir_acabamento(con, pid, u)),
+        "acabado": ("producao", lambda con, pid, u: pedidos.concluir_acabamento(
+            con, pid, u, cfg)),
         "entregar": ("expedicao", lambda con, pid, u: pedidos.entregar(con, pid, u)),
         "entregar-com-saldo": ("gestor",
                                lambda con, pid, u: pedidos.entregar(con, pid, u, com_saldo=True)),
@@ -514,13 +652,29 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
 
     # ---------- preços (gestor) ----------
     @app.get("/precos")
-    def precos(req: Request):
+    def precos(req: Request, produto: int = 0, qtd: int = 0, largura: str = "",
+               altura: str = "", atual: str = ""):
         u, con = usuario(req, "gestor"), leitura()
+        teste, falha = None, ""
+        prod = um(con, "SELECT * FROM produtos WHERE id=?", produto)
+        if prod:
+            try:
+                teste = orcamento.calcular(con, prod, qtd, decimal(largura) if largura else None,
+                                           decimal(altura) if altura else None)
+                cobrado = centavos(atual) if atual.strip() else 0
+                teste = {"c": teste, "cobrado": cobrado,
+                         "dif": round(100 * (teste.preco - cobrado) / cobrado) if cobrado else 0,
+                         "sobra": round(100 * (cobrado - teste.custo) / cobrado) if cobrado else 0}
+            except (orcamento.ErroOrcamento, ValueError, OverflowError) as e:
+                teste = None
+                falha = str(e) if isinstance(e, orcamento.ErroOrcamento) else "Número inválido."
         ctx = dict(parametros=todos(con, "SELECT * FROM parametros"),
                    materiais=todos(con, "SELECT * FROM materiais ORDER BY nome"),
                    produtos=todos(con, "SELECT p.*, m.nome material FROM produtos p JOIN materiais "
                                        "m ON m.id=p.material_id ORDER BY linha, p.nome"),
-                   linhas=orcamento.LINHAS)
+                   linhas=orcamento.LINHAS, teste=teste, falha=falha,
+                   f=dict(produto=produto, qtd=qtd or "", largura=largura, altura=altura,
+                          atual=atual))
         con.close()
         return pagina(req, "precos.html", u, **ctx)
 

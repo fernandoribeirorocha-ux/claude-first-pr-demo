@@ -3,7 +3,7 @@
 <form method="post" action="/pedidos/{{ p.id }}/acao/{{ nome }}"><button class="{{ classe }}">{{ texto }}</button></form>{% endif %}{% endmacro %}
 {% block corpo %}
 {% set com = u.papel in ('comercial', 'gestor') %}
-<div class="linha"><h1>Pedido nº {{ p.id }} <span class="etapa {{ etapas[p.etapa][1] }}">{{ etapas[p.etapa][0] }}</span></h1></div>
+<div class="linha"><h1>Pedido nº {{ p.id }} <span class="etapa {{ etapas[p.etapa][1] }}">{{ etapas[p.etapa][0] }}</span></h1>{% if itens %}<a class="botao claro" href="/pedidos/{{ p.id }}/os">Ordem de serviço</a>{% endif %}</div>
 <p><a href="/atendimento?c={{ p.contato_id }}">{{ p.nome or 'Sem nome' }} · {{ p.telefone }}</a> · origem: {{ p.origem }}
 {% if p.valido_ate and p.etapa == 'enviado' %} · válido até {{ p.valido_ate|data }}{% endif %}
 {% if p.prometido %} · <b>entrega até {{ p.prometido|data }}</b>{% endif %}</p>
@@ -25,6 +25,7 @@
 <button>Enviar prova</button></form>{% endif %}
 
 <div class="duas"><div>
+{% if pix %}<details class="bloco" {% if p.etapa in ('sinal', 'pronto') %}open{% endif %}><summary>Pix {{ 'do sinal' if p.etapa == 'sinal' else 'do valor em aberto' }}: {{ cobrar|reais }}</summary><div class="pix">{{ qr }}<div><p>O cliente aponta a câmera do banco ou usa o código:</p><textarea readonly rows="4" onclick="this.select()" aria-label="Pix copia e cola">{{ pix }}</textarea><p class="nota">Confira o crédito na conta antes de dar baixa.</p></div></div></details>{% endif %}
 <section class="bloco"><h2>Itens</h2><div class="rolar"><table>
 <thead><tr><th>Descrição<th class="n">Qtd.<th class="n">Preço{% if com %}<th class="n">Margem antes do imposto{% endif %}{% if p.etapa == 'novo' %}<th>{% endif %}</tr></thead><tbody>
 {% for i in itens %}<tr><td>{{ i.descricao }}{% if com %}<details><summary>Memória de cálculo</summary><ul>{% for m in i.memoria|js %}<li>{{ m }}</li>{% endfor %}</ul></details>{% endif %}</td>

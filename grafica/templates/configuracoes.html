@@ -1,7 +1,15 @@
 {% extends "base.html" %}{% block titulo %}Configurações{% endblock %}{% block corpo %}<h1>Configurações</h1>
 <section class="bloco"><h2>Dados da gráfica</h2><form method="post" action="/configuracoes/empresa" class="em-linha">
 <label>Nome <input name="nome" value="{{ cfg.nome }}" required maxlength="120"></label><label>Chave Pix <input name="pix" value="{{ cfg.pix }}" maxlength="120"></label>
-<label>Horário de atendimento <input name="horario" value="{{ cfg.horario }}" required maxlength="120"></label><button>Salvar</button></form></section>
+<label>Horário de atendimento <input name="horario" value="{{ cfg.horario }}" required maxlength="120"></label><label>Cidade <input name="cidade" value="{{ cfg.cidade }}" maxlength="60"></label>
+<label>Feriados locais e folgas, dd/mm/aaaa <input name="folgas" value="{{ folgas }}" maxlength="2000"></label><button>Salvar</button></form>
+<p class="nota">Os feriados nacionais já entram no cálculo do prazo. Chave Pix de telefone começa com +55.</p></section>
+{% if pode_rede %}<section class="bloco"><h2>Uso em outros computadores</h2>
+{% if cfg.rede %}<p>Nos outros computadores, ligados à mesma rede, abra no navegador: <b>{{ endereco }}</b></p><p class="nota">Este computador precisa ficar ligado. O endereço pode mudar quando o roteador reinicia; peça ao técnico para fixá-lo.</p>
+{% else %}<p>Hoje o painel abre só neste computador. Ao liberar, toda a equipe usa o mesmo sistema pela rede da gráfica.</p>
+<p class="nota">O Windows pode pedir autorização: marque apenas redes privadas. Não libere em Wi-Fi compartilhado com clientes, pois o tráfego não é criptografado.</p>{% endif %}
+<form method="post" action="/configuracoes/rede">{% if not cfg.rede %}<input type="hidden" name="rede" value="1">{% endif %}<button class="{{ 'sec' if cfg.rede }}">{{ 'Voltar a usar só neste computador' if cfg.rede else 'Liberar para a rede' }}</button></form></section>{% endif %}
+<section class="bloco"><h2>Cópia de segurança</h2><p>Baixe tudo num arquivo e guarde fora deste computador, uma vez por semana.</p><a class="botao" href="/configuracoes/copia">Baixar cópia</a></section>
 <section class="bloco"><h2>Usuários</h2><ul>{% for x in usuarios %}<li>{{ x.login }} · {{ papeis[x.papel] }}
 {% if x.id != u.id %}<form method="post" action="/configuracoes/usuario/{{ x.id }}/remover" class="junto"><button class="link">Remover</button></form>{% endif %}</li>{% endfor %}</ul>
 <form method="post" action="/configuracoes/usuario" class="em-linha"><label>Usuário <input name="login" required maxlength="40" autocomplete="off"></label>

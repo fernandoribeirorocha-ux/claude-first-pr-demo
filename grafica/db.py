@@ -121,11 +121,40 @@ def hoje() -> date:
     return datetime.now(FUSO).date()
 
 
-def somar_uteis(inicio: date, dias: int) -> date:
-    """Pula sábados e domingos. Feriados não são considerados."""
+def feriado_nacional(d: date) -> bool:
+    if (d.day, d.month) in {(1, 1), (21, 4), (1, 5), (7, 9), (12, 10), (2, 11), (15, 11),
+                            (20, 11), (25, 12)}:
+        return True
+    # Sexta-feira Santa: dois dias antes da Páscoa (algoritmo gregoriano anônimo).
+    a, (b, c) = d.year % 19, divmod(d.year, 100)
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    m = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    n = h + m - 7 * ((a + 11 * h + 22 * m) // 451) + 114
+    return d == date(d.year, n // 31, n % 31 + 1) - timedelta(days=2)
+
+
+def ler_folgas(texto: str) -> set[date]:
+    """Datas dd/mm/aaaa separadas por espaço, vírgula ou linha."""
+    try:
+        return {datetime.strptime(t, "%d/%m/%Y").date()
+                for t in texto.replace(",", " ").replace(";", " ").split()}
+    except ValueError:
+        raise ValueError("Escreva os feriados locais como dd/mm/aaaa.") from None
+
+
+def folgas(con) -> set[date]:
+    r = um(con, "SELECT valor FROM empresa WHERE chave='folgas'")
+    return ler_folgas(r["valor"]) if r else set()
+
+
+def eh_util(d: date, extras: set[date] = frozenset()) -> bool:
+    return d.weekday() < 5 and not feriado_nacional(d) and d not in extras
+
+
+def somar_uteis(inicio: date, dias: int, extras: set[date] = frozenset()) -> date:
     while dias > 0:
         inicio += timedelta(days=1)
-        if inicio.weekday() < 5:
+        if eh_util(inicio, extras):
             dias -= 1
     return inicio
 
@@ -141,6 +170,11 @@ def data_br(iso: str | None) -> str:
 
 def hora_br(iso: str | None) -> str:
     return datetime.fromisoformat(iso).astimezone(FUSO).strftime("%d/%m %H:%M") if iso else ""
+
+
+def dia_br(iso: str | None) -> str:
+    """Instante UTC como data local."""
+    return datetime.fromisoformat(iso).astimezone(FUSO).strftime("%d/%m/%Y") if iso else ""
 
 
 def conectar(caminho: Path) -> sqlite3.Connection:
@@ -166,12 +200,26 @@ def transacao(caminho: Path):
         con.close()
 
 
+def _migrar(con) -> None:
+    """Atualiza bancos da versão 1.0, que não guardavam estas datas."""
+    colunas = {r["name"] for r in con.execute("PRAGMA table_info(pedidos)")}
+    for coluna, textos in (("aprovado_em", "'Aguardando sinal','Preparar arte'"),
+                           ("entregue_em", "'Entregue'")):
+        if coluna not in colunas:
+            con.execute(f"ALTER TABLE pedidos ADD COLUMN {coluna} TEXT")
+            con.execute(f"UPDATE pedidos SET {coluna}=(SELECT MIN(criado_em) FROM historico h "
+                        f"WHERE h.pedido_id=pedidos.id AND (h.texto IN({textos}) "
+                        f"OR (h.texto LIKE 'Entregue:%' AND '{coluna}'='entregue_em')))")
+
+
 def iniciar(caminho: Path) -> None:
     caminho.parent.mkdir(parents=True, exist_ok=True)
     con = conectar(caminho)
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(ESQUEMA)
     con.close()
+    with transacao(caminho) as con:
+        _migrar(con)
     with transacao(caminho) as con:
         con.executemany("INSERT OR IGNORE INTO parametros VALUES(?,?,?)", PARAMETROS)
         if con.execute("SELECT 1 FROM materiais").fetchone():

@@ -8,7 +8,7 @@
 {% if atual %}<div class="linha"><h2>{{ atual.nome or 'Sem nome' }} · {{ atual.telefone }}</h2>
 {% if atual.modo == 'humano' and u.papel in ('comercial', 'arte', 'financeiro', 'gestor') %}<form method="post" action="/atendimento/{{ atual.id }}/robo"><button class="sec">Devolver ao robô</button></form>{% endif %}</div>
 {% if peds %}<p>Pedidos: {% for p in peds %}<a href="/pedidos/{{ p.id }}">{{ p.id }} ({{ etapas[p.etapa][0]|lower }})</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
-<div class="chat">{% for m in msgs %}<div class="msg {{ m.direcao }}"><p>{{ m.texto or 'Arquivo' }}</p>
+<div class="chat">{% for m in msgs %}<div class="msg {{ m.direcao }}"><p>{{ (m.texto or 'Arquivo')|zap }}</p>
 {% if m.arq %}<p><a href="/arquivos/{{ m.arquivo_id }}">{{ m.arq }}</a>{% if m.arq_erro %} <b class="falha">não baixado</b>{% endif %}</p>{% endif %}
 <small>{{ m.criado_em|hora }} · {{ m.autor }}{% if m.direcao == 'saida' %} · {{ m.status|replace('_', ' ') }}{% endif %}</small>
 {% if m.status == 'falha' %}<p class="falha">{{ m.erro }}</p><form method="post" action="/atendimento/mensagem/{{ m.id }}/reenviar"><button class="link">Tentar de novo</button></form>{% endif %}</div>{% endfor %}</div>

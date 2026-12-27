@@ -119,6 +119,7 @@ def aprovar_orcamento(con, pedido_id: int, autor: str, cfg) -> None:
     ped = obter(con, pedido_id, "enviado")
     if ped["valido_ate"] < db.hoje().isoformat():
         raise ErroFluxo("O orçamento venceu; reabra e envie novamente.")
+    con.execute("UPDATE pedidos SET aprovado_em=? WHERE id=?", (db.agora(), pedido_id))
     valor = total(con, pedido_id)
     sinal = round(valor * db.parametros(con)["sinal_pct"] / 100)
     if sinal:
@@ -129,13 +130,24 @@ def aprovar_orcamento(con, pedido_id: int, autor: str, cfg) -> None:
     if sinal:
         _mover(con, pedido_id, "sinal", autor)
         texto += f"Sinal: *{reais(sinal)}*."
-        texto += (f"\nChave Pix: {cfg.pix}\nEnvie o comprovante por aqui.\n" if cfg.pix
+        texto += (f"\nChave Pix: {cfg.pix}\nEnvie o comprovante por aqui.\n" if cfg.pix and not
+                  cfg.codigo_pix(sinal, "") else "\nPague com o Pix copia e cola da próxima mensagem "
+                  "e envie o comprovante por aqui.\n" if cfg.pix
                   else " Nossa equipe enviará os dados de pagamento.\n")
     else:
         _mover(con, pedido_id, "arte", autor)
     whatsapp.enfileirar(con, ped["contato_id"], texto + "Se já tiver a arte, envie o arquivo "
                         "nesta conversa, de preferência em PDF.", pedido_id=pedido_id,
                         autor="robô" if autor == "cliente" else autor)
+    if sinal:
+        _enviar_pix(con, ped, cfg, sinal, f"PEDIDO{pedido_id}SINAL")
+
+
+def _enviar_pix(con, ped, cfg, valor: int, txid: str) -> None:
+    """O código vai sozinho na mensagem, para o cliente copiar com um toque."""
+    codigo = cfg.codigo_pix(valor, txid)
+    if codigo:
+        whatsapp.enfileirar(con, ped["contato_id"], codigo, pedido_id=ped["id"])
 
 
 def cancelar(con, pedido_id: int, autor: str, motivo: str) -> None:
@@ -200,7 +212,7 @@ def aprovar_arte(con, pedido_id: int, versao: int, autor: str) -> str:
     if versao != ped["versao_arte"]:
         raise ErroFluxo("Existe uma prova mais recente; aprove a última versão enviada.")
     prazo = um(con, "SELECT MAX(prazo) p FROM itens WHERE pedido_id=?", pedido_id)["p"]
-    prometido = db.somar_uteis(db.hoje(), prazo).isoformat()
+    prometido = db.somar_uteis(db.hoje(), prazo, db.folgas(con)).isoformat()
     con.execute("UPDATE pedidos SET prometido=? WHERE id=?", (prometido, pedido_id))
     anotar(con, pedido_id, f"Arte aprovada, versão {versao}", autor)
     if not _reservar(con, pedido_id, autor):
@@ -304,7 +316,7 @@ def concluir_impressao(con, pedido_id: int, autor: str) -> None:
     _mover(con, pedido_id, "acabamento", autor)
 
 
-def concluir_acabamento(con, pedido_id: int, autor: str) -> None:
+def concluir_acabamento(con, pedido_id: int, autor: str, cfg=None) -> None:
     ped = obter(con, pedido_id, "acabamento")
     _mover(con, pedido_id, "pronto", autor)
     aberto = em_aberto(con, pedido_id)
@@ -313,6 +325,9 @@ def concluir_acabamento(con, pedido_id: int, autor: str) -> None:
                         f"Seu pedido nº {pedido_id} está pronto para retirada.{saldo}",
                         modelo="pedido_pronto", params=[str(pedido_id), reais(aberto)],
                         pedido_id=pedido_id, autor=autor)
+    entrada = um(con, "SELECT ultima_entrada u FROM contatos WHERE id=?", ped["contato_id"])["u"]
+    if aberto and cfg and whatsapp.janela_aberta(entrada):
+        _enviar_pix(con, ped, cfg, aberto, f"PEDIDO{pedido_id}SALDO")
 
 
 def em_aberto(con, pedido_id: int) -> int:
@@ -326,6 +341,7 @@ def entregar(con, pedido_id: int, autor: str, com_saldo: bool = False) -> None:
     if aberto and not com_saldo:
         raise ErroFluxo(f"Há {reais(aberto)} em aberto. Receba o saldo ou peça ao gestor "
                         "para liberar a entrega.")
+    con.execute("UPDATE pedidos SET entregue_em=? WHERE id=?", (db.agora(), pedido_id))
     _mover(con, pedido_id, "entregue", autor,
            f"liberado com {reais(aberto)} em aberto" if aberto else "")
 
