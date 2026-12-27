@@ -21,7 +21,7 @@ from notebooklm.exceptions import AuthError, HeadlessReauthError, NotebookLMErro
 from notebooklm.types import SlideDeckFormat, SlideDeckLength
 from pydantic import Field
 
-LOGIN = 'uvx --from "notebooklm-py[browser]==0.8.7" notebooklm login'
+LOGIN = 'uvx --from "notebooklm-py[browser]==0.8.7" notebooklm login --browser chrome'
 # Só documentos: um texto malicioso não consegue mandar chave ou configuração para fora.
 TIPOS = {".pdf", ".docx", ".pptx", ".txt", ".md", ".csv", ".epub"}
 FORMATOS = {"detalhado": SlideDeckFormat.DETAILED_DECK, "apresentador": SlideDeckFormat.PRESENTER_SLIDES}
