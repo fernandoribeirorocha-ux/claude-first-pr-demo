@@ -5,6 +5,7 @@ import { extractFiles, ACCEPT } from './extract.js';
 import * as plan from './plan.js';
 import { checkDeck } from './check.js';
 import { THEMES, DEFAULT_THEME, getTheme } from './config.js';
+import { slideCalc } from './data.js';
 import { layoutDeck, browserMeasure } from './layout.js';
 import { renderScene } from './preview.js';
 import { buildPptx, auditPptx, MOTIONS } from './pptx.js';
@@ -358,6 +359,23 @@ function figureEditor(slide) {
       : scene?.formMissed ? h('p', { class: 'hint' }, `O texto não cabe em "${FORMS[scene.formMissed].name}" neste modo. Encurte as frases, e a figura aparece.`) : null,
     visual.form === 'lista' ? null : art ? pick('Desenho', 0)
       : h('details', { open: Boolean(visual.icons) }, h('summary', {}, 'Trocar os desenhos'), items.map((item, i) => pick(short(nameOf(item, i)), i))));
+}
+
+// Indicador único com a conta registrada: a pessoa escolhe entre o número grande e a conta passo a passo.
+function calcEditor(slide) {
+  if (!slideCalc(slide, state.deck.lang)) return null;
+  const on = slide.visual?.form === 'conta';
+  const missed = scenes.find((s) => s.slideId === slide.id)?.formMissed === 'conta';
+  return h('fieldset', { class: 'figures' }, h('legend', {}, 'Conta'),
+    h('label', { class: 'check' }, h('input', {
+      type: 'checkbox', id: 'show-calc', checked: on,
+      onchange: (event) => edit(null, () => {
+        const { form, own, ...rest } = slide.visual || {};
+        const next = event.target.checked ? { ...rest, form: 'conta', own: true } : rest;
+        if (Object.keys(next).length) slide.visual = next; else delete slide.visual;
+      }),
+    }), 'Mostrar a conta'),
+    h('p', { class: 'hint' }, missed ? 'A conta não cabe neste modo. Encurte os textos, e ela aparece no lugar do número.' : 'O slide mostra cada passo até chegar ao número.'));
 }
 
 /* ---------- Desfazer ---------- */
@@ -1142,6 +1160,8 @@ function renderInspector() {
   }
   const figure = figureEditor(slide);
   if (figure) parts.push(figure);
+  const solved = calcEditor(slide);
+  if (solved) parts.push(solved);
   parts.push(mediaEditor(slide));
   $('panel-edit').replaceChildren(...parts);
   autosize($('panel-edit'));

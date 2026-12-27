@@ -4,7 +4,7 @@ import { FORMS, ICON_NAMES, lanesOf } from './figures.js';
 import { compactPower, formatNumber, findNumbers } from './numbers.js';
 import {
   norm, findBlock, findTable, resolveChart, resolveTable, tableFacts, isTimeColumn, seriesUnit, isMeasure, sumsUp, areAlternatives,
-  isNumericColumn, isTotalRow, looksForecast, cellText,
+  isNumericColumn, isTotalRow, looksForecast, cellText, slideCalc,
 } from './data.js';
 import { chooseFormat, approxMeasure, wrapText, joinPlaces } from './layout.js';
 import { getMode } from './config.js';
@@ -306,7 +306,7 @@ const BODY_FIELDS = `Campos do corpo, conforme "type"
 - "agenda": "bullets" com o nome das partes.
 - "chart": "chart" e "takeaway" (uma frase, duas no máximo, que diz o que olhar e traz o número do título, se o gráfico não o mostra). Se cada categoria pede vários dados (valor, prazo e custo), use "table" no lugar de "chart", não um "takeaway" comprido. Na linha, o aplicativo escreve o valor do último ponto e o que o título citar.
 - "table": "table" e, se ajudar, "takeaway".
-- "kpi": o primeiro item sai em destaque, por isso é o número do título; as parcelas dele vêm depois. "kpis" com 1 a 4 itens {"value":"R$ 1,2 milhão","label":"o que é medido","context":"comparação ou período"}.
+- "kpi": o primeiro item sai em destaque, por isso é o número do título; as parcelas dele vêm depois. "kpis" com 1 a 4 itens {"value":"R$ 1,2 milhão","label":"o que é medido","context":"comparação ou período"}. Com um item só, cujo número veio de uma conta de 2 a 4 operações registrada em "calc", pode vir "visual":"conta": o slide mostra a conta passo a passo. Use quando a plateia precisa entender como se chegou ao número que prova o título; no máximo dois por apresentação. Nesse caso escreva a conta de modo que o resultado tenha o mesmo sinal do texto, devolva-a em "calc" mesmo que já venha com o slide e junte "labels": o que cada operação deu, na ordem em que são feitas, em até 5 palavras cada ("(48-42)/48*100" dá duas linhas, porque o "*100" final não conta: ["dias que caíram","queda do prazo"]).
 - "comparison": "columns" com 2 ou 3 {"title","items"}; os mesmos aspectos, na mesma ordem, em todas.
 - "process": "steps" com {"label","text"}, em ordem; em "label", a data ou o nome da etapa. Inclua "who" (área ou papel que executa) em todos os passos somente se o material disser quem executa cada um; se faltar em um, omita em todos.
 - "blocks": "blocks" com {"label","text"}; "label" tem de 1 a 4 palavras e resume o bloco. Use "bullets" só se o conteúdo for mesmo uma lista.
@@ -350,7 +350,7 @@ Não as escreva de novo em "issue". Se o material responde a alguma delas, copie
 Regras
 - Não mude os títulos. O usuário os aprovou.
 - Todo número do título aparece também no corpo, com o detalhe que o prova: de onde veio, comparado com quê, em que período. Retome o fato do título sem copiar a frase.
-- As contas em "calc" que já vêm com o slide continuam valendo; devolva só as novas.
+- As contas em "calc" que já vêm com o slide continuam valendo; devolva só as novas (e a que ganhar "labels").
 - Se o material não prova o título, não force: escreva o que ele permite dizer e explique o problema em "issue" (uma frase, só para quem prepara a apresentação). Use "issue" também para lacuna que você só notou agora. Nunca ajuste um dado para caber no título.
 - Se o tipo pedido não serve à prova que existe, devolva outro "type".
 - Não repita o conteúdo de outro slide. Resumo e fecho podem retomar um número, para dizer o que ele significa.
@@ -368,7 +368,7 @@ ${NUMBERS}
 
 Resposta
 Devolva só um objeto JSON, sem comentário e sem cerca de código, com ${targets.length === 1 ? 'o slide pedido e o mesmo id' : `exatamente os ${targets.length} slides pedidos e os mesmos ids`}:
-{"slides":[{"id":string,"type":string,"refs":[string],"notes":string,"calc"?:[{"text":string,"expr":string,"note":string}],"issue"?:string, ...campos do corpo}]${gaps.length ? ',"solvedGaps"?:[string]' : ''}}
+{"slides":[{"id":string,"type":string,"refs":[string],"notes":string,"calc"?:[{"text":string,"expr":string,"note":string,"labels"?:[string]}],"issue"?:string, ...campos do corpo}]${gaps.length ? ',"solvedGaps"?:[string]' : ''}}
 
 Exemplo de bons slides, de outro assunto. Copie o estilo, nunca o conteúdo:
 {"slides":[{"id":"s2","type":"chart","refs":["A2.b1"],"chart":{"kind":"bar","tableRef":"A2.b1","category":"Rota","series":["Estouro (R$)"],"agg":"sum","sort":"desc","highlight":"Rota B"},"takeaway":"A rota B passou R$ 210 mil do orçado; as outras quatro somam R$ 205 mil.","calc":[{"text":"R$ 205 mil","expr":"88000+61000+34000+22000","note":"estouro das outras rotas"}],"notes":"${mode === 'live' ? 'Olhem só a primeira barra. A rota B sozinha estourou tanto quanto as outras quatro juntas, e é dela que trata o próximo slide.' : 'O arquivo não separa pedágio de combustível.'}"},
@@ -438,7 +438,10 @@ function stepList(value) {
 const ownersIn = (deck) => list(deck.slides).flatMap((s) => list(s.steps)).map((s) => str(s?.who)).filter(Boolean);
 
 function calcList(value) {
-  return list(value).filter((c) => c && typeof c === 'object' && (c.expr || c.formula)).map((c) => ({ text: str(c.text ?? c.value ?? c.result), expr: str(c.expr ?? c.formula).replace(/^=/, ''), note: str(c.note) })).filter((c) => c.text);
+  return list(value).filter((c) => c && typeof c === 'object' && (c.expr || c.formula)).map((c) => {
+    const labels = Array.isArray(c.labels) ? c.labels.map(str) : [];
+    return { text: str(c.text ?? c.value ?? c.result), expr: str(c.expr ?? c.formula).replace(/^=/, ''), note: str(c.note), ...(labels.some(Boolean) ? { labels } : {}) };
+  }).filter((c) => c.text);
 }
 
 /** Aceita o id certo e, na falta dele, o nome exato de uma única tabela. */
@@ -575,6 +578,8 @@ function leadKpi(kpis, title, lang) {
   return at > 0 ? [kpis[at], ...kpis.slice(0, at), ...kpis.slice(at + 1)] : kpis;
 }
 
+const MAX_CALCS = 2; // contas passo a passo que a IA pode pedir numa apresentação
+
 export function normalizeDeck(raw, opts = {}, sources = []) {
   const value = parseRaw(raw);
   const lang = value.lang || opts.lang || mainLang(sources);
@@ -585,6 +590,7 @@ export function normalizeDeck(raw, opts = {}, sources = []) {
   const byLower = new Map([...known].map((id) => [id.toLowerCase(), id]));
   const ids = new Set();
   const slides = [];
+  let solved = 0;
 
   for (const item of list(value.slides)) {
     if (!item || (typeof item !== 'object' && typeof item !== 'string')) continue;
@@ -634,6 +640,14 @@ export function normalizeDeck(raw, opts = {}, sources = []) {
       for (const used of [chart?.tableRef, table?.tableRef]) if (used && !slide.refs.includes(used)) slide.refs.push(used);
       if (slide.blocks && slide.blocks.every((b) => !b.label) && !slide.bullets) { slide.bullets = slide.blocks.map((b) => b.text); delete slide.blocks; }
       slide.type = reconcileType(slide);
+      // A conta passo a passo é só do indicador único. A que a pessoa marcou vale sempre; das pedidas pela IA ficam as duas primeiras.
+      if (form === 'conta') {
+        const own = input.visual?.own === true;
+        if (slideCalc(slide, lang) && (own || solved < MAX_CALCS)) {
+          slide.visual = { ...slide.visual, form, ...(own ? { own } : {}) };
+          if (!own) solved += 1;
+        }
+      }
     }
     slide.notes = withSources(input.notes ?? input.speakerNotes ?? '', slide.type === 'cover' ? [] : slide.refs, sources, lang);
     if (input.issue) gaps.push(`Slide "${title}": ${str(input.issue)}`);
@@ -787,7 +801,12 @@ function mergeBody(slide, answer, sources = [], lang = 'pt-BR') {
   const { id, title, ...rest } = answer;
   const type = TYPES.includes(slug(rest.type)) && !['cover', 'section'].includes(slug(rest.type)) && !['summary', 'agenda', 'closing', 'appendix'].includes(slide.type) ? slug(rest.type) : slide.type;
   const calc = [...calcList(slide.calc), ...calcList(rest.calc)];
-  return { ...slide, ...rest, type, calc: calc.filter((c, i) => calc.findIndex((o) => o.text === c.text && o.expr === c.expr) === i), refs: usedRefs(slide, strings(rest.refs), sources, lang) };
+  const same = (a) => (b) => a.text === b.text && a.expr === b.expr;
+  const kept = calc.filter((c, i) => calc.findIndex(same(c)) === i).map((c) => {
+    const { labels } = calc.findLast((o) => same(c)(o) && o.labels) || {};
+    return labels ? { ...c, labels } : c;
+  });
+  return { ...slide, ...rest, type, calc: kept, refs: usedRefs(slide, strings(rest.refs), sources, lang) };
 }
 
 /** Vale o que o corpo diz ter usado; da história fica só o trecho que traz um número do título ausente dos demais. */
@@ -939,6 +958,8 @@ Atenda ao pedido e só a ele; mantenha o resto. Aqui, e só aqui, você pode mud
     // A figura escolhida fica, salvo se a resposta trouxer outra. Com outra quantidade de ideias, os desenhos já não casam.
     const size = (s) => list(s.blocks || s.steps || s.bullets || s.columns).length;
     const { icons, ...kept } = slide.visual;
+    // A conta marcada só continua se o slide ainda tiver uma conta para mostrar.
+    if (kept.form === 'conta' && !slideCalc(revised, deck.lang)) { delete kept.form; delete kept.own; }
     const merged = { ...(size(slide) === size(revised) ? icons : {}), ...revised.visual?.icons };
     const visual = { ...kept, ...revised.visual, ...(Object.keys(merged).length ? { icons: merged } : {}) };
     if (Object.keys(visual).length) revised.visual = visual;

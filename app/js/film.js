@@ -219,8 +219,8 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
     const keepsBody = visual || ['cover', 'closing', 'credits', 'section'].includes(scene.type) || total <= 26;
     if (cut === 'trailer') {
       // Trailer: o título e a prova dele. O resto fica para o filme completo.
-      const proof = beats.find((b) => b.kind === 'chart') || beats.find((b) => b.kind !== 'title' && b.kind !== 'source');
-      const figure = (scene.form || scene.type === 'comparison') && total <= 34; // meia comparação não compara
+      const proof = (scene.form === 'conta' && beats.findLast((b) => b.group !== undefined)) || beats.find((b) => b.kind === 'chart') || beats.find((b) => b.kind !== 'title' && b.kind !== 'source');
+      const figure = ((scene.form && scene.form !== 'conta') || scene.type === 'comparison') && total <= 34; // meia comparação não compara
       const keep = figure && scene.type !== 'closing' ? beats : scene.type === 'closing' && total > 45 ? [beats[0], beats.findLast((b) => b.kind !== 'source')] : ['cover', 'closing', 'credits'].includes(scene.type) ? beats : keepsBody && proof ? [beats[0], proof] : beats.slice(0, 1);
       beats = keep.filter((b) => b.kind !== 'source');
     }
@@ -302,6 +302,8 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
       // Número que conta só pode dar lugar à próxima ideia, ou parar, depois de chegar ao valor.
       const counted = lively ? beat.pieces.findLastIndex((p) => p.el.role === 'number') : -1;
       if (counted >= 0) beat.dur = Math.max(beat.dur, counted * 0.07 + COUNT + 0.1);
+      const sum = beat.pieces.find((p) => p.el.step);
+      if (sum) beat.dur = Math.max(beat.dur, stepTime(shot, sum, { lively, still, board }).done + 0.7);
       const chart = beat.pieces.find((p) => p.el.kind === 'chart');
       const others = beat.els.filter((e) => e.kind !== 'shape');
       beat.focus = (chart && chartFocus(chart.el, chart)) || (k === 0 ? ink : boxOf(others.length ? others : beat.els));
@@ -609,6 +611,43 @@ function writtenText(ctx, root, t, at, film) {
   }
 }
 
+// Uma linha da conta: esquerda, sinal, direita, igual e resultado, um texto para cada.
+const SLIDE_IN = 0.6; // segundos que um resultado leva até a linha seguinte
+const partsOf = (root) => root.children.flatMap((p) => (p.tag === 'text' ? [p] : p.children || []));
+
+/** Os resultados de outras linhas que esta usa: [{ from, to }], os textos de onde saem e aonde chegam. */
+function carried(shot, root) {
+  const parts = partsOf(root);
+  return root.el.step.from.flatMap((line, side) => {
+    const source = line === null ? null : shot.beats.find((b) => b.group === line)?.pieces.find((p) => p.el.step);
+    const [from, to] = [source && partsOf(source).at(-1), parts[side * 2]];
+    return from && to ? [{ from, to }] : [];
+  });
+}
+
+/** Quando a linha começa a ser escrita, contando da entrada, e quando termina: só então entra o que a explica. */
+function stepTime(shot, root, { lively, still, board, settled }) {
+  if (settled) return { moves: [], start: 0, done: 0 };
+  const moves = lively && !still ? carried(shot, root) : [];
+  const start = moves.length ? SLIDE_IN : 0;
+  return { moves, start, done: start + (board ? 1 : 0.4) };
+}
+
+/** Linha da conta: a cópia de cada resultado anterior desliza até o novo lugar, e o resto da linha se escreve em volta. */
+function stepText(ctx, shot, root, t, at, film) {
+  const { moves, start } = stepTime(shot, root, film);
+  for (const { from, to } of moves) {
+    // Desce primeiro e só depois corre para o lado: assim não passa por cima da própria linha.
+    const down = inOut(prog(t, at, SLIDE_IN * 0.6));
+    const e = inOut(prog(t, at + SLIDE_IN * 0.3, SLIDE_IN * 0.7));
+    const size = mixN(from.a['font-size'], to.a['font-size'], e);
+    textAt(ctx, { ...to.a, x: mixN(from.a.x, to.a.x, e), y: mixN(from.a.y, to.a.y, down), 'font-size': size, textLength: mixN(from.a.textLength || 0, to.a.textLength || 0, e) }, to.text);
+  }
+  const rest = { ...root, children: partsOf(root).filter((p) => !moves.some((m) => m.to === p)) };
+  if (film.board) writtenText(ctx, rest, t, at + start, film);
+  else risingText(ctx, rest, t, at + start, { mask: false, gap: 0.05, dur: 0.6 });
+}
+
 /** O lápis que acompanha o traço. */
 function drawChalk(ctx, [x, y]) {
   ctx.save();
@@ -795,9 +834,11 @@ function drawShot(ctx, shot, t, film) {
       const back = reading === last ? out3(prog(t, shot.end - 1.3, 0.6)) : 0;
       ctx.globalAlpha *= 1 - beat.dim * down * (1 - back);
     }
+    const sum = beat.pieces.find((p) => p.el.step);
+    const wait = sum ? stepTime(shot, sum, film).done : 0;
     beat.pieces.forEach((root, k) => {
       const { el } = root;
-      const at = beat.at + (beat.kind === 'item' ? k * 0.07 : 0);
+      const at = beat.at + (el.step ? 0 : wait) + (beat.kind === 'item' && !el.step ? k * 0.07 : 0);
       if (el.mask) {
         const gone = prog(t, beats[1].at, 0.3);
         if (gone >= 1) return;
@@ -818,7 +859,8 @@ function drawShot(ctx, shot, t, film) {
           if (el.shape === 'line') piece(ctx, p, e);
           else { ctx.save(); ctx.globalAlpha *= (film.cinema ? e : out3(prog(t, beat.at, 0.4))) * (shot.media && isBleed(el) ? shot.veil.field : 1); piece(ctx, p, 1); ctx.restore(); }
         }
-      } else if ((el.role === 'title' || (shot.scene.type === 'recall' && k !== undefined && beat === beats[1])) && film.board) writtenText(ctx, root, t, at, film);
+      } else if (el.step) stepText(ctx, shot, root, t, at, film);
+      else if ((el.role === 'title' || (shot.scene.type === 'recall' && k !== undefined && beat === beats[1])) && film.board) writtenText(ctx, root, t, at, film);
       else if (el.role === 'title') risingText(ctx, root, t, at, { gap: 0.12, dur: shot.scene.type === 'cover' ? 1.1 : 0.8 });
       else if (el.role === 'number') risingText(ctx, root, t, at, { dur: 0.7, count: film.lively && !film.settled ? COUNT : 0 });
       else risingText(ctx, root, t, at, { mask: false, gap: 0.05, dur: 0.6 });
