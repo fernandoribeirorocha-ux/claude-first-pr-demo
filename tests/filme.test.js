@@ -439,3 +439,23 @@ test('número dentro da parte que baixou no empilhado continua legível em todo 
     assert.ok(contrast(readable(under, theme.colors.ink), under) >= 4.5, `${id} ${color}`);
   }
 });
+
+test('filme inteiro com Modo aula: todo foco é finito e nenhum instante falha ao desenhar', async (t) => {
+  const table = [{ id: 'A1', name: 'm.xlsx', kind: 'xlsx', lang: 'pt-BR', warnings: [], blocks: [{ id: 'A1.b1', type: 'table', loc: 'x', table: { name: 'T', columns: [{ name: 'Mês', type: 'text' }, { name: 'Previsto', type: 'number' }, { name: 'Realizado', type: 'number' }], rows: cells([['Jan', 100, 90], ['Fev', 110, 95], ['Mar', 120, 130], ['Abr', 125, 150]]) } }] }];
+  const chart = (kind, highlight) => ({ type: 'chart', title: `Gráfico ${kind}`, chart: { kind, tableRef: 'A1.b1', category: 'Mês', series: ['Previsto', 'Realizado'], highlight } });
+  const lesson = { ...deck, slides: [{ type: 'cover', title: 'Teste' }, chart('stacked', 'Realizado'), chart('line', 'Realizado'), chart('column', 'Abr'), chart('line', undefined)].map((s, i) => ({ id: `s${i}`, refs: ['A1.b1'], notes: '', ...s })) };
+  const finite = (name) => (...args) => { if (!args.every(Number.isFinite)) throw new Error(`${name}: ${args}`); return { addColorStop() {} }; };
+  const ctx = new Proxy({ canvas: { width: 1280, height: 720 }, measureText: (t) => ({ width: t.length * 9 }), createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), createLinearGradient: finite('linear'), createRadialGradient: finite('radial'), createPattern: () => ({ setTransform() {} }), getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) }, {
+    get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true; },
+  });
+  globalThis.document = { createElement: () => { const c = { width: 1, height: 1 }; c.getContext = () => ctx; return c; } };
+  globalThis.Path2D ||= class {};
+  globalThis.DOMMatrix ||= class { translate() { return this; } };
+  t.after(() => { delete globalThis.document; delete globalThis.Path2D; delete globalThis.DOMMatrix; });
+  for (const style of ['cinema', 'quadro', 'lousa', 'sobrio']) for (const still of [false, true]) for (const cut of ['completo', 'trailer']) {
+    const film = await prepareFilm(lesson, table, options, { style, cut, still, lesson: true });
+    const where = `${style}/${cut}/${still}`;
+    for (const shot of film.shots) for (const beat of shot.beats) assert.ok([beat.focus.x, beat.focus.y, beat.focus.w, beat.focus.h].every(Number.isFinite), `${where}: ${beat.kind}/${beat.phase}`);
+    for (let at = 0; at < film.duration; at += 0.2) assert.doesNotThrow(() => film.draw(ctx, at), `${where} em ${at.toFixed(1)} s`);
+  }
+});

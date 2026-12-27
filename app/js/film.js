@@ -316,7 +316,9 @@ export async function prepareFilm(deck, sources, options, { style = 'cinema', cu
         beat.dur = beat.phase === 'frame' ? Math.max(2.4, read(wordsIn(shot.line || ''))) : beat.phase === 'data' ? 1.8 : 1.3;
         beat.lead.phases[beat.phase] = beat.at;
         if (beat === beat.lead) beat.phases.frame = beat.at;
-        beat.focus = (k && chartFocus(beat.lead.pieces.find((p) => p.el.kind === 'chart').el, beat.lead.pieces.find((p) => p.el.kind === 'chart'))) || beat.focus;
+        // Destaque que é uma série inteira não tem ponto para mirar: vale a caixa do gráfico, a da primeira fase.
+        const drawn = beat.lead.pieces.find((p) => p.el.kind === 'chart');
+        if (beat !== beat.lead) beat.focus = chartFocus(drawn.el, drawn) || beat.lead.focus;
       }
       if (!beat.phase || beat.last) cues.push({ t: beat.at, type: beat.kind === 'title' ? (scene.type === 'cover' ? 'opening' : 'title') : beat.kind, strong: beat.kind === 'chart' });
       const quiet = beat.kind === 'source' ? 0.3 : beat.kind === 'chart' ? (cut === 'trailer' ? 2.8 : 3.4) : beat.kind === 'table' ? Math.min(9, 2.2 + beat.words * 0.12) : shot.brief && k ? Math.max(k === beats.length - 1 ? 1.4 : 0.9, read(beat.words, true) - 0.5) : Math.max(1.4, read(beat.words, cut === 'trailer'));
