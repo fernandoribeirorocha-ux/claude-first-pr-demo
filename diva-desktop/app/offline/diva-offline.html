@@ -2191,8 +2191,16 @@ document.addEventListener("play", e => { if (e.target && e.target.closest && e.t
 const GRAV = new Audio();
 /* Têm gravação de estúdio: os 12 casos de estudo e os 26 casos clássicos da biblioteca (BC-..). */
 function temGrav(c) { return !!(c && (c.leituras || /^BC-\d/.test(c.num || ""))); }
-function pararGrav() { if (!GRAV.paused) GRAV.pause(); }
+function pararGrav() { GRAV.seq = null; if (!GRAV.paused) GRAV.pause(); }
+function listaGrav(c) { const b = "audio/" + c.id; const l = [b + "-historia.mp3"]; if (!c.id.startsWith("au-")) l.push(b + "-fala.mp3"); if (c.leituras) l.push(b + ".mp3"); return l; }
+function tocarSequencia(l) {
+  try { pararTTS(); } catch (x) {}
+  document.querySelectorAll(".grav-caso audio").forEach(a => a.pause());
+  GRAV.seq = l.slice(1); GRAV.src = l[0]; GRAV.play().catch(() => {});
+}
+GRAV.addEventListener("ended", () => { if (GRAV.seq && GRAV.seq.length) { GRAV.src = GRAV.seq.shift(); GRAV.play().catch(() => {}); } else GRAV.seq = null; });
 function tocarGrav(src) {
+  GRAV.seq = null;
   if (GRAV.getAttribute("src") === src && !GRAV.paused) return GRAV.pause();
   try { pararTTS(); } catch (x) {}
   document.querySelectorAll(".grav-caso audio").forEach(a => a.pause());
@@ -4696,6 +4704,8 @@ function injetarOuvir(raiz) {
   if (TTS.alvo && !TTS.alvo.isConnected) TTS.alvo = null;
 }
 function ouvirTela() {
+  /* Ficha de caso com gravação de estúdio: toca a história, a fala e as leituras em sequência. */
+  if (S.view === "biblioteca" && S.bib.aberto) { const c = BIB.find(x => x.id === S.bib.aberto); if (temGrav(c)) return tocarSequencia(listaGrav(c)); }
   const v = $("#v-" + S.view);
   if (S.view === "escutar" && S.esc.resultado && !S.esc.editando) return tocar(itensEscutas(S.esc.resultado), "As escutas e a conclusão");
   if (S.view === "mesa" && (S.mesas[S.mesa.key] || []).length) return tocar(itensMesa(S.mesas[S.mesa.key]), "A conversa da mesa");
@@ -9685,7 +9695,7 @@ const A = {
     tocar([{ texto: textoLegivel(el), alvo: el, n: nDe(el) }], rotuloDe(el), el);
   },
   "ouvir-sel"() { $("#sel-ouvir").hidden = true; tocar([{ texto: TTS.sel }], "Trecho selecionado"); },
-  "ouvir-tela"() { if (TTS.estado === "tocando" && TTS.rot !== "Trecho selecionado") return pausarTTS(); if (TTS.estado === "pausado") return retomarTTS(); ouvirTela(); },
+  "ouvir-tela"() { if (GRAV.seq) { if (!GRAV.paused) return GRAV.pause(); if (!GRAV.ended) return void GRAV.play().catch(() => {}); } if (TTS.estado === "tocando" && TTS.rot !== "Trecho selecionado") return pausarTTS(); if (TTS.estado === "pausado") return retomarTTS(); ouvirTela(); },
   "ouvir-escutas"() { if (S.esc.resultado) tocar(itensEscutas(S.esc.resultado), "As escutas e a conclusão"); },
   "tts-toggle"() { TTS.estado === "tocando" ? pausarTTS() : retomarTTS(); },
   "tts-ant"() { pularTTS(-1); },
