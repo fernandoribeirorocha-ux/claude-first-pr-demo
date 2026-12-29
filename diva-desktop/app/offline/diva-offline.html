@@ -130,6 +130,8 @@ details.dobra .dentro{padding:0 14px 14px;display:grid;gap:12px}
 .leit b{color:var(--c);font-weight:600}.leit small{color:var(--muted);font-weight:400}
 .leit p{margin:0;max-width:68ch}
 .grav-caso{display:grid;gap:6px}.grav-caso audio{width:100%}
+.tocando-grav{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:4px;border-radius:var(--r)}
+.ouvir-tela.ativo{box-shadow:0 0 0 2px var(--accent)}
 .ficha-tab{display:grid;gap:8px;margin:0}
 .ficha-tab div{display:grid;grid-template-columns:130px 1fr;gap:10px;font-size:.95rem}
 @media (max-width:520px){.ficha-tab div{grid-template-columns:1fr;gap:0}}
@@ -2198,6 +2200,17 @@ function tocarSequencia(l) {
   document.querySelectorAll(".grav-caso audio").forEach(a => a.pause());
   GRAV.seq = l.slice(1); GRAV.src = l[0]; GRAV.play().catch(() => {});
 }
+/* Destaca o painel cuja gravação está tocando e marca o botão do topo. */
+function marcarGrav() {
+  document.querySelectorAll(".tocando-grav").forEach(x => x.classList.remove("tocando-grav"));
+  const tocando = !GRAV.paused && !GRAV.ended, src = GRAV.getAttribute("src") || "";
+  const bt = document.getElementById("ouvir-tela"); if (bt) bt.classList.toggle("ativo", tocando && !!GRAV.seq);
+  if (!tocando || !src) return;
+  let el = [...document.querySelectorAll("[data-grav]")].find(x => x.dataset.grav === src);
+  if (!el) { const a = [...document.querySelectorAll(".grav-caso audio")].find(x => x.getAttribute("src") === src); el = a && a.closest(".panel"); }
+  if (el) el.classList.add("tocando-grav");
+}
+["play", "pause", "ended", "emptied"].forEach(ev => GRAV.addEventListener(ev, marcarGrav));
 GRAV.addEventListener("ended", () => { if (GRAV.seq && GRAV.seq.length) { GRAV.src = GRAV.seq.shift(); GRAV.play().catch(() => {}); } else GRAV.seq = null; });
 function tocarGrav(src) {
   GRAV.seq = null;
@@ -4702,6 +4715,7 @@ function injetarOuvir(raiz) {
     if (cab) { b.classList.add("inline"); cab.appendChild(b); } else { el.prepend(b); el.classList.add("com-ouvir"); }
   });
   if (TTS.alvo && !TTS.alvo.isConnected) TTS.alvo = null;
+  try { marcarGrav(); } catch (x) {}
 }
 function ouvirTela() {
   /* Ficha de caso com gravação de estúdio: toca a história, a fala e as leituras em sequência. */
