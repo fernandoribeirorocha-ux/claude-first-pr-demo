@@ -8,7 +8,7 @@ app.whenReady().then(async () => {
   let w; while (!(w = BrowserWindow.getAllWindows()[0])) await espera(50);
   const js = c => w.webContents.executeJavaScript(c);
   await espera(2500); await js("document.getElementById('offline').click()"); await espera(4000);
-  const ids = await js("BIB.filter(c => c.leituras).map(c => c.id)");
+  const ids = await js("BIB.map(c => c.id)");
   for (const id of ids) {
     await js(`S.bib.aberto='${id}'; render(); 1`); await espera(400);
     const r = [];

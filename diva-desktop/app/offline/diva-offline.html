@@ -2189,6 +2189,8 @@ function leiturasEstudoHtml(c) {
 document.addEventListener("play", e => { if (e.target && e.target.closest && e.target.closest(".grav-caso")) { try { pararTTS(); } catch (x) {} pararGrav(); } }, true);
 /* Um só tocador para as gravações da história e da fala: o segundo clique no mesmo painel pausa. */
 const GRAV = new Audio();
+/* Têm gravação de estúdio: os 12 casos de estudo e os 26 casos clássicos da biblioteca (BC-..). */
+function temGrav(c) { return !!(c && (c.leituras || /^BC-\d/.test(c.num || ""))); }
 function pararGrav() { if (!GRAV.paused) GRAV.pause(); }
 function tocarGrav(src) {
   if (GRAV.getAttribute("src") === src && !GRAV.paused) return GRAV.pause();
@@ -2208,13 +2210,13 @@ function renderBibDet(c) {
           <h2>${esc(c.titulo)}</h2>
           <p><span class="esc">${esc(c.autores)}</span>${c.ano ? " · " + c.ano : ""} · ${esc(c.tema)}</p>
         </div>
-        <div class="panel stack"${c.leituras ? ` data-grav="audio/${esc(c.id)}-historia.mp3"` : ""}>
+        <div class="panel stack"${temGrav(c) ? ` data-grav="audio/${esc(c.id)}-historia.mp3"` : ""}>
           <span class="label">A história</span>
           <p style="font-size:1.08rem;max-width:65ch">${esc(c.resumo)}</p>
           ${c.fatos.length ? `<span class="label">Fatos-chave</span>
           <ul class="fatos">${c.fatos.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}
         </div>
-        <div class="panel stack"${c.leituras ? ` data-grav="audio/${esc(c.id)}-${c.id.startsWith("au-") ? "historia" : "fala"}.mp3"` : ""}>
+        <div class="panel stack"${temGrav(c) ? ` data-grav="audio/${esc(c.id)}-${c.id.startsWith("au-") ? "historia" : "fala"}.mp3"` : ""}>
           <div class="panel-head" style="margin:0"><span class="label">${esc(c.falaRot || "A fala para estudo")}</span></div>
           <p class="fala">${esc(c.fala)}</p>
           <p class="reconst">${c.escola === "treino" ? "Caso fictício escrito para estudo. Não retrata nenhuma pessoa real." : "Reconstrução didática feita a partir do caso publicado. Não é transcrição do original."}</p>
