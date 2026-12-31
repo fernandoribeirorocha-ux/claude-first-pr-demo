@@ -443,6 +443,7 @@ body.com-player main{padding-bottom:150px}
 .fig-faixa.cena{flex-direction:column;align-items:stretch;gap:6px}
 .fig.tem3d{width:100%;max-width:580px;height:auto;aspect-ratio:16/9;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--sunk);justify-self:center;align-self:center}
 .fig.tem3d svg{display:none}
+.fig.com-cine{position:relative}.fig.com-cine video.cine{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;transition:opacity .35s}.fig.com-cine video.cine.troca{opacity:.15}.fig.com-cine canvas,.fig.com-cine svg{visibility:hidden}
 .fig3-cv{width:100%;height:100%;display:block}
 .fig-faixa.cena .fig-lado{display:flex;gap:12px;justify-content:space-between;align-items:baseline;flex-wrap:wrap}
 @media (max-width:640px){.fig.tem3d{width:100%;height:auto;aspect-ratio:2/1}}
@@ -11035,6 +11036,22 @@ function figVoz(u, it) {
   u.addEventListener("end", para); u.addEventListener("error", para);
 }
 playerUI = (f => function () { const r = f.apply(this, arguments); figAtualizar(); return r; })(playerUI);
+/* Paciente de cinema: vídeos curtos de uma personagem animada, um por emoção, em ciclo de ida e volta durante a sessão.
+   Emoções sem vídeo próprio usam a mais próxima; se o vídeo não carregar, volta o paciente 3D. */
+const CINE = { on: true, atual: "", arq: { neutro: "neutro", alegria: "neutro", desconfianca: "vergonha", tristeza: "tristeza", choro: "tristeza", apatia: "tristeza", ansiedade: "ansiedade", raiva: "ansiedade", vergonha: "vergonha" } };
+function cineAtualizar() {
+  const el = document.getElementById("fig-pac"); if (!el || !CINE.on || !FIG.on) return;
+  let v = el.querySelector("video.cine");
+  if (!v) {
+    v = document.createElement("video"); v.className = "cine"; v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute("aria-hidden", "true");
+    v.onerror = () => { CINE.on = false; v.remove(); el.classList.remove("com-cine"); };
+    el.prepend(v); el.classList.add("com-cine", "tem3d"); el.closest(".fig-faixa")?.classList.add("cena"); CINE.atual = "";
+  }
+  const nome = CINE.arq[el.dataset.emo] || "neutro";
+  if (nome !== CINE.atual) { CINE.atual = nome; v.classList.add("troca"); setTimeout(() => { v.src = "cinema/paciente-" + nome + ".mp4"; v.play().catch(() => {}); v.classList.remove("troca"); }, CINE.atual && v.src ? 180 : 0); }
+  if (figReduz()) { if (!v.paused) v.pause(); } else if (v.paused && v.src) v.play().catch(() => {});
+}
+figAtualizar = (f => function () { const r = f.apply(this, arguments); try { cineAtualizar(); } catch (e) {} return r; })(figAtualizar);
 setInterval(figAtualizar, 400);
 document.addEventListener("input", e => { if (e.target && e.target.id === "sim-texto") { FIG.dig = Date.now(); figAtualizar(); } });
 Object.assign(A, { "fig-liga"() { FIG.on = !FIG.on; if (F3.cv) F3.cv.remove(); try { localStorage.setItem("diva-figura", FIG.on ? "1" : "0"); } catch (e) {} render(); figAtualizar(); } });
