@@ -5,7 +5,7 @@ const { app, BrowserWindow, Menu, shell, ipcMain, session, dialog } = require("e
 const path = require("path");
 const fs = require("fs");
 
-const URL_COMPLETO = "https://claude.ai/artifact/FbGN3vidKQbuWVz8siAjNA";
+const URL_COMPLETO = process.env.DIVA_URL_COMPLETO || "https://claude.ai/artifact/FbGN3vidKQbuWVz8siAjNA"; // a variável serve só aos testes
 const URL_APRESENTACAO = "https://claude.ai/artifact/MbBtAkDFchSNzptcqEcttC";
 const ARQ_INICIO = path.join(__dirname, "inicio.html");
 const ARQ_OFFLINE = path.join(__dirname, "offline", "diva-offline.html");
@@ -32,9 +32,29 @@ let janela = null;
 function abrir(modo) {
   if (!janela) return;
   if (modo === "completo" || modo === "offline") gravarPref({ ultimoModo: modo });
-  if (modo === "completo") janela.loadURL(URL_COMPLETO);
+  if (modo === "completo") { janela.loadURL(URL_COMPLETO); vigiarVerificacao(); }
   else if (modo === "offline") janela.loadFile(ARQ_OFFLINE);
   else janela.loadFile(ARQ_INICIO);
+}
+
+// A verificação de segurança do claude.ai (Cloudflare) às vezes fica presa em ciclo dentro de apps.
+// Se depois de 20 s a página ainda estiver nela, o Divã completo abre no navegador do sistema e o app passa ao modo offline.
+let vigia = null;
+const naVerificacao = () => {
+  if (!janela) return false;
+  const t = janela.webContents.getTitle() || "", u = janela.webContents.getURL() || "";
+  return /um momento|just a moment|verifica|attention required|checking your browser/i.test(t) || /cdn-cgi\/challenge|__cf_chl/.test(u);
+};
+function vigiarVerificacao() {
+  clearTimeout(vigia); const inicio = Date.now();
+  const checar = () => {
+    if (!janela || !String(janela.webContents.getURL()).startsWith(new URL(URL_COMPLETO).origin)) return;
+    if (!naVerificacao()) { if (Date.now() - inicio < 8000) vigia = setTimeout(checar, 2000); return; }
+    if (Date.now() - inicio < 20000) { vigia = setTimeout(checar, 2000); return; }
+    shell.openExternal(URL_COMPLETO); gravarPref({ ultimoModo: "offline" }); janela.loadFile(ARQ_OFFLINE);
+    dialog.showMessageBox(janela, { type: "info", title: "Divã completo no navegador", message: "A verificação de segurança do claude.ai travou dentro do app.", detail: "Abri o Divã completo (com IA) no seu navegador, onde ela passa sozinha. Aqui no app ficou o modo offline, com a paciente de cinema e as gravações. Para tentar de novo dentro do app: menu Divã → Divã completo (Cmd + 1).", buttons: ["Entendi"] });
+  };
+  vigia = setTimeout(checar, 4000);
 }
 
 function criarJanela() {
