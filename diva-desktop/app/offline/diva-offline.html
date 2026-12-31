@@ -11041,7 +11041,7 @@ function figVoz(u, it) {
 playerUI = (f => function () { const r = f.apply(this, arguments); figAtualizar(); return r; })(playerUI);
 /* Paciente de cinema: vídeos curtos de uma personagem animada, um por emoção, em ciclo de ida e volta durante a sessão.
    Emoções sem vídeo próprio usam a mais próxima; se o vídeo não carregar, volta o paciente 3D. */
-const CINE = { on: true, atual: "", arq: { neutro: "neutro", alegria: "neutro", desconfianca: "vergonha", tristeza: "tristeza", choro: "tristeza", apatia: "tristeza", ansiedade: "ansiedade", raiva: "ansiedade", vergonha: "vergonha" } };
+const CINE = { on: true, atual: "", arq: { neutro: "neutro", alegria: "alegria", desconfianca: "desconfianca", tristeza: "tristeza", choro: "choro", apatia: "apatia", ansiedade: "ansiedade", raiva: "raiva", vergonha: "vergonha" } };
 function cineAtualizar() {
   const el = document.getElementById("fig-pac"); if (!el || !CINE.on || !FIG.on) return;
   let v = el.querySelector("video.cine");
@@ -11052,7 +11052,7 @@ function cineAtualizar() {
   }
   /* Falando: toca o vídeo dela falando só enquanto a voz realmente soa (DIVA_SOANDO vem da camada de voz; sem ela, vale o estado). */
   const soa = window.DIVA_SOANDO === undefined ? true : !!window.DIVA_SOANDO;
-  const nome = el.dataset.estado === "falando" && soa ? "falando" : (CINE.arq[el.dataset.emo] || "neutro");
+  const base = CINE.arq[el.dataset.emo] || "neutro", nome = el.dataset.estado === "falando" && soa ? "falando-" + base : base;
   if (nome !== CINE.atual) { CINE.atual = nome; v.classList.add("troca"); setTimeout(() => { v.src = "cinema/paciente-" + nome + ".mp4"; v.play().catch(() => {}); v.classList.remove("troca"); }, CINE.atual && v.src ? 180 : 0); }
   if (figReduz()) { if (!v.paused) v.pause(); } else if (v.paused && v.src) v.play().catch(() => {});
 }

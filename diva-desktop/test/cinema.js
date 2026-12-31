@@ -16,7 +16,7 @@ app.whenReady().then(async () => { try {
   await js("document.getElementById('fig-pac').scrollIntoView({block:'center'}); 1"); await espera(800);
   const st = () => js("(()=>{const v=document.querySelector('#fig-pac video.cine');return v?(v.getAttribute('src')||'').split('/').pop()+' tocando='+!v.paused+' pronto='+v.readyState:'sem video'})()");
   console.log("inicio:", await st());
-  for (const e of ["tristeza", "ansiedade", "vergonha", "choro", "alegria"]) {
+  for (const e of ["tristeza", "ansiedade", "vergonha", "choro", "alegria", "raiva", "desconfianca", "apatia"]) {
     await js(`figEmoDe = () => '${e}'; S.sim.iniciada = true; S.sim.turnos = [{quem:'paciente', texto:'x'}]; figAtualizar(); 1`); await espera(900);
     console.log(e + ":", await st());
     if (e === "tristeza" && process.env.FOTO) fs.writeFileSync(process.env.FOTO, (await w.webContents.capturePage()).toPNG());
