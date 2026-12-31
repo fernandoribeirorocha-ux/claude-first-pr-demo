@@ -4544,7 +4544,7 @@ if (window.divaVoz) (() => {
 if (!window.divaVoz && window.claude && typeof window.claude.use === "function" && typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined") (() => {
   const nativo = window.speechSynthesis, NativaU = window.SpeechSynthesisUtterance;
   /* Voz por personagem: mulher adulta (Luciana Cadar), homem, menino, menina, adolescente e senhora; o narrador fica com a Luciana. */
-  const VOZ_PERS = { homem: "fjYrCoyeYNBCYTQF6ax2", menino: "HReOQZPV9tH5iTEnSbGo", menina: "lWq4KDY8znfkV0DrK8Vb", adolescente: "O4zHchxaTYyyLhoM3tNt", idosa: "tafm7ExcoJRarAhYvRDv" };
+  const VOZ_PERS = { homem: "nu6uebl5s1lI4ALCM2AI", menino: "8ydzsJeYlXGq5mRMX93B", menina: "lWq4KDY8znfkV0DrK8Vb", adolescente: "8ydzsJeYlXGq5mRMX93B", idosa: "woJb39z6DzSDNXoKKEnJ" };
   const VOZ_EL = "fUAUU80st9SqdYx319Zk", EL_MAX = 900, ELEVEN = { name: "Luciana Cadar · ElevenLabs natural", lang: "pt-BR", voiceURI: "eleven:luciana", localService: false, default: false, _eleven: true };
   const VOZES = [["airy", "Airy"], ["buttery", "Buttery"], ["rounded", "Rounded"], ["glassy", "Glassy"]]
     .map(([id, n]) => ({ name: "Claude natural · " + n, lang: "pt-BR", voiceURI: "claude:" + id, localService: false, default: false, _claude: id }));
