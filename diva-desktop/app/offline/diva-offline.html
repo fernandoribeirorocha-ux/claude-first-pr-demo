@@ -4523,6 +4523,55 @@ if (window.divaVoz) (() => {
   window.DIVA_VOZ_MAC = true;
   divaVoz.lista().then(l => { vozes = (l || []).map(v => ({ name: v.name, lang: v.lang, voiceURI: v.name, localService: true, default: false })); ev.dispatchEvent(new Event("voiceschanged")); }).catch(() => {});
 })();
+/* Divã publicado no Claude: a leitura usa as vozes naturais do Claude (capacidade tts), em português do Brasil.
+   Fora do Claude, no app de computador ou para quem não tem acesso, nada muda: segue a voz do navegador. */
+if (!window.divaVoz && window.claude && typeof window.claude.use === "function" && typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined") (() => {
+  const nativo = window.speechSynthesis, NativaU = window.SpeechSynthesisUtterance;
+  const VOZES = [["airy", "Airy"], ["buttery", "Buttery"], ["rounded", "Rounded"], ["glassy", "Glassy"]]
+    .map(([id, n]) => ({ name: "Claude natural · " + n, lang: "pt-BR", voiceURI: "claude:" + id, localService: false, default: false, _claude: id }));
+  let T = null, fila = [], atual = null;
+  const ev = new EventTarget();
+  try { nativo.addEventListener("voiceschanged", () => ev.dispatchEvent(new Event("voiceschanged"))); } catch (x) {}
+  const disparar = (u, tipo, extra) => { const e = Object.assign(new Event(tipo), extra || {}); try { if (typeof u["on" + tipo] === "function") u["on" + tipo](e); } catch (x) {} try { u.dispatchEvent(e); } catch (x) {} };
+  /* Fala pela voz do navegador, repassando os eventos para a fala original (a figura do paciente usa "boundary"). */
+  function falarNativo(u) {
+    const n = new NativaU(u.text); n.lang = u.lang || "pt-BR"; n.rate = u.rate; n.pitch = u.pitch; n.volume = u.volume;
+    if (u.voice && !u.voice._claude) n.voice = u.voice;
+    ["start", "end", "error", "boundary", "pause", "resume"].forEach(t => n.addEventListener(t, e => disparar(u, t, { error: e.error, charIndex: e.charIndex, name: e.name })));
+    nativo.speak(n);
+  }
+  async function proxima() {
+    const u = fila.shift(); if (!u) { atual = null; return; }
+    atual = u; disparar(u, "start");
+    const rate = Math.min(1.5, Math.max(0.7, (Number(u.rate) || 1.25) / 1.25));
+    let ok = false, erro = "";
+    try { await T.speak(u.text, { voice: (u.voice && u.voice._claude) || "airy", rate, language: "pt-BR" }); ok = true; } catch (e) { erro = (e && e.code) || "erro"; }
+    if (atual !== u) return;
+    atual = null;
+    if (ok) { disparar(u, "end"); return proxima(); }
+    if (erro === "not_granted") { T = null; ev.dispatchEvent(new Event("voiceschanged")); }
+    if (erro === "viewer_stopped") { disparar(u, "error", { error: "interrupted" }); fila = []; return; }
+    falarNativo(u); fila.forEach(falarNativo); fila = [];
+  }
+  const S = {
+    get speaking() { return !!atual || nativo.speaking; }, get pending() { return fila.length > 0 || nativo.pending; }, get paused() { return nativo.paused; },
+    getVoices() { const n = nativo.getVoices(); return T ? [...VOZES, ...n] : n; },
+    speak(u) { if (T && (!u.voice || u.voice._claude)) { fila.push(u); if (!atual) proxima(); } else falarNativo(u); },
+    cancel() { const a = atual; fila = []; atual = null; if (a) { try { T && T.stop(); } catch (x) {} disparar(a, "error", { error: "interrupted" }); } nativo.cancel(); },
+    pause() { if (atual) this.cancel(); else nativo.pause(); }, resume() { nativo.resume(); },
+    addEventListener: (t, f) => ev.addEventListener(t, f), removeEventListener: (t, f) => ev.removeEventListener(t, f)
+  };
+  class Fala extends EventTarget { constructor(t) { super(); this.text = String(t || ""); this.lang = "pt-BR"; this.voice = null; this.rate = 1; this.pitch = 1; this.volume = 1; } }
+  Object.defineProperty(window, "speechSynthesis", { configurable: true, get: () => S });
+  window.SpeechSynthesisUtterance = Fala;
+  window.claude.use("tts").then(t => {
+    if (!t) return;
+    T = t; window.DIVA_VOZ_CLAUDE = true;
+    /* Na primeira vez, troca a voz salva (do navegador) pela voz natural do Claude. */
+    try { if (!TTS.pref.claude1) { TTS.pref.voz = ""; TTS.pref.claude1 = true; salvarPrefVoz(); } } catch (x) {}
+    ev.dispatchEvent(new Event("voiceschanged"));
+  }).catch(() => {});
+})();
 const TTS = { ok: typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined", fila: [], i: 0, estado: "parado", alvo: null, rot: "", tok: 0, sel: "" };
 const PREF_VOZ = "cinco-escutas:voz";
 TTS.pref = (() => { try { return { rate: 1.25, voz: "", auto: false, ...JSON.parse(localStorage.getItem(PREF_VOZ) || "{}") }; } catch (e) { return { rate: 1.25, voz: "", auto: false }; } })();
@@ -4569,7 +4618,7 @@ const ICO = {
 /* Qualidade da voz: neurais do Edge ("Online (Natural)") > Google > demais (Daniel e Maria são sintéticas antigas). */
 function notaVoz(v) {
   const n = v.name || "";
-  return (/natural|neural|online/i.test(n) ? 300 : /google/i.test(n) ? 200 : /premium/i.test(n) ? 170 : /enhanced|aprimorad|melhorad|siri/i.test(n) ? 150 : 0) + (/br/i.test(v.lang) ? 50 : 0) + (/francisca/i.test(n) ? 15 : /thalita|antonio|luciana|felipe|camila|vit[oó]ria/i.test(n) ? 10 : 0);
+  return (/natural|neural|online/i.test(n) ? 300 : /google/i.test(n) ? 200 : /premium/i.test(n) ? 170 : /enhanced|aprimorad|melhorad|siri/i.test(n) ? 150 : 0) + (/br/i.test(v.lang) ? 50 : 0) + (/^Claude natural/.test(n) ? 25 : /francisca/i.test(n) ? 15 : /thalita|antonio|luciana|felipe|camila|vit[oó]ria/i.test(n) ? 10 : 0);
 }
 const vozBoa = v => !!v && notaVoz(v) >= 150;
 const familiaVoz = v => !v ? 0 : /natural|neural|online/i.test(v.name) ? 2 : /google/i.test(v.name) ? 1 : 0;
