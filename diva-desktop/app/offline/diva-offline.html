@@ -4543,6 +4543,8 @@ if (window.divaVoz) (() => {
    Fora do Claude e no app de computador nada muda: segue a voz do sistema. */
 if (!window.divaVoz && window.claude && typeof window.claude.use === "function" && typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined") (() => {
   const nativo = window.speechSynthesis, NativaU = window.SpeechSynthesisUtterance;
+  /* Voz por personagem: mulher adulta (Luciana Cadar), homem, menino, menina, adolescente e senhora; o narrador fica com a Luciana. */
+  const VOZ_PERS = { homem: "fjYrCoyeYNBCYTQF6ax2", menino: "HReOQZPV9tH5iTEnSbGo", menina: "lWq4KDY8znfkV0DrK8Vb", adolescente: "O4zHchxaTYyyLhoM3tNt", idosa: "tafm7ExcoJRarAhYvRDv" };
   const VOZ_EL = "fUAUU80st9SqdYx319Zk", EL_MAX = 900, ELEVEN = { name: "Luciana Cadar · ElevenLabs natural", lang: "pt-BR", voiceURI: "eleven:luciana", localService: false, default: false, _eleven: true };
   const VOZES = [["airy", "Airy"], ["buttery", "Buttery"], ["rounded", "Rounded"], ["glassy", "Glassy"]]
     .map(([id, n]) => ({ name: "Claude natural · " + n, lang: "pt-BR", voiceURI: "claude:" + id, localService: false, default: false, _claude: id }));
@@ -4555,11 +4557,11 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
   const disparar = (u, tipo, extra) => { const e = Object.assign(new Event(tipo), extra || {}); try { if (typeof u["on" + tipo] === "function") u["on" + tipo](e); } catch (x) {} try { u.dispatchEvent(e); } catch (x) {} };
   const lerJSON = r => { let p = r && (r.payload !== undefined ? r.payload : r); if (p && p.content && Array.isArray(p.content)) p = (p.content.find(c => c.type === "text") || {}).text; if (typeof p === "string") { try { p = JSON.parse(p); } catch (x) { p = {}; } } return p || {}; };
   /* Gera (ou reaproveita) o áudio da frase no ElevenLabs e devolve o endereço do MP3. */
-  function gerarEleven(txt, emo) {
-    const tag = EL_TOM[emo] || "", chave = tag + txt;
+  function gerarEleven(txt, emo, pers) {
+    const tag = EL_TOM[emo] || "", voz = VOZ_PERS[pers] || VOZ_EL, chave = voz + tag + txt;
     if (urls.has(chave)) return urls.get(chave);
     const p = (async () => {
-      const g = lerJSON(await M.callTool("ElevenLabs", "creative_generate_speech", Object.assign({ prompt: (tag ? tag + " " : "") + txt, voice_id: VOZ_EL, model_id: "eleven_v4", generations_count: 1 }, fluxo ? { flow_id: fluxo } : {})));
+      const g = lerJSON(await M.callTool("ElevenLabs", "creative_generate_speech", Object.assign({ prompt: (tag ? tag + " " : "") + txt, voice_id: voz, model_id: "eleven_v4", generations_count: 1 }, fluxo ? { flow_id: fluxo } : {})));
       if (g.flow_id && g.flow_id !== fluxo) { fluxo = g.flow_id; try { localStorage.setItem("diva-el-fluxo", fluxo); } catch (x) {} }
       const ses = g.session_ids || (g.results || []).map(x => x.session_id).filter(Boolean), t0 = Date.now();
       if (!ses.length) throw new Error("sem sessão");
@@ -4599,9 +4601,9 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
     const u = fila.shift(); if (!u) { atual = null; return; }
     atual = u; disparar(u, "start");
     /* Adianta a geração da próxima frase enquanto esta toca. */
-    if (fila[0] && usaEleven(fila[0])) gerarEleven(fila[0].text.trim(), fila[0].emo).catch(() => {});
+    if (fila[0] && usaEleven(fila[0])) gerarEleven(fila[0].text.trim(), fila[0].emo, fila[0].pers).catch(() => {});
     let ok = false, erro = "";
-    if (usaEleven(u)) { try { const url = await gerarEleven(u.text.trim(), u.emo); if (atual !== u) return; await tocarUrl(url, u.rate); ok = true; } catch (e) { erro = "eleven"; if (e && /audio|Not ?Allowed|NotSupported/i.test(String(e.message || e.name || e))) elOk = false; } }
+    if (usaEleven(u)) { try { const url = await gerarEleven(u.text.trim(), u.emo, u.pers); if (atual !== u) return; await tocarUrl(url, u.rate); ok = true; } catch (e) { erro = "eleven"; if (e && /audio|Not ?Allowed|NotSupported/i.test(String(e.message || e.name || e))) elOk = false; } }
     if (!ok && atual === u && T && (!u.voice || u.voice._claude || u.voice._eleven)) {
       const rate = Math.min(1.5, Math.max(0.7, (Number(u.rate) || 1.25) / 1.25));
       window.DIVA_SOANDO = true;
@@ -4762,7 +4764,7 @@ function falarAtual() {
   if (!it.texto) { playerUI(); setTimeout(seguir, it.pausa || 0); return; }
   marcarAlvo(it.alvo);
   const u = new SpeechSynthesisUtterance(it.texto), v = it.voz ? { voz: it.voz, pitch: 1 } : vozPara(it.n);
-  u.lang = v.voz ? v.voz.lang : "pt-BR"; if (v.voz) u.voice = v.voz; u.pitch = it.pitch ?? v.pitch; u.rate = it.pac ? velFala(v.voz, it.rel) : it.rate ?? velAtual(); if (it.vol != null) u.volume = it.vol; if (it.pac && it.emo) u.emo = it.emo;
+  u.lang = v.voz ? v.voz.lang : "pt-BR"; if (v.voz) u.voice = v.voz; u.pitch = it.pitch ?? v.pitch; u.rate = it.pac ? velFala(v.voz, it.rel) : it.rate ?? velAtual(); if (it.vol != null) u.volume = it.vol; if (it.pac && it.emo) u.emo = it.emo; if (it.pac) u.pers = personagemAtual();
   u.onend = () => { if (tok !== TTS.tok || TTS.estado !== "tocando") return; if (it.pausa) setTimeout(seguir, it.pausa); else seguir(); };
   figVoz(u, it);
   u.onerror = e => {
@@ -6277,6 +6279,16 @@ function generoCaso(c) {
   const qual = t => { const x = semAcento(String(t || "").toLowerCase()), m = x.match(/\b(mulher|feminin\w*|menina|garota|moca|senhora|homem|masculin\w*|menino|rapaz|garoto|senhor)\b/); return !m ? "" : /^(mulher|feminin|menina|garota|moca|senhora)/.test(m[1]) ? "f" : "m"; };
   return qual(((c && c.ficha) || {}).genero) || (c && casoSim() === c ? qual((S.sim.roteiro || {}).quem) : "");
 }
+/* Personagem que aparece e fala na sessão, pela ficha do caso (gênero e idade). */
+function personagemCaso(c) {
+  if (!c) return "mulher";
+  const g = generoCaso(c), m = String(((c.ficha || {}).idade) || "").match(/\d+/), n = m ? +m[0] : 0;
+  if (n && n <= 12) return g === "f" ? "menina" : "menino";
+  if (n && n <= 17) return g === "f" ? "mulher" : "adolescente";
+  if (n >= 60) return g === "m" ? "homem" : "idosa";
+  return g === "m" ? "homem" : "mulher";
+}
+function personagemAtual() { try { return personagemCaso((S.sim.iniciada || S.sim.caso) ? casoSim() : null); } catch (e) { return "mulher"; } }
 function vozPaciente(c) {
   const u = vozUnica(); if (u) return u;
   const g = generoCaso(c), vs = vozesPt(); if (!vs.length) return null;
@@ -11046,6 +11058,8 @@ function figVoz(u, it) {
 playerUI = (f => function () { const r = f.apply(this, arguments); figAtualizar(); return r; })(playerUI);
 /* Paciente de cinema: vídeos curtos de uma personagem animada, um por emoção, em ciclo de ida e volta durante a sessão.
    Emoções sem vídeo próprio usam a mais próxima; se o vídeo não carregar, volta o paciente 3D. */
+/* Homem: as 9 emoções. Menino, menina, adolescente e senhora: neutra, tristeza e ansiedade; as demais usam a mais próxima. */
+const CINE_POUCO = { neutro: "neutro", alegria: "neutro", desconfianca: "neutro", tristeza: "tristeza", choro: "tristeza", apatia: "tristeza", ansiedade: "ansiedade", raiva: "ansiedade", vergonha: "ansiedade" };
 const CINE = { on: true, atual: "", arq: { neutro: "neutro", alegria: "alegria", desconfianca: "desconfianca", tristeza: "tristeza", choro: "choro", apatia: "apatia", ansiedade: "ansiedade", raiva: "raiva", vergonha: "vergonha" } };
 function cineAtualizar() {
   const el = document.getElementById("fig-pac"); if (!el || !CINE.on || !FIG.on) return;
@@ -11057,7 +11071,8 @@ function cineAtualizar() {
   }
   /* Falando: toca o vídeo dela falando só enquanto a voz realmente soa (DIVA_SOANDO vem da camada de voz; sem ela, vale o estado). */
   const soa = window.DIVA_SOANDO === undefined ? true : !!window.DIVA_SOANDO;
-  const base = CINE.arq[el.dataset.emo] || "neutro", nome = el.dataset.estado === "falando" && soa ? "falando-" + base : base;
+  const pers = personagemAtual(), pre = pers === "mulher" ? "" : pers + "-", mapa = /^(mulher|homem)$/.test(pers) ? CINE.arq : CINE_POUCO;
+  const base = mapa[el.dataset.emo] || "neutro", nome = pre + (el.dataset.estado === "falando" && soa ? "falando-" + base : base);
   if (nome !== CINE.atual) { CINE.atual = nome; v.classList.add("troca"); setTimeout(() => { v.src = "cinema/paciente-" + nome + ".mp4"; v.play().catch(() => {}); v.classList.remove("troca"); }, CINE.atual && v.src ? 180 : 0); }
   if (figReduz()) { if (!v.paused) v.pause(); } else if (v.paused && v.src && !(/falando-/.test(nome) && window.DIVA_FALA && window.DIVA_FALA.w)) v.play().catch(() => {});
 }
