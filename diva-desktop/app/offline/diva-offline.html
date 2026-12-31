@@ -4547,15 +4547,18 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
     .map(([id, n]) => ({ name: "Claude natural · " + n, lang: "pt-BR", voiceURI: "claude:" + id, localService: false, default: false, _claude: id }));
   let T = null, M = null, elOk = false, fila = [], atual = null, audio = null;
   const urls = new Map(), ev = new EventTarget(), espera = ms => new Promise(r => setTimeout(r, ms));
+  /* Tom de voz pela emoção do paciente: marcas de interpretação do ElevenLabs (eleven_v4), postas antes da frase e não lidas em voz alta. */
+  const EL_TOM = { tristeza: "[sad] [softly]", choro: "[crying] [trembling voice]", ansiedade: "[nervous] [breathless]", raiva: "[angry]", vergonha: "[embarrassed] [softly]", alegria: "[happy] [warmly]", desconfianca: "[suspicious] [cautiously]", apatia: "[tired] [flatly]" };
   let fluxo = ""; try { fluxo = localStorage.getItem("diva-el-fluxo") || ""; } catch (x) {}
   try { nativo.addEventListener("voiceschanged", () => ev.dispatchEvent(new Event("voiceschanged"))); } catch (x) {}
   const disparar = (u, tipo, extra) => { const e = Object.assign(new Event(tipo), extra || {}); try { if (typeof u["on" + tipo] === "function") u["on" + tipo](e); } catch (x) {} try { u.dispatchEvent(e); } catch (x) {} };
   const lerJSON = r => { let p = r && (r.payload !== undefined ? r.payload : r); if (p && p.content && Array.isArray(p.content)) p = (p.content.find(c => c.type === "text") || {}).text; if (typeof p === "string") { try { p = JSON.parse(p); } catch (x) { p = {}; } } return p || {}; };
   /* Gera (ou reaproveita) o áudio da frase no ElevenLabs e devolve o endereço do MP3. */
-  function gerarEleven(txt) {
-    if (urls.has(txt)) return urls.get(txt);
+  function gerarEleven(txt, emo) {
+    const tag = EL_TOM[emo] || "", chave = tag + txt;
+    if (urls.has(chave)) return urls.get(chave);
     const p = (async () => {
-      const g = lerJSON(await M.callTool("ElevenLabs", "creative_generate_speech", Object.assign({ prompt: txt, voice_id: VOZ_EL, model_id: "eleven_v4", generations_count: 1 }, fluxo ? { flow_id: fluxo } : {})));
+      const g = lerJSON(await M.callTool("ElevenLabs", "creative_generate_speech", Object.assign({ prompt: (tag ? tag + " " : "") + txt, voice_id: VOZ_EL, model_id: "eleven_v4", generations_count: 1 }, fluxo ? { flow_id: fluxo } : {})));
       if (g.flow_id && g.flow_id !== fluxo) { fluxo = g.flow_id; try { localStorage.setItem("diva-el-fluxo", fluxo); } catch (x) {} }
       const ses = g.session_ids || (g.results || []).map(x => x.session_id).filter(Boolean), t0 = Date.now();
       if (!ses.length) throw new Error("sem sessão");
@@ -4568,7 +4571,7 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
       }
       throw new Error("demorou");
     })();
-    urls.set(txt, p); p.catch(() => urls.delete(txt));
+    urls.set(chave, p); p.catch(() => urls.delete(chave));
     return p;
   }
   function tocarUrl(url, rate) {
@@ -4589,9 +4592,9 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
     const u = fila.shift(); if (!u) { atual = null; return; }
     atual = u; disparar(u, "start");
     /* Adianta a geração da próxima frase enquanto esta toca. */
-    if (fila[0] && usaEleven(fila[0])) gerarEleven(fila[0].text.trim()).catch(() => {});
+    if (fila[0] && usaEleven(fila[0])) gerarEleven(fila[0].text.trim(), fila[0].emo).catch(() => {});
     let ok = false, erro = "";
-    if (usaEleven(u)) { try { const url = await gerarEleven(u.text.trim()); if (atual !== u) return; await tocarUrl(url, u.rate); ok = true; } catch (e) { erro = "eleven"; if (e && /audio|Not ?Allowed|NotSupported/i.test(String(e.message || e.name || e))) elOk = false; } }
+    if (usaEleven(u)) { try { const url = await gerarEleven(u.text.trim(), u.emo); if (atual !== u) return; await tocarUrl(url, u.rate); ok = true; } catch (e) { erro = "eleven"; if (e && /audio|Not ?Allowed|NotSupported/i.test(String(e.message || e.name || e))) elOk = false; } }
     if (!ok && atual === u && T && (!u.voice || u.voice._claude || u.voice._eleven)) {
       const rate = Math.min(1.5, Math.max(0.7, (Number(u.rate) || 1.25) / 1.25));
       try { await T.speak(u.text, { voice: (u.voice && u.voice._claude) || "airy", rate, language: "pt-BR" }); ok = true; } catch (e) { erro = (e && e.code) || "erro"; }
@@ -4750,7 +4753,7 @@ function falarAtual() {
   if (!it.texto) { playerUI(); setTimeout(seguir, it.pausa || 0); return; }
   marcarAlvo(it.alvo);
   const u = new SpeechSynthesisUtterance(it.texto), v = it.voz ? { voz: it.voz, pitch: 1 } : vozPara(it.n);
-  u.lang = v.voz ? v.voz.lang : "pt-BR"; if (v.voz) u.voice = v.voz; u.pitch = it.pitch ?? v.pitch; u.rate = it.pac ? velFala(v.voz, it.rel) : it.rate ?? velAtual(); if (it.vol != null) u.volume = it.vol;
+  u.lang = v.voz ? v.voz.lang : "pt-BR"; if (v.voz) u.voice = v.voz; u.pitch = it.pitch ?? v.pitch; u.rate = it.pac ? velFala(v.voz, it.rel) : it.rate ?? velAtual(); if (it.vol != null) u.volume = it.vol; if (it.pac && it.emo) u.emo = it.emo;
   u.onend = () => { if (tok !== TTS.tok || TTS.estado !== "tocando") return; if (it.pausa) setTimeout(seguir, it.pausa); else seguir(); };
   figVoz(u, it);
   u.onerror = e => {
@@ -10546,27 +10549,35 @@ const ATE_MAX_ITENS = 8;
    Animação em camadas: respiração, peso, olhar que antecede a cabeça, piscar, sobrancelhas e boca que articula as vogais de cada palavra.
    Se o WebGL ou a biblioteca não carregarem, fica o desenho em traço. ---------- */
 LIBS.three = "../vendor/three.min.js";
-const F3 = { st: "novo", ok: false, cv: null, est: "silencio", emo: "neutro", g: "", fala: 0, ultPulso: 0, cur: {}, visual: "", tema: "", silDesde: 0, t: 0, fila: [], boca: { jaw: 0, wide: 0, round: 0, frown: 0 }, mats: [], tx: {}, olho: [0, 0] };
-const F3_BASE = { inclina: 0, curva: 0, cabP: 0, cabY: 0, cabR: 0, ombro: 0, resp: 0.25, respAmp: 1, treme: 0, perna: 0, torce: 0, rosto: 0, cruza: 0, olhoX: 0, olhoY: 0, sobr: 0, tenso: 0, canto: 0, palp: 0 };
+const F3 = { st: "novo", ok: false, cv: null, est: "silencio", emo: "neutro", g: "", fala: 0, ultPulso: 0, cur: {}, visual: "", tema: "", silDesde: 0, t: 0, fila: [], boca: { jaw: 0, wide: 0, round: 0, frown: 0, smile: 0 }, mats: [], tx: {}, olho: [0, 0] };
+const F3_BASE = { inclina: 0, curva: 0, cabP: 0, cabY: 0, cabR: 0, ombro: 0, resp: 0.25, respAmp: 1, treme: 0, perna: 0, torce: 0, rosto: 0, cruza: 0, olhoX: 0, olhoY: 0, sobr: 0, tenso: 0, canto: 0, palp: 0,
+  sobrY: 0, sobrA: 0, pesc: 0, apoio: 0, punho: 0, ombroF: 0, afunda: 0, boch: 0, aperta: 0, mov: 1, olhoV: 0 };
+/* Assinatura de cada emoção, lida pela silhueta antes do rosto (como no layout de animação): tronco, ombros, cabeça e mãos dizem a emoção
+   sozinhos; o rosto confirma. sobr = parte interna da sobrancelha (+ sobe, "telhado"; − desce e junta), sobrY = as duas sobem inteiras,
+   sobrA = uma mais alta que a outra; canto = cantos da boca; aperta = lábios apertados; boch = bochechas sobem (sorriso de verdade);
+   palp = pálpebra (+ pesada, − arregalada); pesc = mão no pescoço; apoio = braços nos braços da poltrona; punho = punhos fechados;
+   ombroF = ombros para a frente; afunda = quadril escorrega na poltrona; mov = quanto de movimento vivo sobra; olhoV = olhar vago. */
 const F3_EMO = {
   neutro: {},
-  tristeza: { inclina: 0.1, curva: 0.24, cabP: 0.3, ombro: -0.014, resp: 0.18, olhoY: -0.6, sobr: 0.8, canto: -0.7, palp: 0.25 },
-  choro: { inclina: 0.2, curva: 0.3, cabP: 0.46, treme: 1, resp: 0.42, rosto: 1, olhoY: -0.8, sobr: 1, canto: -1, palp: 0.6 },
-  ansiedade: { inclina: 0.07, ombro: 0.02, resp: 0.52, perna: 1, torce: 1, sobr: 0.5, tenso: 0.5, canto: -0.2, palp: -0.25 },
-  raiva: { inclina: 0.2, ombro: 0.026, resp: 0.44, cabP: -0.04, sobr: -1, tenso: 1, canto: -0.5, palp: 0.15 },
-  vergonha: { curva: 0.16, cabP: 0.28, cabY: 0.5, olhoX: 0.7, olhoY: -0.4, ombro: 0.012, sobr: 0.4, canto: -0.2, palp: 0.3 },
-  alegria: { inclina: -0.03, cabP: -0.06, cabR: 0.07, resp: 0.3, sobr: 0.15, canto: 0.9, palp: 0.2 },
-  desconfianca: { inclina: -0.15, cabR: 0.14, cabY: -0.2, cruza: 1, olhoX: -0.35, sobr: -0.4, canto: -0.3, palp: 0.3 },
-  apatia: { inclina: -0.05, curva: 0.32, cabP: 0.2, ombro: -0.016, resp: 0.14, respAmp: 0.5, olhoY: -0.4, canto: -0.3, palp: 0.4 }
+  tristeza: { inclina: 0.04, curva: 0.28, cabP: -0.07, ombro: -0.024, ombroF: 1, resp: 0.16, olhoY: -0.5, sobr: 1.15, sobrY: 0.25, canto: -1.1, palp: 0.4, mov: 0.55 },
+  choro: { inclina: 0.12, curva: 0.3, cabP: -0.1, cabR: -0.07, ombroF: 1, ombro: 0.004, treme: 1, resp: 0.44, rosto: 1, olhoY: -0.55, sobr: 1.3, sobrY: 0.35, canto: -1.3, palp: 0.8 },
+  vergonha: { curva: 0.1, cabP: 0.2, cabY: -0.6, cabR: 0.14, olhoX: -0.85, olhoY: -0.6, ombro: 0.032, pesc: 1, sobr: 0.5, sobrY: 0.1, canto: 0.35, aperta: 1, boch: 0.4, palp: 0.4 },
+  ansiedade: { inclina: 0.24, curva: 0.04, ombro: 0.036, resp: 0.64, perna: 1, torce: 1, sobrY: 1, sobr: 0.4, tenso: 0.6, canto: -0.3, aperta: 0.5, palp: -0.75 },
+  raiva: { inclina: 0.13, curva: -0.06, cabP: 0.15, ombro: 0.01, resp: 0.48, olhoY: 0.4, sobr: -1.35, sobrY: -0.45, tenso: 1, punho: 1, canto: -0.7, aperta: 1, palp: 0.22 },
+  alegria: { inclina: -0.13, curva: -0.05, cabP: -0.05, cabR: 0.15, apoio: 1, resp: 0.3, sobrY: 0.4, canto: 1.25, boch: 1, palp: 0.32 },
+  desconfianca: { inclina: -0.15, cabP: 0.05, cabR: -0.15, cabY: 0.2, cruza: 1, olhoX: -0.6, sobr: -0.35, sobrA: 1, canto: -0.4, aperta: 0.7, palp: 0.4 },
+  apatia: { inclina: -0.17, afunda: 1, curva: 0.3, cabP: 0.15, cabR: 0.17, ombro: -0.028, resp: 0.12, respAmp: 0.5, olhoY: -0.22, canto: -0.3, palp: 0.7, mov: 0.25, olhoV: 1, apoio: 0.45 }
 };
 function f3Alvo() {
-  const a = { ...F3_BASE, ...(F3_EMO[F3.emo] || {}) }, g = " " + F3.g + " ";
-  if (F3.est === "escutando") { a.inclina += 0.1; a.cabR += 0.08; a.olhoX *= 0.3; a.olhoY = Math.max(a.olhoY, -0.2); a.cabY *= 0.4; a.cabP *= 0.6; }
+  const emo = F3.emoV || F3.emo, a = { ...F3_BASE, ...(F3_EMO[emo] || {}) }, g = " " + F3.g + " ";
+  /* Escutando, olha para quem fala; vergonha e desconfiança continuam desviando (é o que as distingue). */
+  if (F3.est === "escutando") { const desvia = /vergonha|desconfianca/.test(emo) ? 0.75 : 0.35; a.inclina += 0.08; a.cabR += 0.06; a.olhoX *= desvia; a.olhoY = Math.max(a.olhoY, -0.2 - 0.3 * desvia); a.cabY *= desvia + 0.1; a.cabP *= 0.6 + 0.3 * desvia; }
   if (g.includes(" olhar ")) { a.cabY += 0.42; a.olhoX = 0.8; }
   if (g.includes(" maos ")) a.torce = 1;
   if (g.includes(" ombros ")) a.ombro += 0.028;
-  if (g.includes(" choro ")) { a.rosto = 1; a.cabP = Math.max(a.cabP, 0.4); a.treme = 1; }
+  if (g.includes(" choro ")) { a.rosto = 1; a.curva = Math.max(a.curva, 0.26); a.cabP = Math.max(a.cabP, -0.05); a.treme = 1; }
   if (a.rosto || a.cruza) a.torce = 0;
+  if (a.rosto) a.pesc = 0;
   return a;
 }
 const f3Hash = s => { let h = 7; for (const ch of String(s || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
@@ -10606,18 +10617,21 @@ function f3Esculpe(dx, dy, dz, m, masc) {
         if (m.wide) { x += s * 0.0058 * k * m.wide; y += 0.0036 * k * m.wide; z -= 0.002 * k * m.wide; }
         if (m.frown) { y -= 0.0052 * k * m.frown; x += s * 0.001 * k * m.frown; } }
       if (m.round) { const k = mw * f3g((y0 - MY) / 0.016) * f; x -= x * 0.34 * k * m.round; z += 0.0048 * k * m.round; }
+      /* Sorriso de verdade (Duchenne): cantos sobem e recuam, as maçãs do rosto sobem e avançam. */
+      if (m.smile) for (const s of [-1, 1]) { const kc = f3g2(x - s * 0.024, y0 - MY, 0.009, 0.008) * f, kb = f3g2(x - s * 0.036, y0 + 0.022, 0.014, 0.012) * f;
+        x += s * 0.0032 * kc * m.smile; y += (0.0068 * kc + 0.0034 * kb) * m.smile; z += (0.0042 * kb - 0.0022 * kc) * m.smile; }
     }
   }
   return [x, y, z, f];
 }
 const f3Sup = (x, y, masc) => { const { RX, RY } = F3H, dx = x / RX, dy = y / RY, dz = Math.sqrt(Math.max(0, 1 - dx * dx - dy * dy)); return f3Esculpe(dx, dy, dz, null, masc); };
 function f3CabecaGeo(pele, labio, masc, barba, rnd) {
-  const T = F3.T, { RY, MY } = F3H, W = 112, H = 104, geo = new T.SphereGeometry(1, W, H), P = geo.attributes.position, n = P.count, NOMES = ["jaw", "wide", "round", "frown"];
+  const T = F3.T, { RY, MY } = F3H, W = 112, H = 104, geo = new T.SphereGeometry(1, W, H), P = geo.attributes.position, n = P.count, NOMES = ["jaw", "wide", "round", "frown", "smile"];
   /* As duas fileiras vizinhas da linha da boca fecham nela; ao abrir a mandíbula, a faixa entre elas é o interior escuro. */
   const ys = []; for (let j = 0; j <= H; j++) ys.push(Math.cos(j / H * Math.PI) * RY);
   let ja = 0; for (let j = 0; j < H; j++) if (ys[j] >= MY && ys[j + 1] < MY) ja = j; const yA = ys[ja], yB = ys[ja + 1];
   const base = new Float32Array(n * 3), cor = new Float32Array(n * 3), alvos = NOMES.map(() => new Float32Array(n * 3));
-  const cP = new T.Color(pele).convertSRGBToLinear(), cL = new T.Color(labio).convertSRGBToLinear(), cE = new T.Color("#1c0a0a").convertSRGBToLinear(), cR = new T.Color("#c8605a").convertSRGBToLinear(), cB = new T.Color("#4a4a4e").convertSRGBToLinear(), tmp = new T.Color();
+  const cP = new T.Color(pele).convertSRGBToLinear(), cL = new T.Color(labio).convertSRGBToLinear(), cE = new T.Color("#4e2020").convertSRGBToLinear(), cDe = new T.Color("#b77a6c").convertSRGBToLinear(), cR = new T.Color("#c8605a").convertSRGBToLinear(), cB = new T.Color("#4a4a4e").convertSRGBToLinear(), tmp = new T.Color();
   for (let i = 0; i < n; i++) {
     const dx = P.getX(i), dy = P.getY(i), dz = P.getZ(i), yy = dy * RY, faixa = Math.abs(yy - yA) < 1e-5 ? 1 : Math.abs(yy - yB) < 1e-5 ? -1 : 0;
     const b = f3Esculpe(dx, dy, dz, null, masc), f = b[3], tw = Math.exp(-Math.pow(b[0] / 0.019, 4)), naBoca = faixa && f > 0.6 && Math.abs(b[0]) < 0.024, puxa = naBoca ? (MY - yy) * tw : 0;
@@ -10630,7 +10644,7 @@ function f3CabecaGeo(pele, labio, masc, barba, rnd) {
     for (const s of [-1, 1]) { tmp.lerp(cR, 0.2 * f * f3g2(x - s * 0.044, yy + 0.016, 0.018, 0.014)); tmp.multiplyScalar(1 - 0.13 * f * f3g2(x - s * 0.031, yy - 0.011, 0.013, 0.009)); }
     tmp.lerp(cR, 0.14 * f * f3g2(x, yy + 0.028, 0.012, 0.01));
     if (barba) tmp.lerp(cB, barba * f3sm(0.0, 0.5, dz + 0.45) * f3sm(-0.03, -0.065, yy) * (1 - lip));
-    tmp.lerp(cL, lip * 0.8); if (naBoca) tmp.lerp(cE, Math.min(1, tw * 1.3));
+    tmp.lerp(cL, lip * 0.8); if (naBoca) tmp.lerp(faixa > 0 ? cDe : cE, Math.min(1, tw * 1.3)); /* interior da boca: claro em cima (dentes na sombra), rosado embaixo, nunca um buraco preto */
     cor[i * 3] = tmp.r; cor[i * 3 + 1] = tmp.g; cor[i * 3 + 2] = tmp.b;
   }
   geo.setAttribute("position", new T.BufferAttribute(base, 3)); geo.setAttribute("color", new T.BufferAttribute(cor, 3));
@@ -10703,7 +10717,7 @@ function f3Tema() {
   F3.M.parede.color.copy(lin(esc ? sup.clone().lerp(ac, 0.14) : sup.clone().lerp(ac, 0.12)));
   F3.M.piso.color.set(esc ? "#6a5848" : "#e6d2b8").convertSRGBToLinear(); F3.M.tapete.color.copy(lin(esc ? ac.clone().lerp(bg, 0.6) : ac.clone().lerp(sup, 0.55)));
   F3.M.poltrona.color.copy(lin(esc ? ac.clone().lerp(bg, 0.45) : ac.clone().lerp(sup, 0.3))); F3.M.quadro.color.copy(lin(esc ? sup.clone().lerp(ac, 0.3) : sup.clone()));
-  F3.hemi.intensity = esc ? 0.2 : 0.38; F3.sol.intensity = esc ? 1.0 : 1.6; F3.preenche.intensity = esc ? 0.2 : 0.32; F3.contra.intensity = esc ? 1.3 : 1.5; F3.abajur.intensity = esc ? 2.2 : 0.8; F3.R.toneMappingExposure = esc ? 1.0 : 0.92;
+  F3.hemi.intensity = esc ? 0.17 : 0.3; F3.sol.intensity = esc ? 1.05 : 1.7; F3.preenche.intensity = esc ? 0.15 : 0.22; F3.contra.intensity = esc ? 1.3 : 1.5; F3.abajur.intensity = esc ? 2.2 : 0.8; F3.R.toneMappingExposure = esc ? 1.0 : 0.92;
   F3.mats.forEach(m => { m.envMapIntensity = (esc ? 0.3 : 0.6) * (m.userData.env || 1); }); F3.suja = true;
 }
 function f3Paciente() {
@@ -10746,7 +10760,7 @@ function f3Paciente() {
     const pi = new T.Group(); g.add(pi); malha(new T.SphereGeometry(RO * 1.085, 20, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mPalp, pi).castShadow = false; J.palpInf.push(pi); }
   const mCab = mat(corCab, 0.62); mCab.userData.env = 0.7;
   J.sobr = [-1, 1].map(s => { const g = new T.Group(), pts = [[0.012, 0.0265], [0.022, 0.0305], [0.034, 0.0315], [0.045, 0.027]].map(([x, y]) => { const p = f3Sup(s * x, y, masc); return new T.Vector3(s * x - s * 0.03, y - 0.029, p[2] + 0.0012 - 0.08); });
-    g.position.set(s * 0.03, 0.029, 0.08); cabeca.add(g); const m = malha(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 12, masc ? 0.0026 : 0.0018, 5), mCab, g); m.castShadow = false; g.userData.s = s; return g; });
+    g.position.set(s * 0.03, 0.029, 0.08); cabeca.add(g); const m = malha(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 12, masc ? 0.003 : 0.0024, 5), mCab, g); m.castShadow = false; g.userData.s = s; return g; });
   /* Cabelo: base no couro cabeludo + mechas em fitas com textura de fios. */
   const fios = F3.tx.fios || (F3.tx.fios = f3Tex(128, 256, (x, w, hh) => { const r = f3Rnd(5); x.fillStyle = "#000"; x.fillRect(0, 0, w, hh); for (let i = 0; i < 70; i++) { const px = r() * w, v = 150 + r() * 105 | 0; x.strokeStyle = `rgb(${v},${v},${v})`; x.lineWidth = 1 + r() * 2.2; x.beginPath(); x.moveTo(px, 0); x.bezierCurveTo(px + (r() - 0.5) * 14, hh * 0.3, px + (r() - 0.5) * 14, hh * 0.7, px + (r() - 0.5) * 10, hh * (0.75 + r() * 0.25)); x.stroke(); } }, null, false));
   const mFita = new T.MeshStandardMaterial({ color: new T.Color(corCab).convertSRGBToLinear(), alphaMap: fios, alphaTest: 0.3, side: T.DoubleSide, roughness: 0.5 }); F3.mats.push(mFita); mFita.userData.env = 0.8;
@@ -10782,6 +10796,7 @@ function f3Paciente() {
     return { s, cx, jo };
   });
   F3.pac = pac; F3.J = J; F3.cena.add(pac); F3.tema = ""; F3.suja = true;
+  pac.updateMatrixWorld(true); F3.cabRef = J.cab.getWorldPosition(new T.Vector3()); /* cabeça em repouso: referência para a câmera acompanhar */
 }
 /* Boca: cada palavra vira uma sequência de formas (vogais abertas, arredondadas, lábios fechados em m/b/p). */
 const F3_VIS = { a: [0.8, 0.15, 0], e: [0.45, 0.5, 0], i: [0.2, 0.8, 0], o: [0.52, 0, 0.75], u: [0.22, 0, 1], m: [0, 0, 0], f: [0.08, 0.1, 0], c: [0.16, 0.12, 0] };
@@ -10799,8 +10814,31 @@ const f3Ruido = (t, s) => { const i = Math.floor(t), f = t - i, h = n => { const
 const f3Fbm = (t, s) => f3Ruido(t, s) * 0.68 + f3Ruido(t * 2.13 + 7.3, s + 3) * 0.32;
 /* Mola amortecida (massa-mola): w é a frequência, z o amortecimento; z < 1 deixa um leve passar do ponto e voltar (follow-through). */
 function f3Mola(c, v, k, alvo, dt, w, z) { const n = dt > 0.02 ? 2 : 1, h = dt / n; let x = c[k] ?? alvo, vv = v[k] || 0; for (let i = 0; i < n; i++) { vv += (w * w * (alvo - x) - 2 * z * w * vv) * h; x += vv * h; } c[k] = x; v[k] = vv; }
-const F3_MOLA = { inclina: [3.3, 0.66], curva: [2.9, 0.7], ombro: [2.5, 0.62], cabP: [2.7, 0.64], cabY: [2.4, 0.66], cabR: [2.6, 0.68], olhoX: [11, 0.85], olhoY: [11, 0.85], sobr: [9, 0.75], canto: [7, 0.8], palp: [9, 0.9], tenso: [5, 0.9] };
+const F3_MOLA = { inclina: [3.3, 0.66], curva: [2.9, 0.7], ombro: [2.5, 0.62], cabP: [2.7, 0.64], cabY: [2.4, 0.66], cabR: [2.6, 0.68], olhoX: [11, 0.85], olhoY: [11, 0.85], sobr: [9, 0.75], canto: [7, 0.8], palp: [9, 0.9], tenso: [5, 0.9], sobrY: [9, 0.75], sobrA: [8, 0.8], boch: [7, 0.8], aperta: [7, 0.85], ombroF: [2.5, 0.66], afunda: [1.8, 0.8], pesc: [3.2, 0.72], apoio: [2.8, 0.75], punho: [3.4, 0.7] };
 const F3_ANTECIPA = { inclina: 1, curva: 1, cabP: 1, cabY: 1, cabR: 1, ombro: 1 };
+/* Poses-chave dos braços [ombro x, ombro z (para fora), cotovelo x, antebraço para dentro, punho, dedos], por lado [longe, perto da câmera]. */
+const F3_BRACO = {
+  base: [[-0.4, 0.13, -0.72, 0.3, 0.12, 0.32]],
+  torce: [[-0.5, 0.1, -2.3, 1.2, 0.45, 0.7]],
+  rosto: [[-1.3, -0.12, -2.3, 0.6, -0.25, 0.6]],
+  cruza: [[-0.55, 0.05, -1.62, 1.25, 0.12, 0.32], [-0.55, 0.05, -1.74, 1.25, 0.12, 0.32]],
+  pesc: [null, [-0.78, -0.04, -2.35, 0.85, -0.3, 0.45]],
+  apoio: [[-0.2, 0.4, -0.8, -0.1, 0.15, 0.2]],
+  punho: [[-0.42, 0.26, -1.15, 0.35, 0.1, 1.55]]
+};
+/* Antecipação na fala: se o próximo trecho do paciente traz outra emoção, o corpo e o rosto mudam ~0,25 s antes da voz chegar a ele
+   (estimando o fim do trecho atual pelo número de palavras e pelas pausas), e não depois. */
+function f3Antecipa(emo, agora) {
+  try {
+    if (typeof TTS === "undefined" || typeof ROT_PAC === "undefined" || TTS.estado !== "tocando" || TTS.rot !== ROT_PAC) { F3.trI = -1; return emo; }
+    const fila = TTS.fila, it = fila[TTS.i]; if (!it) return emo;
+    if (F3.trI !== TTS.i || F3.trF !== fila) { F3.trI = TTS.i; F3.trF = fila; F3.trT = agora; }
+    let k = TTS.i + 1, resto = (it.texto ? it.texto.split(/\s+/).length * 400 / (it.rate || 1) : 0) + (it.pausa || 0) - (agora - F3.trT);
+    while (k < fila.length && !fila[k].texto) resto += fila[k++].pausa || 0;
+    const prox = fila[k], atual = it.texto && it.emo ? it.emo : emo;
+    return prox && prox.pac && prox.emo && prox.emo !== atual && resto < 250 ? prox.emo : atual;
+  } catch (e) { return emo; }
+}
 /* Piscar: fecha rápido (~75 ms), segura um instante e abre mais devagar (~170 ms); o olho direito vem uns 12 ms depois. */
 function f3Piscada(ms) { if (ms < 0) return 0; if (ms < 75) return Math.sin(ms / 75 * Math.PI / 2); if (ms < 110) return 1; if (ms < 280) return 1 - f3sm(0, 1, (ms - 110) / 170); return 0; }
 function f3AgendaPiscar(agora, c, logo) {
@@ -10816,10 +10854,12 @@ function f3Quadro(agora) {
   if (document.hidden) return;
   const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
   const reduz = figReduz(), cam = F3.cam;
-  if (w !== F3.w || h !== F3.h) { F3.w = w; F3.h = h; F3.R.setSize(w, h, false); cam.aspect = w / h; const perto = h < 230, d = perto ? 1.45 : 1.95, alvoY = perto ? 1.14 : 1.05;
-    F3.camB = { p: new F3.T.Vector3(d * 0.37, alvoY + d * 0.07, d * 0.93 + 0.05), a: new F3.T.Vector3(0.01, alvoY, 0.06) }; cam.position.copy(F3.camB.p); cam.lookAt(F3.camB.a); cam.updateProjectionMatrix(); F3.suja = true; }
+  if (w !== F3.w || h !== F3.h) { F3.w = w; F3.h = h; F3.R.setSize(w, h, false); cam.aspect = w / h; /* Plano médio-próximo (do peito para cima), com a lente quase na altura dos olhos: o rosto lê bem e a cabeça baixa não some. */
+    const perto = h < 230, d = perto ? 1.25 : 1.42, alvoY = perto ? 1.14 : 1.1;
+    F3.camB = { p: new F3.T.Vector3(d * 0.37, alvoY + d * 0.03, d * 0.93 + 0.05), a: new F3.T.Vector3(0.01, alvoY, 0.06) }; cam.position.copy(F3.camB.p); cam.lookAt(F3.camB.a); cam.updateProjectionMatrix(); F3.suja = true; }
   const dt = Math.min(0.05, Math.max(0.001, (agora - F3.tq) / 1000)); F3.tq = agora;
-  const J = F3.J, a = f3Alvo(), c = F3.cur, v = F3.vel, falando = F3.est === "falando";
+  F3.emoV = f3Antecipa(F3.emo, agora);
+  const J = F3.J, a = f3Alvo(), c = F3.cur, v = F3.vel, falando = F3.est === "falando", emo = F3.emoV;
   if (reduz) { let mudou = F3.suja; for (const k in a) { if (c[k] !== a[k]) { c[k] = a[k]; mudou = true; } v[k] = 0; } F3.fala = 0; F3.fila = []; F3.enf = 0;
     if (mudou && F3.camB) { cam.position.copy(F3.camB.p); cam.lookAt(F3.camB.a); } if (!mudou) return; }
   else {
@@ -10828,40 +10868,44 @@ function f3Quadro(agora) {
       const m = F3_MOLA[k]; if (m) f3Mola(c, v, k, a[k], dt, m[0], m[1]); else f3Mola(c, v, k, a[k], dt, 3.6, 1); }
     F3.t += dt;
   }
-  const t = F3.t, sin = Math.sin, micro = reduz ? 0 : 1, N = (fr, s) => reduz ? 0 : f3Fbm(t * fr, s);
+  const t = F3.t, sin = Math.sin, micro = reduz ? 0 : Math.max(0.2, c.mov), N = (fr, s) => reduz ? 0 : f3Fbm(t * fr, s);
   /* Mudou a emoção: uma piscada logo em seguida (o rosto "reorganiza" a expressão). */
-  if (F3.emo !== F3.emoAnt) { if (F3.emoAnt && !reduz) { f3AgendaPiscar(agora, c, 90); F3.pk.dupla = Math.random() < 0.4; } F3.emoAnt = F3.emo; }
+  if (emo !== F3.emoAnt) { if (F3.emoAnt && !reduz) { f3AgendaPiscar(agora, c, 90); F3.pk.dupla = Math.random() < 0.4; } F3.emoAnt = emo; }
   /* Boca */
   if (!reduz && falando && !F3.fila.length && agora - F3.ultPulso > 240) f3Palavra(null, 1);
   while (F3.fila.length && F3.fila[0].t1 < agora) F3.fila.shift();
   const vis = !reduz && F3.fila.length && F3.fila[0].t0 <= agora ? F3.fila[0].v : [0, 0, 0], B = F3.boca, kb = reduz ? 1 : 1 - Math.exp(-dt * 24);
-  B.jaw += (vis[0] * (0.75 + 0.25 * c.tenso) - B.jaw) * kb; B.wide += (Math.max(vis[1], Math.max(0, c.canto) * 0.75) - B.wide) * kb; B.round += (vis[2] - B.round) * kb; B.frown += (Math.max(0, -c.canto) - B.frown) * (reduz ? 1 : 1 - Math.exp(-dt * 6));
-  const inf = J.rosto.morphTargetInfluences; inf[0] = B.jaw + (c.rosto ? 0.12 : 0); inf[1] = B.wide; inf[2] = B.round; inf[3] = B.frown;
+  /* A mandíbula abre pouco (a boca não vira um buraco); lábios apertados seguram ainda mais; os cantos levam a emoção mesmo falando. */
+  const ap = Math.max(0, c.aperta);
+  const sorri = Math.max(0, c.canto); B.smile += (sorri * (0.55 + 0.45 * Math.max(0, c.boch)) * 1.15 - B.smile) * (reduz ? 1 : 1 - Math.exp(-dt * 8));
+  B.jaw += (Math.max(vis[0] * 0.6 * (1 - 0.4 * ap), sorri * Math.max(0, c.boch) * 0.14) - B.jaw) * kb; B.wide += (Math.max(vis[1] * (1 - 0.3 * ap), sorri * 0.5) - B.wide) * kb; B.round += (vis[2] - 0.45 * ap * (1 - vis[2]) - B.round) * kb; B.frown += (Math.max(0, -c.canto) * 1.1 - B.frown) * (reduz ? 1 : 1 - Math.exp(-dt * 6));
+  const inf = J.rosto.morphTargetInfluences; inf[0] = Math.min(0.55, B.jaw) + Math.max(0, c.rosto) * 0.1; inf[1] = B.wide; inf[2] = B.round; inf[3] = B.frown; if (inf.length > 4) inf[4] = B.smile;
   if (!reduz) { F3.fala *= Math.exp(-dt * 5); F3.enf *= Math.exp(-dt * 4.5); }
   const enf = reduz ? 0 : F3.enf;
   if (F3.est !== "silencio") F3.silDesde = agora; const sil = reduz ? 0 : Math.min(1, Math.max(0, (agora - F3.silDesde - 6000) / 14000));
   /* Respiração com variação de ritmo e profundidade; de tempos em tempos um suspiro (mais longo e fundo), mais frequente na tristeza. */
-  if (!reduz && agora > F3.susEm) { if (F3.susEm && !falando) F3.sus = agora; const triste = /tristeza|choro|apatia/.test(F3.emo); F3.susEm = agora + (triste ? 11000 : 20000) + Math.random() * (triste ? 12000 : 22000); }
+  if (!reduz && agora > F3.susEm) { if (F3.susEm && !falando) F3.sus = agora; const triste = /tristeza|choro|apatia/.test(emo); F3.susEm = agora + (triste ? 11000 : 20000) + Math.random() * (triste ? 12000 : 22000); }
   const sus = reduz ? 0 : (agora - F3.sus < 4200 ? sin(Math.PI * (agora - F3.sus) / 4200) : 0);
   F3.fase = (F3.fase || 0) + dt * Math.PI * 2 * c.resp * (1 + 0.14 * N(0.05, 10)) * (1 - 0.4 * sus);
   const resp = reduz ? 0 : sin(F3.fase) * c.respAmp * (1 + 0.22 * N(0.07, 11)) * (1 + 1.3 * sus) + sus * 0.6;
   const gesto = falando && !c.rosto && c.cruza < 0.3 ? Math.max(0, N(0.75, 12) * 1.1 + 0.3) * (0.4 + 0.6 * Math.min(1, F3.fala)) : 0;
   const treme = reduz ? 0 : c.treme * (sin(t * 21) * 0.6 + f3Ruido(t * 9, 14) * 0.4) * 0.006 * (0.55 + 0.45 * Math.max(0, f3Ruido(t * 0.45, 15)));
   /* Transferência de peso: o quadril desliza devagar para um lado e a coluna compensa (contraposto), a cabeça fica quase no lugar. */
-  const peso = N(0.06, 9);
-  J.quadril.rotation.z = peso * 0.014; J.quadril.position.x = peso * 0.005;
+  const peso = N(0.06, 9) * (0.4 + 0.6 * Math.min(1, c.mov));
+  J.quadril.rotation.z = peso * 0.014; J.quadril.position.set(peso * 0.005, 0.53 - c.afunda * 0.035, c.afunda * 0.075);
   J.coluna.rotation.x = c.inclina + resp * 0.006 + micro * N(0.17, 1) * 0.01; J.coluna.rotation.z = -peso * 0.022 + micro * N(0.11, 2) * 0.01 + (c.cruza ? 0.03 : 0); J.coluna.rotation.y = micro * N(0.09, 3) * 0.018;
   J.peito.rotation.x = c.curva - resp * 0.012; J.peito.position.y = 0.25 + resp * 0.003 + treme; J.torax.scale.set(1 + resp * 0.012, 1, 1 + resp * 0.04);
   /* Olhar: sacadas rápidas entre fixações; na fala o olhar se afasta para pensar e volta; escutando, fixa em quem fala.
      Vergonha, tristeza e choro puxam o olhar para baixo e para o lado. Microssacadas mantêm o olho vivo durante a fixação. */
   if (!reduz && agora > F3.olhoEm) {
-    const baixo = /vergonha|tristeza|choro|apatia/.test(F3.emo), r = Math.random, ant = F3.desvio; let nx, ny;
+    const baixo = /vergonha|tristeza|choro|apatia/.test(emo), r = Math.random, ant = F3.desvio; let nx, ny;
     if (F3.est === "escutando") { if (r() < 0.82) { nx = (r() - 0.5) * 0.06; ny = (r() - 0.5) * 0.04; } else { nx = (r() < 0.5 ? -1 : 1) * (0.18 + r() * 0.15); ny = -0.05 - r() * 0.08; } }
     else if (falando) { if (r() < (baixo ? 0.72 : 0.5)) { nx = (r() < 0.6 ? 1 : -1) * (0.15 + r() * 0.25); ny = baixo ? -0.15 - r() * 0.15 : (r() - 0.6) * 0.22; } else { nx = (r() - 0.5) * 0.05; ny = (r() - 0.5) * 0.04; } }
     else { nx = (r() - 0.5) * (baixo ? 0.3 : 0.45); ny = (baixo ? -0.12 : 0) + (r() - 0.55) * 0.2; }
     if (baixo && F3.est !== "escutando" && r() < 0.35) { nx = c.olhoX * 0.2 + (r() - 0.5) * 0.1; ny = -0.22 - r() * 0.12; }
+    if (c.olhoV > 0.3) { nx *= 0.3; ny *= 0.3; } /* olhar vago: quase não procura nada */
     F3.desvio = [nx, ny]; const salto = Math.hypot(nx - ant[0], ny - ant[1]);
-    F3.olhoEm = agora + (falando ? 450 + r() * 1300 : F3.est === "escutando" ? 900 + r() * 2600 : 700 + r() * 2400);
+    F3.olhoEm = agora + (falando ? 450 + r() * 1300 : F3.est === "escutando" ? 900 + r() * 2600 : 700 + r() * 2400) * (1 + 2.5 * Math.max(0, c.olhoV));
     if (salto > 0.22 && r() < 0.35 && agora < F3.piscaEm - 300) f3AgendaPiscar(agora, c, 20);
   }
   if (!reduz && agora > F3.microEm) { F3.micro = [(Math.random() - 0.5) * 0.024, (Math.random() - 0.5) * 0.016]; F3.microEm = agora + 220 + Math.random() * 520; }
@@ -10879,19 +10923,30 @@ function f3Quadro(agora) {
   const pisc = i => { if (reduz) return 0; const ms = agora - F3.pk.t0 - i * 12; return Math.max(f3Piscada(ms), F3.pk.d2 ? f3Piscada(ms - F3.pk.d2) : 0) * F3.pk.amp; };
   const gx = F3.olho[0] * 0.3 - c.cabY * 0.35, gy = F3.olho[1] * 0.25;
   J.olhos.forEach(o => { o.rotation.set(-gy, gx - o.userData.s * 0.03, 0); });
-  J.palp.forEach((p, i) => { const fecha = Math.min(1, pisc(i) + c.palp * 0.45 + (c.rosto ? 0.5 : 0)); p.rotation.x = -0.66 + Math.max(0, fecha) * 1.02 - gy * 0.5; });
-  J.palpInf.forEach((p, i) => { const fecha = Math.min(1, pisc(i) + c.palp * 0.45); p.rotation.x = 0.7 - Math.max(0, c.canto) * 0.12 - Math.max(0, fecha) * 0.12; });
-  const sobr = c.sobr + enf * 0.3;
-  J.sobr.forEach(o => { o.rotation.z = -o.userData.s * sobr * 0.3; o.position.y = 0.029 + Math.max(0, sobr) * 0.003 - Math.max(0, -sobr) * 0.003 + (falando ? B.jaw * 0.0012 : 0); });
-  /* Braços: os ombros sobem e descem atrás do tronco (sobreposição) e as mãos chegam por último. */
+  /* Pálpebra: pesada na tristeza e na apatia, arregalada na ansiedade (mostra o branco acima da íris), apertada pelo sorriso de baixo para cima. */
+  J.palp.forEach((p, i) => { const fecha = Math.min(1, pisc(i) + c.palp * 0.5 + c.boch * 0.06 + Math.max(0, c.rosto) * 0.4); p.rotation.x = -0.66 + Math.max(-0.42, fecha) * 1.02 - gy * 0.5; });
+  J.palpInf.forEach((p, i) => { const fecha = Math.min(1, pisc(i) + c.palp * 0.45); p.rotation.x = 0.7 - Math.max(0, c.canto) * 0.1 - c.boch * 0.2 + Math.max(0, -c.palp) * 0.1 - Math.max(0, fecha) * 0.12; });
+  /* Sobrancelhas: parte interna sobe ("telhado") na tristeza, desce e junta na raiva; as duas sobem na ansiedade; uma só na desconfiança. */
+  const sobr = c.sobr + enf * 0.3, sY = c.sobrY + enf * 0.2;
+  J.sobr.forEach(o => { const s = o.userData.s, as = c.sobrA * (s > 0 ? 1 : -0.4);
+    o.rotation.z = -s * sobr * 0.42 + (s > 0 ? c.sobrA * 0.16 : 0);
+    o.position.y = 0.029 + Math.max(0, sobr) * 0.0026 - Math.max(0, -sobr) * 0.0024 + sY * 0.004 + as * 0.0036 + (falando ? B.jaw * 0.0012 : 0);
+    o.position.x = s * (0.03 - Math.max(0, -sobr) * 0.0026); });
+  /* Braços: poses-chave misturadas por peso (a mão no rosto manda nas outras); os ombros sobem e descem atrás do tronco (sobreposição)
+     e as mãos chegam por último. */
   const lagOmb = reduz ? 0 : -(v.ombro || 0) * 0.02 - (v.inclina || 0) * 0.006, lagBr = reduz ? 0 : (v.inclina || 0) * 0.12;
   J.bracos.forEach(({ s, om, cot, mao, dedos }) => {
-    const d = s > 0 ? 1 : 0, rosto = d ? c.rosto : c.rosto * 0.15, tor = c.torce, cr = c.cruza, g = d ? gesto : gesto * 0.35;
-    const mix = (base, tv, rv, cv2) => base + (tv - base) * tor * (1 - rosto) * (1 - cr) + (rv - base) * rosto + (cv2 - base) * cr * (1 - rosto);
-    om.rotation.x = mix(-0.4, -0.5, -1.0, -0.42) - g * 0.22 - c.tenso * 0.05 + lagBr * 0.5; om.rotation.z = s * (mix(0.13, 0.04, -0.1, 0.03) + g * 0.1); om.position.y = 0.238 + c.ombro + resp * 0.004 + treme + lagOmb;
-    cot.rotation.x = mix(-0.72, -0.84, -2.05, d ? -1.42 : -1.3) - g * 0.55 + lagBr; cot.rotation.y = -s * (mix(0.3, 0.64, 0.55, 1.2) - g * 0.25) + (tor && !reduz ? sin(t * 6.2 + d * 1.6) * 0.05 * tor * (1 - rosto) : 0);
-    mao.rotation.x = 0.12 + g * 0.5 * N(1.5, 13 + d) - rosto * 0.3; const curl = 0.32 + c.tenso * 0.75 + rosto * 0.3 + tor * 0.25 + micro * N(0.5, 16 + d) * 0.05 - g * 0.15;
-    dedos.forEach(([d1, d2], q) => { d1.rotation.x = curl * (0.8 + q * 0.08); d2.rotation.x = curl * 1.15; });
+    const d = s > 0 ? 1 : 0, cl = x => Math.max(0, Math.min(1, x || 0)), rosto = cl(d ? c.rosto : c.rosto * 0.15);
+    const pw = { torce: cl(c.torce), cruza: cl(c.cruza), pesc: d ? cl(c.pesc) : 0, apoio: cl(c.apoio), punho: cl(c.punho) };
+    let soma = 0; for (const k in pw) { pw[k] *= 1 - rosto; soma += pw[k]; } if (soma + rosto > 1) for (const k in pw) pw[k] *= (1 - rosto) / soma; pw.rosto = rosto;
+    const b = F3_BRACO.base[0], q = b.slice(); for (const k in pw) if (pw[k]) { const P = F3_BRACO[k][d] || F3_BRACO[k][0] || b; for (let i = 0; i < 6; i++) q[i] += (P[i] - b[i]) * pw[k]; }
+    const g = (d ? gesto : gesto * 0.35) * (1 - pw.pesc - pw.cruza - pw.rosto * 0.9) * (1 - 0.6 * pw.torce), tor = pw.torce;
+    om.rotation.x = q[0] - g * 0.22 - c.tenso * 0.05 + lagBr * 0.5; om.rotation.z = s * (q[1] + g * 0.1);
+    om.position.y = 0.238 + c.ombro + resp * 0.004 + treme + lagOmb; om.position.z = c.ombroF * 0.03;
+    cot.rotation.x = q[2] - g * 0.55 + lagBr; cot.rotation.y = -s * (q[3] - g * 0.25) + (tor && !reduz ? sin(t * 6.2 + d * 1.6) * 0.07 * tor : 0);
+    mao.rotation.x = q[4] + g * 0.5 * N(1.5, 13 + d) + (tor && !reduz ? sin(t * 4.3 + d) * 0.12 * tor : 0);
+    const curl = q[5] + c.tenso * 0.4 + micro * N(0.5, 16 + d) * 0.05 - g * 0.15;
+    dedos.forEach(([d1, d2], k) => { d1.rotation.x = curl * (0.8 + k * 0.08); d2.rotation.x = curl * 1.15; });
   });
   /* Perna ansiosa: vem em surtos, não como um metrônomo. */
   const surto = reduz ? 0 : f3sm(-0.25, 0.35, f3Ruido(t * 0.22, 17));
@@ -10899,11 +10954,14 @@ function f3Quadro(agora) {
   /* Câmera: "na mão" muito leve (ruído lento de poucos milímetros) e um dolly lento que se aproxima no silêncio longo e na tristeza.
      Com movimento reduzido, a câmera fica parada no enquadramento base. */
   if (!reduz && F3.camB) {
-    const perto = (/tristeza|choro/.test(F3.emo) ? 0.045 : 0) + sil * 0.035 + (F3.est === "escutando" ? 0.01 : 0), dv = { d: F3.dol }, dV = { d: F3.dolV };
+    const perto = (emo === "choro" ? 0.13 : emo === "tristeza" ? 0.09 : 0) + sil * 0.035 + (F3.est === "escutando" ? 0.01 : 0), dv = { d: F3.dol }, dV = { d: F3.dolV };
     f3Mola(dv, dV, "d", 1 - perto, dt, 0.55, 1); F3.dol = dv.d; F3.dolV = dV.d;
+    /* O quadro acompanha a cabeça devagar (como um operador que reenquadra), para a inclinação do corpo não tirar o rosto do plano. */
+    const sg = F3.seg || (F3.seg = { x: 0, y: 0, z: 0 }), sgV = F3.segV || (F3.segV = {});
+    if (F3.cabRef) { const hp = J.cab.getWorldPosition(F3.tmpV || (F3.tmpV = new F3.T.Vector3())); for (const k of ["x", "y", "z"]) f3Mola(sg, sgV, k, (hp[k] - F3.cabRef[k]) * (k === "y" ? 0.35 : 0.5), dt, 1.1, 1); }
     const A = F3.camB.a, P = F3.camB.p;
-    cam.position.set(A.x + (P.x - A.x) * F3.dol + N(0.21, 20) * 0.004, A.y + (P.y - A.y) * F3.dol + N(0.17, 21) * 0.003, A.z + (P.z - A.z) * F3.dol + N(0.19, 22) * 0.003);
-    cam.lookAt(A.x + N(0.13, 23) * 0.002, A.y + N(0.16, 24) * 0.0016, A.z); cam.rotateZ(N(0.11, 25) * 0.0016);
+    cam.position.set(A.x + sg.x + (P.x - A.x) * F3.dol + N(0.21, 20) * 0.004, A.y + sg.y + (P.y - A.y) * F3.dol + N(0.17, 21) * 0.003, A.z + sg.z + (P.z - A.z) * F3.dol + N(0.19, 22) * 0.003);
+    cam.lookAt(A.x + sg.x + N(0.13, 23) * 0.002, A.y + sg.y + N(0.16, 24) * 0.0016, A.z + sg.z); cam.rotateZ(N(0.11, 25) * 0.0016);
   }
   F3.suja = false; F3.R.render(F3.cena, cam);
 }
