@@ -4545,6 +4545,17 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
   const nativo = window.speechSynthesis, NativaU = window.SpeechSynthesisUtterance;
   /* Voz por personagem: mulher adulta (Luciana Cadar), homem, menino, menina, adolescente e senhora; o narrador fica com a Luciana. */
   const VOZ_PERS = { homem: "nu6uebl5s1lI4ALCM2AI", menino: "8ydzsJeYlXGq5mRMX93B", menina: "lWq4KDY8znfkV0DrK8Vb", adolescente: "8ydzsJeYlXGq5mRMX93B", idosa: "woJb39z6DzSDNXoKKEnJ" };
+  /* Vozes que a pessoa pode escolher para cada personagem, na sessão simulada ("Ajustar a voz do paciente"); a escolha fica salva neste navegador. */
+  const EL_OPC = {
+    mulher: [["fUAUU80st9SqdYx319Zk", "Luciana Cadar"], ["n2a9VtkZLl8j1FSXHsL7", "Sofia"], ["BQzELs93jJsUOf5rCb9p", "Vanessa"], ["R6sklUlDCUbkHWPVctvl", "Ju Órus"]],
+    homem: [["nu6uebl5s1lI4ALCM2AI", "Lucas Z."], ["s5NJCUGAneVVpUO0aceL", "Diego"], ["fjYrCoyeYNBCYTQF6ax2", "Isaias"], ["gotf0JomgaBfixtlCkBo", "Jef"], ["YrhZsELxvPA0neVSjROV", "Rodrigues"]],
+    menino: [["8ydzsJeYlXGq5mRMX93B", "Pietro"], ["6YsTnDpyOhMlxiW6bQl5", "Fillipe"], ["6PhbMr9YjdeOaTNz9y24", "Davi Leão"], ["O4zHchxaTYyyLhoM3tNt", "Zel"], ["HReOQZPV9tH5iTEnSbGo", "Bianca"]],
+    menina: [["lWq4KDY8znfkV0DrK8Vb", "Yasmin"], ["HReOQZPV9tH5iTEnSbGo", "Bianca"], ["YjdHE4OrNCB1UaloTyxb", "Maria Júlia"]],
+    adolescente: [["8ydzsJeYlXGq5mRMX93B", "Pietro"], ["6PhbMr9YjdeOaTNz9y24", "Davi Leão"], ["O4zHchxaTYyyLhoM3tNt", "Zel"], ["td1pAqucJKi0fIG1UBXD", "Luiz"], ["ZuAGiRm0Fie0Ta0vrqjW", "Samuel"]],
+    idosa: [["woJb39z6DzSDNXoKKEnJ", "Sara"], ["tafm7ExcoJRarAhYvRDv", "Ester"], ["FrCDCQwye0euHmliGxP9", "Edna"], ["fs3nd19KF2GO2hLTzkBm", "Lucinda"]]
+  };
+  const EL_AMOSTRA = { mulher: "Desde que ele foi embora, eu não consigo mais dormir direito. Fico pensando se a culpa foi minha.", homem: "Eu não sei bem por que vim. Minha mulher insistiu. Ultimamente eu acordo às quatro da manhã e não durmo mais.", menino: "Tem um monstro que mora embaixo da minha cama. Ele só aparece quando a mamãe apaga a luz.", menina: "Na escola eu fico quietinha. A professora pergunta e a minha voz não sai.", adolescente: "Eu só vim porque minha mãe me obrigou. Não tem nada de errado comigo, tá?", idosa: "Faz dois anos que o meu marido se foi, e a casa ainda tem o cheiro dele." };
+  try { Object.assign(VOZ_PERS, JSON.parse(localStorage.getItem("diva-el-vozes") || "{}")); } catch (x) {}
   const VOZ_EL = "fUAUU80st9SqdYx319Zk", EL_MAX = 900, ELEVEN = { name: "Luciana Cadar · ElevenLabs natural", lang: "pt-BR", voiceURI: "eleven:luciana", localService: false, default: false, _eleven: true };
   const VOZES = [["airy", "Airy"], ["buttery", "Buttery"], ["rounded", "Rounded"], ["glassy", "Glassy"]]
     .map(([id, n]) => ({ name: "Claude natural · " + n, lang: "pt-BR", voiceURI: "claude:" + id, localService: false, default: false, _claude: id }));
@@ -4617,6 +4628,12 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
     if (erro === "viewer_stopped") { disparar(u, "error", { error: "interrupted" }); fila = []; return; }
     falarNativo(u); fila.forEach(falarNativo); fila = [];
   }
+  window.DIVA_EL = {
+    opcoes: EL_OPC, ativo: () => elOk,
+    atual: p => VOZ_PERS[p] || (p === "mulher" ? VOZ_EL : ""),
+    escolher(p, id) { VOZ_PERS[p] = id; try { const o = JSON.parse(localStorage.getItem("diva-el-vozes") || "{}"); o[p] = id; localStorage.setItem("diva-el-vozes", JSON.stringify(o)); } catch (x) {} },
+    async ouvir(p) { if (!elOk || !M) throw new Error("sem ElevenLabs"); S.cancel(); const url = await gerarEleven(EL_AMOSTRA[p] || EL_AMOSTRA.mulher, "", p); await tocarUrl(url, 1.25); }
+  };
   const S = {
     get speaking() { return !!atual || nativo.speaking; }, get pending() { return fila.length > 0 || nativo.pending; }, get paused() { return nativo.paused; },
     getVoices() { const n = nativo.getVoices(); return [...(elOk ? [ELEVEN] : []), ...(T ? VOZES : []), ...n]; },
@@ -6339,6 +6356,9 @@ function labVozHtml() {
   return `<details class="dobra lab-voz" ${S.sim.labAberto ? "open" : ""}><summary data-a="sim-lab">Ajustar a voz do paciente</summary><div class="dentro stack">
     ${TTS.pref.unica ? `<p class="passo-dica">"Esta voz em todas as falas" está ligada no player: pacientes e supervisor usam ${esc(vozBase() ? nomeVoz(vozBase()) : "a voz padrão")}. Para escolher vozes por gênero aqui, desligue essa opção no player.</p>` : ""}
     ${window.DIVA_VOZ_MAC && !vozBoa(melhor) ? `<p class="cuidado">Para uma voz bem mais natural, baixe a <b>Luciana (Premium)</b>: Ajustes do Sistema, Acessibilidade, Conteúdo Falado (no macOS mais novo, Leitura e Fala), Voz do Sistema, Gerenciar Vozes, Português (Brasil). Depois feche e abra o Divã.</p>` : !window.DIVA_VOZ_MAC && (!melhor || familiaVoz(melhor) === 0) ? `<p class="cuidado">Este navegador só tem vozes sintéticas antigas, que nunca soam como uma pessoa. Para voz humana, abra o app no <b>Microsoft Edge</b>, que traz as vozes Natural (Francisca, Antonio, Thalita), ou no Chrome, com a voz do Google.</p>` : ""}
+    ${window.DIVA_EL ? `<div class="stack"><span class="label">Voz natural de cada personagem (ElevenLabs)</span>
+      ${window.DIVA_EL.ativo() ? `<p class="hint">Escolha e toque ▶ para ouvir. A escolha fica salva e vale para as próximas sessões.</p>` : `<p class="cuidado">O ElevenLabs ainda não está conectado nesta página. Toque ▶ ou comece a sessão e, quando o Claude pedir, permita o uso do ElevenLabs. Sem essa permissão, toca uma voz comum.</p>`}
+      <div class="cria-grid">${Object.entries(window.DIVA_EL.opcoes).map(([p, ops]) => `<div class="field"><label for="el-${p}">${{ mulher: "Mulher adulta", homem: "Homem adulto", menino: "Menino", menina: "Menina", adolescente: "Adolescente", idosa: "Senhora" }[p]}</label><div class="row" style="gap:6px;flex-wrap:nowrap"><select id="el-${p}">${ops.map(([id, n]) => `<option value="${id}" ${window.DIVA_EL.atual(p) === id ? "selected" : ""}>${esc(n)}</option>`).join("")}</select><button type="button" class="btn small" data-a="el-ouvir" data-v="${p}" aria-label="Ouvir">▶</button></div></div>`).join("")}</div></div>` : ""}
     <div class="cria-grid">
       <div class="field"><label for="pv-vozF">Voz para pacientes mulheres</label><select id="pv-vozF">${opc(P.vozF)}</select></div>
       <div class="field"><label for="pv-vozM">Voz para pacientes homens</label><select id="pv-vozM">${opc(P.vozM)}</select></div>
@@ -10237,6 +10257,7 @@ const A = {
   "sim-repetir"(b) { const reg = S.tr.aberto ? S.treinos.find(x => x.id === S.tr.aberto) : null, l = reg ? reg.turnos || [] : S.sim.turnos, t = l[+b.dataset.i]; if (!t) return; const c = reg ? casoPorId(reg.vinheta) || reg.casoSnap || casoSim() : casoSim(), pl = planoFala(t.fala || t.texto, c).itens; if (pl.some(x => x.texto)) tocar(pl, ROT_PAC); },
   "sim-lab"(b, e) { e.preventDefault(); S.sim.labAberto = !S.sim.labAberto; render(); },
   "pv-emo"(b) { salvarPrefPac({ emo: +b.dataset.v }); render(); A["sim-voz-teste"](); },
+  "el-ouvir"(b) { const D = window.DIVA_EL; if (!D) return; toast("Gerando a amostra…"); D.ouvir(b.dataset.v).catch(() => toast("O ElevenLabs não respondeu. Comece a sessão e permita o uso do ElevenLabs quando o Claude pedir.")); },
   "pv-vel-auto"() { salvarPrefPac({ vel: 0 }); render(); A["sim-voz-teste"](); },
   "sim-voz-teste"() { const pl = planoFala("{neutro} Eu vim porque minha filha insistiu. (silêncio) {tristeza:2} Desde que ele foi embora, nada faz muito sentido. {ansiedade:2} E se eu não melhorar? E se for sempre assim? {raiva:2} Ninguém me escuta de verdade!", casoSim()).itens; if (pl.some(x => x.texto)) tocar(pl, ROT_PAC); },
   "sim-encerrar"() { encerrarSim(); },
@@ -10497,6 +10518,7 @@ document.addEventListener("change", e => {
   if (id === "rev-autor") { Object.assign(S.estudo.rev, { autor: e.target.value, fila: null, quiz: null }); render(); return; }
   if (id === "lg-obra") { S.estudo.lg.obra = e.target.value; render(); return; }
   if (id === "pl-tipo") { S.estudo.pl.tipo = e.target.value; return; }
+  if (/^el-(mulher|homem|menino|menina|adolescente|idosa)$/.test(id || "") && window.DIVA_EL) { window.DIVA_EL.escolher(id.slice(3), e.target.value); A["el-ouvir"]({ dataset: { v: id.slice(3) } }); return; }
   if (id === "pv-vozF" || id === "pv-vozM") { salvarPrefPac({ [id.slice(3)]: e.target.value }); render(); A["sim-voz-teste"](); return; }
   if (id === "pv-vel") { salvarPrefPac({ vel: +e.target.value }); render(); A["sim-voz-teste"](); return; }
   if (id === "pv-pausas" || id === "pv-rapida") { salvarPrefPac({ [id.slice(3)]: e.target.checked }); render(); return; }
