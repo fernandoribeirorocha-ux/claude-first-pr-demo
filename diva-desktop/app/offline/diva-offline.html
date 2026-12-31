@@ -4547,7 +4547,7 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
   const VOZES = [["airy", "Airy"], ["buttery", "Buttery"], ["rounded", "Rounded"], ["glassy", "Glassy"]]
     .map(([id, n]) => ({ name: "Claude natural · " + n, lang: "pt-BR", voiceURI: "claude:" + id, localService: false, default: false, _claude: id }));
   let T = null, M = null, elOk = false, fila = [], atual = null, audio = null; window.DIVA_SOANDO = false;
-  const urls = new Map(), ev = new EventTarget(), espera = ms => new Promise(r => setTimeout(r, ms));
+  const urls = new Map(), palavras = new Map(), ev = new EventTarget(), espera = ms => new Promise(r => setTimeout(r, ms));
   /* Tom de voz pela emoção do paciente: marcas de interpretação do ElevenLabs (eleven_v4), postas antes da frase e não lidas em voz alta. */
   const EL_TOM = { tristeza: "[sad] [softly]", choro: "[crying] [trembling voice]", ansiedade: "[nervous] [breathless]", raiva: "[angry]", vergonha: "[embarrassed] [softly]", alegria: "[happy] [warmly]", desconfianca: "[suspicious] [cautiously]", apatia: "[tired] [flatly]" };
   let fluxo = ""; try { fluxo = localStorage.getItem("diva-el-fluxo") || ""; } catch (x) {}
@@ -4568,7 +4568,12 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
         const s = lerJSON(await M.callTool("ElevenLabs", "creative_get_flow_run_status", { flow_id: fluxo, session_ids: ses }));
         if (s.has_failures) throw new Error("falhou");
         const l = (s.generation_links || [])[0];
-        if (s.all_completed && l) return l.download_url || l.fallback_download_url;
+        if (s.all_completed && l) {
+          const url = l.download_url || l.fallback_download_url, m = (s.media || []).find(x => x && Array.isArray(x.words));
+          /* Tempos de cada palavra (início e fim, em segundos), para a boca da paciente andar só enquanto ela pronuncia. */
+          if (m) palavras.set(url, m.words.filter(x => x && x.type !== "spacing" && x.end > x.start).map(x => [x.start, x.end]));
+          return url;
+        }
       }
       throw new Error("demorou");
     })();
@@ -4577,8 +4582,8 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
   }
   function tocarUrl(url, rate) {
     return new Promise((ok, erro) => {
-      const a = audio = new Audio(url); a.preservesPitch = true; a.playbackRate = Math.min(1.6, Math.max(0.75, (Number(rate) || 1.25) / 1.25));
-      a.onplaying = () => { window.DIVA_SOANDO = true; }; a.onended = () => { window.DIVA_SOANDO = false; ok(); };
+      const a = audio = new Audio(url); window.DIVA_FALA = { a, w: palavras.get(url) || null }; a.preservesPitch = true; a.playbackRate = Math.min(1.6, Math.max(0.75, (Number(rate) || 1.25) / 1.25));
+      a.onplaying = () => { window.DIVA_SOANDO = true; }; a.onended = () => { window.DIVA_SOANDO = false; window.DIVA_FALA = null; ok(); };
       a.onerror = () => { window.DIVA_SOANDO = false; erro(new Error("audio")); }; a.play().catch(e => { window.DIVA_SOANDO = false; erro(e); });
     });
   }
@@ -4614,7 +4619,7 @@ if (!window.divaVoz && window.claude && typeof window.claude.use === "function" 
     get speaking() { return !!atual || nativo.speaking; }, get pending() { return fila.length > 0 || nativo.pending; }, get paused() { return nativo.paused; },
     getVoices() { const n = nativo.getVoices(); return [...(elOk ? [ELEVEN] : []), ...(T ? VOZES : []), ...n]; },
     speak(u) { if ((elOk || T) && (!u.voice || u.voice._claude || u.voice._eleven)) { fila.push(u); if (!atual) proxima(); } else falarNativo(u); },
-    cancel() { window.DIVA_SOANDO = false; const a = atual; fila = []; atual = null; if (audio) { try { audio.pause(); } catch (x) {} audio = null; } if (a) { try { T && T.stop(); } catch (x) {} disparar(a, "error", { error: "interrupted" }); } nativo.cancel(); },
+    cancel() { window.DIVA_SOANDO = false; window.DIVA_FALA = null; const a = atual; fila = []; atual = null; if (audio) { try { audio.pause(); } catch (x) {} audio = null; } if (a) { try { T && T.stop(); } catch (x) {} disparar(a, "error", { error: "interrupted" }); } nativo.cancel(); },
     pause() { if (atual) this.cancel(); else nativo.pause(); }, resume() { nativo.resume(); },
     addEventListener: (t, f) => ev.addEventListener(t, f), removeEventListener: (t, f) => ev.removeEventListener(t, f)
   };
@@ -11054,8 +11059,15 @@ function cineAtualizar() {
   const soa = window.DIVA_SOANDO === undefined ? true : !!window.DIVA_SOANDO;
   const base = CINE.arq[el.dataset.emo] || "neutro", nome = el.dataset.estado === "falando" && soa ? "falando-" + base : base;
   if (nome !== CINE.atual) { CINE.atual = nome; v.classList.add("troca"); setTimeout(() => { v.src = "cinema/paciente-" + nome + ".mp4"; v.play().catch(() => {}); v.classList.remove("troca"); }, CINE.atual && v.src ? 180 : 0); }
-  if (figReduz()) { if (!v.paused) v.pause(); } else if (v.paused && v.src) v.play().catch(() => {});
+  if (figReduz()) { if (!v.paused) v.pause(); } else if (v.paused && v.src && !(/falando-/.test(nome) && window.DIVA_FALA && window.DIVA_FALA.w)) v.play().catch(() => {});
 }
+/* Sincronia por palavra: com os tempos de cada palavra do ElevenLabs, o vídeo dela falando só anda enquanto ela pronuncia; nas pausas a boca para. */
+setInterval(() => {
+  const f = window.DIVA_FALA, v = document.querySelector("#fig-pac video.cine");
+  if (!v || !/falando-/.test(v.getAttribute("src") || "") || !f || !f.w || !f.w.length || figReduz()) return;
+  const t = f.a.currentTime, dentro = f.w.some(([s, e]) => t >= s - 0.04 && t <= e + 0.02);
+  if (dentro && v.paused) v.play().catch(() => {}); else if (!dentro && !v.paused) v.pause();
+}, 50);
 figAtualizar = (f => function () { const r = f.apply(this, arguments); try { cineAtualizar(); } catch (e) {} return r; })(figAtualizar);
 setInterval(figAtualizar, 400);
 document.addEventListener("input", e => { if (e.target && e.target.id === "sim-texto") { FIG.dig = Date.now(); figAtualizar(); } });
