@@ -21,6 +21,10 @@ app.whenReady().then(async () => { try {
     console.log(e + ":", await st());
     if (e === "tristeza" && process.env.FOTO) fs.writeFileSync(process.env.FOTO, (await w.webContents.capturePage()).toPNG());
   }
+  await js("figEstado = () => 'falando'; figAtualizar(); 1"); await espera(900); console.log("falando:", await st());
+  await js("window.DIVA_SOANDO = false; figAtualizar(); 1"); await espera(900); console.log("falando mas voz ainda não soa:", await st());
+  await js("window.DIVA_SOANDO = true; figAtualizar(); 1"); await espera(900); console.log("voz soando:", await st());
+  await js("delete window.DIVA_SOANDO; figEstado = () => 'silencio'; figAtualizar(); 1"); await espera(900); console.log("silêncio:", await st());
   console.log("erros:", erros.length ? erros.slice(0, 3) : "nenhum");
   app.exit(0);
 } catch (e) { console.log("FALHOU:", e.message); app.exit(1); } });
