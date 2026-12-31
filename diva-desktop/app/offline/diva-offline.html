@@ -6272,8 +6272,8 @@ function perfilEmo(e, i) {
   const forca = [0, 1, 1.7][prefPac().emo] ?? 1, [r, pa] = EMOS[e] || EMOS.neutro, k = [0.6, 1, 1.3][Math.min(3, Math.max(1, i)) - 1] * forca;
   return { rate: 1 + (r - 1) * k, pausa: Math.round(pa * k) };
 }
-const VOZ_FEM = /francisca|thalita|maria|luciana|camila|vit[oó]ria|leila|yara|brenda|giovanna|let[ií]cia|manuela|elza|raquel|fernanda|joana|female|feminin/i;
-const VOZ_MASC = /ant[oô]nio|daniel|donato|f[aá]bio|humberto|j[uú]lio|nicolau|val[eé]rio|felipe|\bmale\b|masculin/i;
+const VOZ_FEM = /francisca|thalita|maria|luciana|camila|vit[oó]ria|leila|yara|brenda|giovanna|let[ií]cia|manuela|elza|raquel|fernanda|joana|grandma|\bflo\b|sandy|shelley|female|feminin/i;
+const VOZ_MASC = /ant[oô]nio|daniel|donato|f[aá]bio|humberto|j[uú]lio|nicolau|val[eé]rio|felipe|reed|eddy|rocko|grandpa|\bmale\b|masculin/i;
 function generoCaso(c) {
   /* Vale a ficha do caso; o roteiro (só o da sessão deste caso) entra apenas quando a ficha não diz o gênero, e só pela primeira palavra de gênero. */
   const qual = t => { const x = semAcento(String(t || "").toLowerCase()), m = x.match(/\b(mulher|feminin\w*|menina|garota|moca|senhora|homem|masculin\w*|menino|rapaz|garoto|senhor)\b/); return !m ? "" : /^(mulher|feminin|menina|garota|moca|senhora)/.test(m[1]) ? "f" : "m"; };
@@ -6290,14 +6290,20 @@ function personagemCaso(c) {
 }
 function personagemAtual() { try { return personagemCaso((S.sim.iniciada || S.sim.caso) ? casoSim() : null); } catch (e) { return "mulher"; } }
 function vozPaciente(c) {
-  const u = vozUnica(); if (u) return u;
-  const g = generoCaso(c), vs = vozesPt(); if (!vs.length) return null;
+  /* A voz acompanha o personagem: homem e menino com voz masculina, senhora com voz de senhora, mesmo com "Esta voz em todas as falas" ligada.
+     No Divã publicado a voz do ElevenLabs/Claude segue, e a camada de voz escolhe a do personagem. */
+  const u = vozUnica(), b0 = vozBase(); if (u && (u._eleven || u._claude)) return u; if (b0 && (b0._eleven || b0._claude)) return b0;
+  const g = generoCaso(c), vs = vozesPt(); if (!vs.length) return u;
+  const pers = personagemCaso(c), idade = parseInt(((c && c.ficha) || {}).idade, 10) || 0;
+  const melhor = re => vs.filter(v => re.test(v.name)).sort((a, b) => notaVoz(b) - notaVoz(a))[0];
+  const esp = pers === "idosa" ? melhor(/grandma/i) : g === "m" && idade >= 60 ? melhor(/grandpa/i) : g === "m" ? (pers === "homem" ? melhor(/felipe|reed/i) : melhor(/eddy|rocko/i)) || melhor(/felipe|reed|eddy|rocko/i) : null;
+  if (u) return g && VOZ_MASC.test(u.name) !== (g === "m") ? (esp || melhor(g === "m" ? VOZ_MASC : VOZ_FEM) || u) : (esp && pers === "idosa" ? esp : u);
   const P = prefPac(), escolhida = vs.find(v => v.name === (g === "m" ? P.vozM : P.vozF)) || (!g && vs.find(v => v.name === (P.vozF || P.vozM)));
   if (escolhida) return escolhida;
   const base = vozBase(), re = g === "f" ? VOZ_FEM : VOZ_MASC;
-  if (!g || !base || re.test(base.name)) return base;
+  if (!g || !base || re.test(base.name)) return pers === "idosa" && esp ? esp : base;
   /* Nunca troca uma voz natural por uma sintética antiga: só aceita outra voz do mesmo nível de qualidade. */
-  return vs.find(v => re.test(v.name) && familiaVoz(v) >= familiaVoz(base) && /br/i.test(v.lang) === /br/i.test(base.lang)) || base;
+  return esp || vs.find(v => re.test(v.name) && familiaVoz(v) >= familiaVoz(base) && /br/i.test(v.lang) === /br/i.test(base.lang)) || melhor(re) || base;
 }
 function fatorIdade(c) { const n = parseInt(((c && c.ficha) || {}).idade, 10); return !n ? 1 : n >= 60 ? 0.97 : n <= 17 ? 1.03 : 1; }
 /* Duração das pausas dos gestos, em ms: curtas o bastante para não arrastar, longas o bastante para serem ouvidas. */
