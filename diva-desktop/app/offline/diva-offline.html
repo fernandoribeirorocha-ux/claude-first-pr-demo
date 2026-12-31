@@ -4521,7 +4521,21 @@ if (window.divaVoz) (() => {
   Object.defineProperty(window, "speechSynthesis", { configurable: true, get: () => S });
   window.SpeechSynthesisUtterance = Fala;
   window.DIVA_VOZ_MAC = true;
-  divaVoz.lista().then(l => { vozes = (l || []).map(v => ({ name: v.name, lang: v.lang, voiceURI: v.name, localService: true, default: false })); ev.dispatchEvent(new Event("voiceschanged")); }).catch(() => {});
+  divaVoz.lista().then(l => {
+    vozes = (l || []).map(v => ({ name: v.name, lang: v.lang, voiceURI: v.name, localService: true, default: false }));
+    /* Luciana em todas as falas: a melhor Luciana instalada (Premium, depois Melhorada, depois a comum) vira a voz única do app.
+       Na primeira vez liga "Esta voz em todas as falas"; depois só troca por uma Luciana melhor quando ela for instalada. */
+    try {
+      const nivel = v => /premium/i.test(v.name) ? 3 : /enhanced|melhorad|aprimorad/i.test(v.name) ? 2 : 1;
+      const lu = vozes.filter(v => /^luciana/i.test(v.name)).sort((a, b) => nivel(b) - nivel(a))[0];
+      const atual = vozes.find(v => v.name === TTS.pref.voz);
+      if (lu && (!TTS.pref.luciana1 || (/^luciana/i.test(TTS.pref.voz || "") && (!atual || nivel(lu) > nivel(atual))))) {
+        if (!TTS.pref.luciana1) TTS.pref.unica = true;
+        TTS.pref.voz = lu.name; TTS.pref.luciana1 = true; salvarPrefVoz();
+      }
+    } catch (x) {}
+    ev.dispatchEvent(new Event("voiceschanged"));
+  }).catch(() => {});
 })();
 /* Divã publicado no Claude: a leitura usa as vozes naturais do Claude (capacidade tts), em português do Brasil.
    Fora do Claude, no app de computador ou para quem não tem acesso, nada muda: segue a voz do navegador. */
@@ -10633,12 +10647,15 @@ function f3Init() {
   malha(new T.CylinderGeometry(0.13, 0.1, 0.24, 16), M.vaso, cena, 1.75, 0.12, -0.8);
   for (let i = 0; i < 9; i++) { const f = malha(new T.SphereGeometry(0.15, 10, 8), M.planta, cena, 1.75 + Math.cos(i * 2.4) * 0.13, 0.4 + i * 0.075, -0.8 + Math.sin(i * 2.4) * 0.13); f.scale.set(0.5, 1, 0.22); f.rotation.set(Math.sin(i) * 0.5, i * 2.4, Math.cos(i * 1.7) * 0.5); }
   /* Luz de três pontos + ambiente gerado de uma sala clara (reflexos e luz indireta, como nos motores de jogo). */
-  const hemi = new T.HemisphereLight("#ffffff", "#8a7a66", 0.35); cena.add(hemi);
-  const sol = new T.DirectionalLight("#fff1dd", 0.95); sol.position.set(1.7, 2.5, 2.9); sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048);
+  /* Esquema de cinema: chave quente e alta à direita da câmera (única com sombra, suave), preenchimento frio e baixo do lado oposto
+     (razão chave:preenchimento de uns 4:1, para o rosto ter volume) e luz de recorte quente por trás, que separa cabelo e ombros do fundo. */
+  const hemi = new T.HemisphereLight("#fff6ec", "#7d6a58", 0.3); cena.add(hemi);
+  const sol = new T.DirectionalLight("#ffe4c4", 1.1); sol.position.set(1.9, 2.6, 2.4); sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048);
   Object.assign(sol.shadow.camera, { left: -1.3, right: 1.3, top: 1.9, bottom: -0.3, near: 0.5, far: 8 }); sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.012; sol.shadow.radius = 6; cena.add(sol);
-  const contra = new T.DirectionalLight("#cfe0ff", 0.4); contra.position.set(-2.2, 2.1, -1.2); cena.add(contra);
+  const preenche = new T.DirectionalLight("#dfe7ff", 0.28); preenche.position.set(-2.4, 1.2, 2.2); cena.add(preenche);
+  const contra = new T.DirectionalLight("#ffcf98", 1.2); contra.position.set(-1.1, 2.4, -2.1); cena.add(contra);
   const abajur = new T.PointLight("#ffcf8f", 0.55, 5, 2); abajur.position.set(-1.05, 1.45, -0.75); cena.add(abajur);
-  Object.assign(F3, { hemi, sol, contra, abajur, pac: null, J: null, piscaEm: 2, pisca: 0, olhoEm: 0, desvio: [0, 0], tq: performance.now(), w: 0, h: 0 });
+  Object.assign(F3, { hemi, sol, preenche, contra, abajur, pac: null, J: null, piscaEm: 2, pisca: 0, olhoEm: 0, desvio: [0, 0], tq: performance.now(), w: 0, h: 0, vel: {}, alvoAnt: {}, enf: 0, emoAnt: "", pk: { t0: -1e9, amp: 1 }, microEm: 0, micro: [0, 0], susEm: 0, sus: -1e9, dol: 1, dolV: 0, camB: null });
   try { const amb = new T.Scene(); amb.add(new T.Mesh(new T.BoxGeometry(8, 5, 8), new T.MeshBasicMaterial({ color: "#b9b4ac", side: T.BackSide })));
     const pl = (w, h, x, y, z, c) => { const o = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: c, side: T.DoubleSide })); o.position.set(x, y, z); o.lookAt(0, 0.5, 0); amb.add(o); };
     pl(3, 2.4, 3.6, 1.2, 2.2, "#ffffff"); pl(2.4, 2, -3.8, 1, 0.5, "#dfe8ff"); pl(4, 4, 0, 2.45, 0, "#f3efe6"); pl(1, 0.8, -2, 0.6, -3, "#ffc98a");
@@ -10653,7 +10670,7 @@ function f3Tema() {
   F3.M.parede.color.copy(lin(esc ? sup.clone().lerp(ac, 0.14) : sup.clone().lerp(ac, 0.12)));
   F3.M.piso.color.set(esc ? "#6a5848" : "#e6d2b8").convertSRGBToLinear(); F3.M.tapete.color.copy(lin(esc ? ac.clone().lerp(bg, 0.6) : ac.clone().lerp(sup, 0.55)));
   F3.M.poltrona.color.copy(lin(esc ? ac.clone().lerp(bg, 0.45) : ac.clone().lerp(sup, 0.3))); F3.M.quadro.color.copy(lin(esc ? sup.clone().lerp(ac, 0.3) : sup.clone()));
-  F3.hemi.intensity = esc ? 0.22 : 0.45; F3.sol.intensity = esc ? 0.9 : 1.5; F3.contra.intensity = esc ? 0.6 : 0.8; F3.abajur.intensity = esc ? 2.2 : 0.8; F3.R.toneMappingExposure = esc ? 1.0 : 0.95;
+  F3.hemi.intensity = esc ? 0.2 : 0.38; F3.sol.intensity = esc ? 1.0 : 1.6; F3.preenche.intensity = esc ? 0.2 : 0.32; F3.contra.intensity = esc ? 1.3 : 1.5; F3.abajur.intensity = esc ? 2.2 : 0.8; F3.R.toneMappingExposure = esc ? 1.0 : 0.92;
   F3.mats.forEach(m => { m.envMapIntensity = (esc ? 0.3 : 0.6) * (m.userData.env || 1); }); F3.suja = true;
 }
 function f3Paciente() {
@@ -10741,6 +10758,21 @@ function f3Palavra(palavra, rate) {
   seq = seq.slice(0, 10); const passo = Math.min(95, Math.max(48, 68 / (rate || 1))); let t = agora;
   F3.fila = seq.map(k => { const o = { t0: t, t1: t + passo * (k === "c" || k === "m" || k === "f" ? 0.7 : 1.25), v: F3_VIS[k] }; t = o.t1; return o; });
   F3.fala = 1; F3.ultPulso = t;
+  /* Batida: palavras longas às vezes ganham ênfase (sobrancelha sobe, a cabeça marca), como na fala real. */
+  if (palavra && letras.length >= 6 && Math.random() < 0.45) F3.enf = Math.min(1.2, (F3.enf || 0) + 0.8);
+}
+/* Ruído suave (valor interpolado em quíntica) em vez de senos: movimento orgânico, sem repetição visível e sem tremor. */
+const f3Ruido = (t, s) => { const i = Math.floor(t), f = t - i, h = n => { const x = Math.sin(n * 127.1 + s * 311.7) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; }, u = f * f * f * (f * (f * 6 - 15) + 10); return h(i) + (h(i + 1) - h(i)) * u; };
+const f3Fbm = (t, s) => f3Ruido(t, s) * 0.68 + f3Ruido(t * 2.13 + 7.3, s + 3) * 0.32;
+/* Mola amortecida (massa-mola): w é a frequência, z o amortecimento; z < 1 deixa um leve passar do ponto e voltar (follow-through). */
+function f3Mola(c, v, k, alvo, dt, w, z) { const n = dt > 0.02 ? 2 : 1, h = dt / n; let x = c[k] ?? alvo, vv = v[k] || 0; for (let i = 0; i < n; i++) { vv += (w * w * (alvo - x) - 2 * z * w * vv) * h; x += vv * h; } c[k] = x; v[k] = vv; }
+const F3_MOLA = { inclina: [3.3, 0.66], curva: [2.9, 0.7], ombro: [2.5, 0.62], cabP: [2.7, 0.64], cabY: [2.4, 0.66], cabR: [2.6, 0.68], olhoX: [11, 0.85], olhoY: [11, 0.85], sobr: [9, 0.75], canto: [7, 0.8], palp: [9, 0.9], tenso: [5, 0.9] };
+const F3_ANTECIPA = { inclina: 1, curva: 1, cabP: 1, cabY: 1, cabR: 1, ombro: 1 };
+/* Piscar: fecha rápido (~75 ms), segura um instante e abre mais devagar (~170 ms); o olho direito vem uns 12 ms depois. */
+function f3Piscada(ms) { if (ms < 0) return 0; if (ms < 75) return Math.sin(ms / 75 * Math.PI / 2); if (ms < 110) return 1; if (ms < 280) return 1 - f3sm(0, 1, (ms - 110) / 170); return 0; }
+function f3AgendaPiscar(agora, c, logo) {
+  if (logo) { F3.piscaEm = agora + logo; return; }
+  const base = (c.tenso > 0.3 || c.perna > 0.3 ? 1.7 : 3.3) * (F3.est === "falando" ? 0.8 : 1) * 1000; F3.piscaEm = agora + base * (0.3 + Math.random() * 1.4);
 }
 function f3Quadro(agora) {
   F3.raf = 0; const el = document.getElementById("fig-pac");
@@ -10750,47 +10782,97 @@ function f3Quadro(agora) {
   F3.raf = requestAnimationFrame(f3Quadro);
   if (document.hidden) return;
   const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
-  if (w !== F3.w || h !== F3.h) { F3.w = w; F3.h = h; F3.R.setSize(w, h, false); F3.cam.aspect = w / h; const perto = h < 230, d = perto ? 1.45 : 1.95, alvoY = perto ? 1.14 : 1.05; F3.cam.position.set(d * 0.37, alvoY + d * 0.07, d * 0.93 + 0.05); F3.cam.lookAt(0.01, alvoY, 0.06); F3.cam.updateProjectionMatrix(); F3.suja = true; }
+  const reduz = figReduz(), cam = F3.cam;
+  if (w !== F3.w || h !== F3.h) { F3.w = w; F3.h = h; F3.R.setSize(w, h, false); cam.aspect = w / h; const perto = h < 230, d = perto ? 1.45 : 1.95, alvoY = perto ? 1.14 : 1.05;
+    F3.camB = { p: new F3.T.Vector3(d * 0.37, alvoY + d * 0.07, d * 0.93 + 0.05), a: new F3.T.Vector3(0.01, alvoY, 0.06) }; cam.position.copy(F3.camB.p); cam.lookAt(F3.camB.a); cam.updateProjectionMatrix(); F3.suja = true; }
   const dt = Math.min(0.05, Math.max(0.001, (agora - F3.tq) / 1000)); F3.tq = agora;
-  const reduz = figReduz(), J = F3.J, a = f3Alvo(), c = F3.cur, falando = F3.est === "falando";
-  if (reduz) { let mudou = F3.suja; for (const k in a) { if (c[k] !== a[k]) { c[k] = a[k]; mudou = true; } } F3.fala = 0; F3.fila = []; if (!mudou) return; }
-  else { const kp = 1 - Math.exp(-dt * 3.2), ko = 1 - Math.exp(-dt * 9); for (const k in a) c[k] = (c[k] ?? a[k]) + (a[k] - (c[k] ?? a[k])) * (k.startsWith("olho") || k === "sobr" || k === "canto" ? ko : kp); F3.t += dt; }
-  const t = F3.t, sin = Math.sin, micro = reduz ? 0 : 1;
+  const J = F3.J, a = f3Alvo(), c = F3.cur, v = F3.vel, falando = F3.est === "falando";
+  if (reduz) { let mudou = F3.suja; for (const k in a) { if (c[k] !== a[k]) { c[k] = a[k]; mudou = true; } v[k] = 0; } F3.fala = 0; F3.fila = []; F3.enf = 0;
+    if (mudou && F3.camB) { cam.position.copy(F3.camB.p); cam.lookAt(F3.camB.a); } if (!mudou) return; }
+  else {
+    /* Poses por molas amortecidas; numa mudança de alvo, um pequeno impulso contrário dá a antecipação (o corpo "toma impulso"). */
+    for (const k in a) { const ant = F3.alvoAnt[k]; if (F3_ANTECIPA[k] && ant != null && Math.abs(a[k] - ant) > 0.03) v[k] = (v[k] || 0) - (a[k] - ant) * 0.9; F3.alvoAnt[k] = a[k];
+      const m = F3_MOLA[k]; if (m) f3Mola(c, v, k, a[k], dt, m[0], m[1]); else f3Mola(c, v, k, a[k], dt, 3.6, 1); }
+    F3.t += dt;
+  }
+  const t = F3.t, sin = Math.sin, micro = reduz ? 0 : 1, N = (fr, s) => reduz ? 0 : f3Fbm(t * fr, s);
+  /* Mudou a emoção: uma piscada logo em seguida (o rosto "reorganiza" a expressão). */
+  if (F3.emo !== F3.emoAnt) { if (F3.emoAnt && !reduz) { f3AgendaPiscar(agora, c, 90); F3.pk.dupla = Math.random() < 0.4; } F3.emoAnt = F3.emo; }
   /* Boca */
   if (!reduz && falando && !F3.fila.length && agora - F3.ultPulso > 240) f3Palavra(null, 1);
   while (F3.fila.length && F3.fila[0].t1 < agora) F3.fila.shift();
   const vis = !reduz && F3.fila.length && F3.fila[0].t0 <= agora ? F3.fila[0].v : [0, 0, 0], B = F3.boca, kb = reduz ? 1 : 1 - Math.exp(-dt * 24);
   B.jaw += (vis[0] * (0.75 + 0.25 * c.tenso) - B.jaw) * kb; B.wide += (Math.max(vis[1], Math.max(0, c.canto) * 0.75) - B.wide) * kb; B.round += (vis[2] - B.round) * kb; B.frown += (Math.max(0, -c.canto) - B.frown) * (reduz ? 1 : 1 - Math.exp(-dt * 6));
   const inf = J.rosto.morphTargetInfluences; inf[0] = B.jaw + (c.rosto ? 0.12 : 0); inf[1] = B.wide; inf[2] = B.round; inf[3] = B.frown;
-  if (!reduz) F3.fala *= Math.exp(-dt * 5);
+  if (!reduz) { F3.fala *= Math.exp(-dt * 5); F3.enf *= Math.exp(-dt * 4.5); }
+  const enf = reduz ? 0 : F3.enf;
   if (F3.est !== "silencio") F3.silDesde = agora; const sil = reduz ? 0 : Math.min(1, Math.max(0, (agora - F3.silDesde - 6000) / 14000));
-  F3.fase = (F3.fase || 0) + dt * Math.PI * 2 * c.resp; const resp = reduz ? 0 : sin(F3.fase) * c.respAmp;
-  const gesto = falando && !c.rosto && c.cruza < 0.3 ? Math.max(0, sin(t * 1.9) * 0.6 + sin(t * 3.1 + 1) * 0.4) * (0.4 + 0.6 * Math.min(1, F3.fala)) : 0;
-  const treme = reduz ? 0 : c.treme * sin(t * 21) * 0.006;
-  J.coluna.rotation.x = c.inclina + resp * 0.006 + micro * sin(t * 0.31) * 0.008; J.coluna.rotation.z = micro * sin(t * 0.23 + 1) * 0.012 + (c.cruza ? 0.03 : 0); J.coluna.rotation.y = micro * sin(t * 0.17) * 0.015;
+  /* Respiração com variação de ritmo e profundidade; de tempos em tempos um suspiro (mais longo e fundo), mais frequente na tristeza. */
+  if (!reduz && agora > F3.susEm) { if (F3.susEm && !falando) F3.sus = agora; const triste = /tristeza|choro|apatia/.test(F3.emo); F3.susEm = agora + (triste ? 11000 : 20000) + Math.random() * (triste ? 12000 : 22000); }
+  const sus = reduz ? 0 : (agora - F3.sus < 4200 ? sin(Math.PI * (agora - F3.sus) / 4200) : 0);
+  F3.fase = (F3.fase || 0) + dt * Math.PI * 2 * c.resp * (1 + 0.14 * N(0.05, 10)) * (1 - 0.4 * sus);
+  const resp = reduz ? 0 : sin(F3.fase) * c.respAmp * (1 + 0.22 * N(0.07, 11)) * (1 + 1.3 * sus) + sus * 0.6;
+  const gesto = falando && !c.rosto && c.cruza < 0.3 ? Math.max(0, N(0.75, 12) * 1.1 + 0.3) * (0.4 + 0.6 * Math.min(1, F3.fala)) : 0;
+  const treme = reduz ? 0 : c.treme * (sin(t * 21) * 0.6 + f3Ruido(t * 9, 14) * 0.4) * 0.006 * (0.55 + 0.45 * Math.max(0, f3Ruido(t * 0.45, 15)));
+  /* Transferência de peso: o quadril desliza devagar para um lado e a coluna compensa (contraposto), a cabeça fica quase no lugar. */
+  const peso = N(0.06, 9);
+  J.quadril.rotation.z = peso * 0.014; J.quadril.position.x = peso * 0.005;
+  J.coluna.rotation.x = c.inclina + resp * 0.006 + micro * N(0.17, 1) * 0.01; J.coluna.rotation.z = -peso * 0.022 + micro * N(0.11, 2) * 0.01 + (c.cruza ? 0.03 : 0); J.coluna.rotation.y = micro * N(0.09, 3) * 0.018;
   J.peito.rotation.x = c.curva - resp * 0.012; J.peito.position.y = 0.25 + resp * 0.003 + treme; J.torax.scale.set(1 + resp * 0.012, 1, 1 + resp * 0.04);
-  /* Olhar antecede a cabeça: os olhos saltam, a cabeça acompanha parte do caminho. */
-  if (!reduz && agora > F3.olhoEm) { F3.olhoEm = agora + 900 + Math.random() * 2600; F3.desvio = F3.est === "escutando" ? [(Math.random() - 0.5) * 0.12, 0] : [(Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.16]; }
-  const ax = c.olhoX + (reduz ? 0 : F3.desvio[0]), ay = c.olhoY - sil * 0.6 + (reduz ? 0 : F3.desvio[1]), ko2 = reduz ? 1 : 1 - Math.exp(-dt * 30); F3.olho[0] += (ax - F3.olho[0]) * ko2; F3.olho[1] += (ay - F3.olho[1]) * ko2;
-  F3.cabSeg = F3.cabSeg || [0, 0]; const ks = reduz ? 1 : 1 - Math.exp(-dt * 2.2); F3.cabSeg[0] += (F3.olho[0] * 0.1 - F3.cabSeg[0]) * ks; F3.cabSeg[1] += (F3.olho[1] * 0.06 - F3.cabSeg[1]) * ks;
-  J.cab.rotation.x = c.cabP + sil * 0.16 - B.jaw * 0.03 - F3.cabSeg[1] + (falando ? micro * sin(t * 2.3) * 0.02 : 0) + micro * sin(t * 0.43) * 0.012 + resp * 0.005;
-  J.cab.rotation.y = c.cabY + F3.cabSeg[0] + (falando ? micro * sin(t * 1.3 + 0.5) * 0.06 : micro * sin(t * 0.19) * 0.025) + (F3.g.includes("cabeca") && !reduz ? sin(t * 5) * 0.09 : 0);
-  J.cab.rotation.z = c.cabR + micro * sin(t * 0.37 + 2) * 0.012;
-  if (!reduz) { if (agora > F3.piscaEm) { F3.pisca = 1; F3.piscaEm = agora + (c.tenso || c.perna ? 1400 : 2600) + Math.random() * 3200; } F3.pisca = Math.max(0, F3.pisca - dt * 6.5); }
-  const fecha = Math.min(1, Math.sin(Math.min(1, F3.pisca) * Math.PI) + c.palp * 0.45 + (c.rosto ? 0.5 : 0)), gx = F3.olho[0] * 0.3 - c.cabY * 0.35, gy = F3.olho[1] * 0.25;
+  /* Olhar: sacadas rápidas entre fixações; na fala o olhar se afasta para pensar e volta; escutando, fixa em quem fala.
+     Vergonha, tristeza e choro puxam o olhar para baixo e para o lado. Microssacadas mantêm o olho vivo durante a fixação. */
+  if (!reduz && agora > F3.olhoEm) {
+    const baixo = /vergonha|tristeza|choro|apatia/.test(F3.emo), r = Math.random, ant = F3.desvio; let nx, ny;
+    if (F3.est === "escutando") { if (r() < 0.82) { nx = (r() - 0.5) * 0.06; ny = (r() - 0.5) * 0.04; } else { nx = (r() < 0.5 ? -1 : 1) * (0.18 + r() * 0.15); ny = -0.05 - r() * 0.08; } }
+    else if (falando) { if (r() < (baixo ? 0.72 : 0.5)) { nx = (r() < 0.6 ? 1 : -1) * (0.15 + r() * 0.25); ny = baixo ? -0.15 - r() * 0.15 : (r() - 0.6) * 0.22; } else { nx = (r() - 0.5) * 0.05; ny = (r() - 0.5) * 0.04; } }
+    else { nx = (r() - 0.5) * (baixo ? 0.3 : 0.45); ny = (baixo ? -0.12 : 0) + (r() - 0.55) * 0.2; }
+    if (baixo && F3.est !== "escutando" && r() < 0.35) { nx = c.olhoX * 0.2 + (r() - 0.5) * 0.1; ny = -0.22 - r() * 0.12; }
+    F3.desvio = [nx, ny]; const salto = Math.hypot(nx - ant[0], ny - ant[1]);
+    F3.olhoEm = agora + (falando ? 450 + r() * 1300 : F3.est === "escutando" ? 900 + r() * 2600 : 700 + r() * 2400);
+    if (salto > 0.22 && r() < 0.35 && agora < F3.piscaEm - 300) f3AgendaPiscar(agora, c, 20);
+  }
+  if (!reduz && agora > F3.microEm) { F3.micro = [(Math.random() - 0.5) * 0.024, (Math.random() - 0.5) * 0.016]; F3.microEm = agora + 220 + Math.random() * 520; }
+  const ax = c.olhoX + (reduz ? 0 : F3.desvio[0] + F3.micro[0]), ay = c.olhoY - sil * 0.6 + (reduz ? 0 : F3.desvio[1] + F3.micro[1]), ko2 = reduz ? 1 : 1 - Math.exp(-dt * 55);
+  F3.olho[0] += (ax - F3.olho[0]) * ko2; F3.olho[1] += (ay - F3.olho[1]) * ko2;
+  /* A cabeça segue o olhar com atraso e mola (olho primeiro, cabeça depois) e arrasta atrás do tronco: follow-through. */
+  F3.cabSeg = F3.cabSeg || [0, 0]; F3.cabV = F3.cabV || {};
+  if (reduz) { F3.cabSeg[0] = F3.olho[0] * 0.12; F3.cabSeg[1] = F3.olho[1] * 0.07; } else { f3Mola(F3.cabSeg, F3.cabV, 0, F3.olho[0] * 0.12, dt, 3.2, 0.72); f3Mola(F3.cabSeg, F3.cabV, 1, F3.olho[1] * 0.07, dt, 3.2, 0.72); }
+  const arrasto = reduz ? 0 : (v.inclina || 0) * 0.11 + (v.curva || 0) * 0.08;
+  J.cab.rotation.x = c.cabP + sil * 0.16 - B.jaw * 0.03 - F3.cabSeg[1] - arrasto + enf * 0.028 + (falando ? N(1.05, 8) * 0.022 : 0) + micro * N(0.23, 4) * 0.014 + resp * 0.005;
+  J.cab.rotation.y = c.cabY + F3.cabSeg[0] + (falando ? N(0.55, 5) * 0.06 : N(0.14, 6) * 0.03) + (F3.g.includes("cabeca") && !reduz ? sin(t * 5) * 0.09 : 0);
+  J.cab.rotation.z = c.cabR + micro * N(0.19, 7) * 0.016 + peso * 0.012;
+  /* Piscar irregular e assimétrico; às vezes duplo, às vezes parcial; a pálpebra acompanha o olhar para baixo. */
+  if (!reduz && agora > F3.piscaEm) { const pk = F3.pk, dupla = pk.dupla; pk.t0 = agora; pk.amp = Math.random() < 0.18 ? 0.6 : 1; pk.d2 = dupla ? 260 + Math.random() * 80 : 0; pk.dupla = !dupla && Math.random() < 0.12; f3AgendaPiscar(agora, c); }
+  const pisc = i => { if (reduz) return 0; const ms = agora - F3.pk.t0 - i * 12; return Math.max(f3Piscada(ms), F3.pk.d2 ? f3Piscada(ms - F3.pk.d2) : 0) * F3.pk.amp; };
+  const gx = F3.olho[0] * 0.3 - c.cabY * 0.35, gy = F3.olho[1] * 0.25;
   J.olhos.forEach(o => { o.rotation.set(-gy, gx - o.userData.s * 0.03, 0); });
-  J.palp.forEach(p => { p.rotation.x = -0.66 + Math.max(0, fecha) * 1.02 - gy * 0.5; }); J.palpInf.forEach(p => { p.rotation.x = 0.7 - Math.max(0, c.canto) * 0.12 - Math.max(0, fecha) * 0.12; });
-  J.sobr.forEach(o => { o.rotation.z = -o.userData.s * c.sobr * 0.3; o.position.y = 0.029 + Math.max(0, c.sobr) * 0.003 - Math.max(0, -c.sobr) * 0.003 + (falando ? B.jaw * 0.0012 : 0); });
+  J.palp.forEach((p, i) => { const fecha = Math.min(1, pisc(i) + c.palp * 0.45 + (c.rosto ? 0.5 : 0)); p.rotation.x = -0.66 + Math.max(0, fecha) * 1.02 - gy * 0.5; });
+  J.palpInf.forEach((p, i) => { const fecha = Math.min(1, pisc(i) + c.palp * 0.45); p.rotation.x = 0.7 - Math.max(0, c.canto) * 0.12 - Math.max(0, fecha) * 0.12; });
+  const sobr = c.sobr + enf * 0.3;
+  J.sobr.forEach(o => { o.rotation.z = -o.userData.s * sobr * 0.3; o.position.y = 0.029 + Math.max(0, sobr) * 0.003 - Math.max(0, -sobr) * 0.003 + (falando ? B.jaw * 0.0012 : 0); });
+  /* Braços: os ombros sobem e descem atrás do tronco (sobreposição) e as mãos chegam por último. */
+  const lagOmb = reduz ? 0 : -(v.ombro || 0) * 0.02 - (v.inclina || 0) * 0.006, lagBr = reduz ? 0 : (v.inclina || 0) * 0.12;
   J.bracos.forEach(({ s, om, cot, mao, dedos }) => {
     const d = s > 0 ? 1 : 0, rosto = d ? c.rosto : c.rosto * 0.15, tor = c.torce, cr = c.cruza, g = d ? gesto : gesto * 0.35;
     const mix = (base, tv, rv, cv2) => base + (tv - base) * tor * (1 - rosto) * (1 - cr) + (rv - base) * rosto + (cv2 - base) * cr * (1 - rosto);
-    om.rotation.x = mix(-0.4, -0.5, -1.0, -0.42) - g * 0.22 - c.tenso * 0.05; om.rotation.z = s * (mix(0.13, 0.04, -0.1, 0.03) + g * 0.1); om.position.y = 0.238 + c.ombro + resp * 0.004 + treme;
-    cot.rotation.x = mix(-0.72, -0.84, -2.05, d ? -1.42 : -1.3) - g * 0.55; cot.rotation.y = -s * (mix(0.3, 0.64, 0.55, 1.2) - g * 0.25) + (tor && !reduz ? sin(t * 6.2 + d * 1.6) * 0.05 * tor * (1 - rosto) : 0);
-    mao.rotation.x = 0.12 + g * 0.5 * sin(t * 2.7) - rosto * 0.3; const curl = 0.32 + c.tenso * 0.75 + rosto * 0.3 + tor * 0.25 + (reduz ? 0 : sin(t * 0.9 + d) * 0.04) - g * 0.15;
+    om.rotation.x = mix(-0.4, -0.5, -1.0, -0.42) - g * 0.22 - c.tenso * 0.05 + lagBr * 0.5; om.rotation.z = s * (mix(0.13, 0.04, -0.1, 0.03) + g * 0.1); om.position.y = 0.238 + c.ombro + resp * 0.004 + treme + lagOmb;
+    cot.rotation.x = mix(-0.72, -0.84, -2.05, d ? -1.42 : -1.3) - g * 0.55 + lagBr; cot.rotation.y = -s * (mix(0.3, 0.64, 0.55, 1.2) - g * 0.25) + (tor && !reduz ? sin(t * 6.2 + d * 1.6) * 0.05 * tor * (1 - rosto) : 0);
+    mao.rotation.x = 0.12 + g * 0.5 * N(1.5, 13 + d) - rosto * 0.3; const curl = 0.32 + c.tenso * 0.75 + rosto * 0.3 + tor * 0.25 + micro * N(0.5, 16 + d) * 0.05 - g * 0.15;
     dedos.forEach(([d1, d2], q) => { d1.rotation.x = curl * (0.8 + q * 0.08); d2.rotation.x = curl * 1.15; });
   });
-  J.pernas.forEach(({ s, cx, jo }) => { const b = s > 0 && !reduz ? c.perna * Math.abs(sin(t * 15)) * 0.045 : 0; cx.rotation.x = -Math.PI / 2 + 0.03 - b; cx.rotation.z = s * 0.08; jo.rotation.x = Math.PI / 2 - 0.05 + b * 0.4; });
-  F3.suja = false; F3.R.render(F3.cena, F3.cam);
+  /* Perna ansiosa: vem em surtos, não como um metrônomo. */
+  const surto = reduz ? 0 : f3sm(-0.25, 0.35, f3Ruido(t * 0.22, 17));
+  J.pernas.forEach(({ s, cx, jo }) => { const b = s > 0 && !reduz ? c.perna * surto * Math.abs(sin(t * 14)) * 0.045 : 0; cx.rotation.x = -Math.PI / 2 + 0.03 - b; cx.rotation.z = s * 0.08; jo.rotation.x = Math.PI / 2 - 0.05 + b * 0.4; });
+  /* Câmera: "na mão" muito leve (ruído lento de poucos milímetros) e um dolly lento que se aproxima no silêncio longo e na tristeza.
+     Com movimento reduzido, a câmera fica parada no enquadramento base. */
+  if (!reduz && F3.camB) {
+    const perto = (/tristeza|choro/.test(F3.emo) ? 0.045 : 0) + sil * 0.035 + (F3.est === "escutando" ? 0.01 : 0), dv = { d: F3.dol }, dV = { d: F3.dolV };
+    f3Mola(dv, dV, "d", 1 - perto, dt, 0.55, 1); F3.dol = dv.d; F3.dolV = dV.d;
+    const A = F3.camB.a, P = F3.camB.p;
+    cam.position.set(A.x + (P.x - A.x) * F3.dol + N(0.21, 20) * 0.004, A.y + (P.y - A.y) * F3.dol + N(0.17, 21) * 0.003, A.z + (P.z - A.z) * F3.dol + N(0.19, 22) * 0.003);
+    cam.lookAt(A.x + N(0.13, 23) * 0.002, A.y + N(0.16, 24) * 0.0016, A.z); cam.rotateZ(N(0.11, 25) * 0.0016);
+  }
+  F3.suja = false; F3.R.render(F3.cena, cam);
 }
 function f3Sincronizar(est, emo, g) {
   if (!FIG.on) return;
