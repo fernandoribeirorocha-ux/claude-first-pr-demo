@@ -6305,12 +6305,18 @@ function personagemCaso(c) {
   if (n >= 60) return g === "m" ? "homem" : "idosa";
   return g === "m" ? "homem" : "mulher";
 }
+const ROT_PERS = { mulher: "Mulher adulta", homem: "Homem adulto", menino: "Menino", menina: "Menina", adolescente: "Adolescente", idosa: "Senhora" };
+const AMOSTRA_PERS = { mulher: "Desde que ele foi embora, eu não consigo mais dormir direito. Fico pensando se a culpa foi minha.", homem: "Eu não sei bem por que vim. Minha mulher insistiu. Ultimamente eu acordo às quatro da manhã e não durmo mais.", menino: "Tem um monstro que mora embaixo da minha cama. Ele só aparece quando a mamãe apaga a luz.", menina: "Na escola eu fico quietinha. A professora pergunta e a minha voz não sai.", adolescente: "Eu só vim porque minha mãe me obrigou. Não tem nada de errado comigo, tá?", idosa: "Faz dois anos que o meu marido se foi, e a casa ainda tem o cheiro dele." };
+/* Voz do paciente pelo personagem, ignorando a voz escolhida à mão para ele (usada para mostrar a automática). */
+function vozAutoPers(pers) { const M = { homem: { genero: "Homem", idade: "40" }, menino: { genero: "Menino", idade: "7" }, adolescente: { genero: "Homem", idade: "15" }, idosa: { genero: "Mulher", idade: "65" }, menina: { genero: "Menina", idade: "8" }, mulher: { genero: "Mulher", idade: "35" } }; return vozPaciente({ ficha: M[pers] || M.mulher }, true); }
 function personagemAtual() { try { return personagemCaso((S.sim.iniciada || S.sim.caso) ? casoSim() : null); } catch (e) { return "mulher"; } }
-function vozPaciente(c) {
+function vozPaciente(c, semEscolha) {
   /* A voz acompanha o personagem: homem e menino com voz masculina, senhora com voz de senhora, mesmo com "Esta voz em todas as falas" ligada.
      No Divã publicado a voz do ElevenLabs/Claude segue, e a camada de voz escolhe a do personagem. */
   const u = vozUnica(), b0 = vozBase(); if (u && (u._eleven || u._claude)) return u; if (b0 && (b0._eleven || b0._claude)) return b0;
   const g = generoCaso(c), vs = vozesPt(); if (!vs.length) return u;
+  /* No app do Mac, a voz escolhida para o personagem em "Ajustar a voz do paciente" vale primeiro. */
+  const vpEsc = !semEscolha && ((prefPac().vozPers || {})[personagemCaso(c)]), vpV = vpEsc && vs.find(v => v.name === vpEsc); if (vpV) return vpV;
   const pers = personagemCaso(c), idade = parseInt(((c && c.ficha) || {}).idade, 10) || 0;
   const melhor = re => vs.filter(v => re.test(v.name)).sort((a, b) => notaVoz(b) - notaVoz(a))[0];
   const esp = pers === "idosa" ? melhor(/grandma/i) : g === "m" && idade >= 60 ? melhor(/grandpa/i) : g === "m" ? (pers === "homem" ? melhor(/felipe|reed/i) : melhor(/eddy|rocko/i)) || melhor(/felipe|reed|eddy|rocko/i) : null;
@@ -6356,6 +6362,9 @@ function labVozHtml() {
   return `<details class="dobra lab-voz" ${S.sim.labAberto ? "open" : ""}><summary data-a="sim-lab">Ajustar a voz do paciente</summary><div class="dentro stack">
     ${TTS.pref.unica ? `<p class="passo-dica">"Esta voz em todas as falas" está ligada no player: pacientes e supervisor usam ${esc(vozBase() ? nomeVoz(vozBase()) : "a voz padrão")}. Para escolher vozes por gênero aqui, desligue essa opção no player.</p>` : ""}
     ${window.DIVA_VOZ_MAC && !vozBoa(melhor) ? `<p class="cuidado">Para uma voz bem mais natural, baixe a <b>Luciana (Premium)</b>: Ajustes do Sistema, Acessibilidade, Conteúdo Falado (no macOS mais novo, Leitura e Fala), Voz do Sistema, Gerenciar Vozes, Português (Brasil). Depois feche e abra o Divã.</p>` : !window.DIVA_VOZ_MAC && (!melhor || familiaVoz(melhor) === 0) ? `<p class="cuidado">Este navegador só tem vozes sintéticas antigas, que nunca soam como uma pessoa. Para voz humana, abra o app no <b>Microsoft Edge</b>, que traz as vozes Natural (Francisca, Antonio, Thalita), ou no Chrome, com a voz do Google.</p>` : ""}
+    ${window.DIVA_VOZ_MAC ? `<div class="stack"><span class="label">Voz de cada personagem (vozes do Mac)</span>
+      <p class="hint">Escolha e ouça no ▶. Vale para a sessão simulada e fica salva. Para ter mais vozes, baixe vozes de Português (Brasil) em Ajustes do Sistema, Acessibilidade, Conteúdo Falado (ou Leitura e Fala), Voz do Sistema, Gerenciar Vozes; depois feche e abra o Divã.</p>
+      <div class="cria-grid">${Object.keys(ROT_PERS).map(p => { const esc1 = (P.vozPers || {})[p] || "", auto = vozAutoPers(p); return `<div class="field"><label for="mv-${p}">${ROT_PERS[p]}</label><div class="row" style="gap:6px;flex-wrap:nowrap"><select id="mv-${p}"><option value="">Automática${auto ? " (" + esc(nomeVoz(auto)) + ")" : ""}</option>${vs.map(v => `<option value="${esc(v.name)}" ${esc1 === v.name ? "selected" : ""}>${esc(nomeVoz(v))} · ${nivelVoz(v)}</option>`).join("")}</select><button type="button" class="btn small" data-a="mv-ouvir" data-v="${p}" aria-label="Ouvir">▶</button></div></div>`; }).join("")}</div></div>` : ""}
     ${window.DIVA_EL ? `<div class="stack"><span class="label">Voz natural de cada personagem (ElevenLabs)</span>
       ${window.DIVA_EL.ativo() ? `<p class="hint">Escolha e toque ▶ para ouvir. A escolha fica salva e vale para as próximas sessões.</p>` : `<p class="cuidado">O ElevenLabs ainda não está conectado nesta página. Toque ▶ ou comece a sessão e, quando o Claude pedir, permita o uso do ElevenLabs. Sem essa permissão, toca uma voz comum.</p>`}
       <div class="cria-grid">${Object.entries(window.DIVA_EL.opcoes).map(([p, ops]) => `<div class="field"><label for="el-${p}">${{ mulher: "Mulher adulta", homem: "Homem adulto", menino: "Menino", menina: "Menina", adolescente: "Adolescente", idosa: "Senhora" }[p]}</label><div class="row" style="gap:6px;flex-wrap:nowrap"><select id="el-${p}">${ops.map(([id, n]) => `<option value="${id}" ${window.DIVA_EL.atual(p) === id ? "selected" : ""}>${esc(n)}</option>`).join("")}</select><button type="button" class="btn small" data-a="el-ouvir" data-v="${p}" aria-label="Ouvir">▶</button></div></div>`).join("")}</div></div>` : ""}
@@ -10257,6 +10266,7 @@ const A = {
   "sim-repetir"(b) { const reg = S.tr.aberto ? S.treinos.find(x => x.id === S.tr.aberto) : null, l = reg ? reg.turnos || [] : S.sim.turnos, t = l[+b.dataset.i]; if (!t) return; const c = reg ? casoPorId(reg.vinheta) || reg.casoSnap || casoSim() : casoSim(), pl = planoFala(t.fala || t.texto, c).itens; if (pl.some(x => x.texto)) tocar(pl, ROT_PAC); },
   "sim-lab"(b, e) { e.preventDefault(); S.sim.labAberto = !S.sim.labAberto; render(); },
   "pv-emo"(b) { salvarPrefPac({ emo: +b.dataset.v }); render(); A["sim-voz-teste"](); },
+  "mv-ouvir"(b) { const p = b.dataset.v, esc1 = (prefPac().vozPers || {})[p], v = (esc1 && vozesPt().find(x => x.name === esc1)) || vozAutoPers(p); try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(AMOSTRA_PERS[p]); u.lang = "pt-BR"; if (v) u.voice = v; speechSynthesis.speak(u); } catch (e) {} },
   "el-ouvir"(b) { const D = window.DIVA_EL; if (!D) return; toast("Gerando a amostra…"); D.ouvir(b.dataset.v).catch(() => toast("O ElevenLabs não respondeu. Comece a sessão e permita o uso do ElevenLabs quando o Claude pedir.")); },
   "pv-vel-auto"() { salvarPrefPac({ vel: 0 }); render(); A["sim-voz-teste"](); },
   "sim-voz-teste"() { const pl = planoFala("{neutro} Eu vim porque minha filha insistiu. (silêncio) {tristeza:2} Desde que ele foi embora, nada faz muito sentido. {ansiedade:2} E se eu não melhorar? E se for sempre assim? {raiva:2} Ninguém me escuta de verdade!", casoSim()).itens; if (pl.some(x => x.texto)) tocar(pl, ROT_PAC); },
@@ -10518,6 +10528,7 @@ document.addEventListener("change", e => {
   if (id === "rev-autor") { Object.assign(S.estudo.rev, { autor: e.target.value, fila: null, quiz: null }); render(); return; }
   if (id === "lg-obra") { S.estudo.lg.obra = e.target.value; render(); return; }
   if (id === "pl-tipo") { S.estudo.pl.tipo = e.target.value; return; }
+  if (/^mv-(mulher|homem|menino|menina|adolescente|idosa)$/.test(id || "")) { const p = id.slice(3), vp = { ...(prefPac().vozPers || {}) }; if (e.target.value) vp[p] = e.target.value; else delete vp[p]; salvarPrefPac({ vozPers: vp }); A["mv-ouvir"]({ dataset: { v: p } }); return; }
   if (/^el-(mulher|homem|menino|menina|adolescente|idosa)$/.test(id || "") && window.DIVA_EL) { window.DIVA_EL.escolher(id.slice(3), e.target.value); A["el-ouvir"]({ dataset: { v: id.slice(3) } }); return; }
   if (id === "pv-vozF" || id === "pv-vozM") { salvarPrefPac({ [id.slice(3)]: e.target.value }); render(); A["sim-voz-teste"](); return; }
   if (id === "pv-vel") { salvarPrefPac({ vel: +e.target.value }); render(); A["sim-voz-teste"](); return; }
