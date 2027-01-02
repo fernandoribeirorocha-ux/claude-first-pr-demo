@@ -29,3 +29,24 @@ jobs:
             instalador/Output/Instalar-Grafica.exe
             instalador/GUIA-DO-CLIENTE.txt
           if-no-files-found: error
+  # Só quando a mensagem do commit pede: gera um link de download que não exige conta no GitHub.
+  publicar:
+    if: contains(github.event.head_commit.message, '[publicar]')
+    needs: montar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Instalar-Grafica, path: pacote }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versao=$(sed -n 's/^#define Versao "\(.*\)"/\1/p' instalador/grafica.iss | tr -d '\r')
+          test -n "$versao"
+          (cd pacote && find . -type f -exec zip -j ../Instalar-Grafica.zip {} +)
+          sha256sum Instalar-Grafica.zip
+          gh release create "v$versao" Instalar-Grafica.zip --target "$GITHUB_SHA" --prerelease \
+            --title "Gráfica $versao, versão de teste" \
+            --notes "Instalador para Windows 10 e 11. O WhatsApp está em simulação e os preços são de exemplo."
