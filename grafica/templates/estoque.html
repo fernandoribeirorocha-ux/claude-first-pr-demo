@@ -4,7 +4,9 @@
 {% for c in compras %}<div class="compra"><p><b>{{ c.nome }}</b> · {{ c.qtd|num }} {{ c.unidade }} · {{ 'a comprar' if c.status == 'aberta' else 'pedido a ' ~ c.fornecedor ~ ', ' ~ c.valor|reais }}</p>
 {% if pode and c.status == 'aberta' %}<form method="post" action="/compras/{{ c.id }}/pedir" class="em-linha"><label>Fornecedor <input name="fornecedor" required></label>
 <label>Quantidade <input name="qtd" value="{{ c.qtd|num }}" required inputmode="decimal"></label><label>Valor total R$ <input name="valor" required inputmode="decimal"></label><button>Registrar compra</button></form>
-{% elif pode %}<form method="post" action="/compras/{{ c.id }}/receber"><button>Material recebido</button></form>{% endif %}</div>
+{% elif pode %}<form method="post" action="/compras/{{ c.id }}/receber" class="em-linha"><label>Quantidade recebida ({{ c.unidade }}) <input name="qtd" value="{{ c.qtd|num }}" required inputmode="decimal"></label><button>Registrar entrada</button></form>
+<form method="post" action="/compras/{{ c.id }}/desistir"><button class="link">Cancelar esta compra</button></form>
+<p class="nota">Se chegar só uma parte, a conta a pagar sai proporcional e o restante continua pedido.</p>{% endif %}</div>
 {% else %}<p>Nenhuma compra necessária agora.</p>{% endfor %}</section>
 <section class="bloco"><h2>Materiais</h2><div class="rolar"><table><thead><tr><th>Material<th class="n">Saldo<th class="n">Reservado<th class="n">Livre<th class="n">Mínimo{% if pode %}<th>Ajuste de inventário{% endif %}</tr></thead><tbody>
 {% for m in materiais %}{% set livre = m.saldo - m.reservado %}<tr><td>{{ m.nome }} ({{ m.unidade }})<td class="n">{{ m.saldo|num }}<td class="n">{{ m.reservado|num }}

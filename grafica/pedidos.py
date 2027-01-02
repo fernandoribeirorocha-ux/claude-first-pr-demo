@@ -54,6 +54,21 @@ def _mover(con, pedido_id: int, etapa: str, autor: str, nota: str = "") -> None:
     anotar(con, pedido_id, ETAPAS[etapa][0] + (f": {nota}" if nota else ""), autor)
 
 
+def cm(v: float) -> str:
+    return f"{v:g}".replace(".", ",")
+
+
+# Os botões levam o valor ou a versão que o cliente viu, para um toque antigo não valer pelo novo.
+def opcoes_orcamento(pedido_id: int, valor: int) -> list:
+    return [(f"orc_ok:{pedido_id}:{valor}", "Aprovar", ""), (f"orc_ref:{pedido_id}", "Refazer", ""),
+            ("humano", "Falar com atendente", "")]
+
+
+def opcoes_prova(pedido_id: int, versao: int) -> list:
+    return [(f"arte_ok:{pedido_id}:{versao}", "Aprovar arte", ""),
+            (f"arte_aj:{pedido_id}:{versao}", "Pedir ajuste", "")]
+
+
 # ---------- Comercial ----------
 def criar(con, contato_id: int, origem: str, autor: str, obs: str = "") -> int:
     cur = con.execute("INSERT INTO pedidos(contato_id,origem,obs,criado_em,atualizado_em) "
@@ -96,18 +111,17 @@ def enviar_orcamento(con, pedido_id: int, autor: str) -> None:
         raise ErroFluxo("Inclua ao menos um item antes de enviar.")
     p, valor = db.parametros(con), total(con, pedido_id)
     ate = (db.hoje() + timedelta(days=int(p["validade_dias"]))).isoformat()
-    con.execute("UPDATE pedidos SET valido_ate=? WHERE id=?", (ate, pedido_id))
+    con.execute("UPDATE pedidos SET valido_ate=?, sinal_pct=? WHERE id=?",
+                (ate, p["sinal_pct"], pedido_id))
     _mover(con, pedido_id, "enviado", autor, reais(valor))
     linhas = "\n".join(f"• {i['qtd']} x {i['descricao']}: {reais(i['preco'])}" for i in itens)
-    sinal = f"Sinal na aprovação: {int(p['sinal_pct'])}%.\n" if p["sinal_pct"] else ""
+    sinal = f"Sinal na aprovação: {cm(p['sinal_pct'])}%.\n" if p["sinal_pct"] else ""
     whatsapp.enfileirar(
         con, ped["contato_id"],
         f"*Orçamento nº {pedido_id}*\n{linhas}\n*Total: {reais(valor)}*\n"
         f"Prazo: {max(i['prazo'] for i in itens)} dias úteis após a aprovação da arte.\n"
         f"{sinal}Válido até {data_br(ate)}.",
-        [(f"orc_ok:{pedido_id}", "Aprovar", ""), (f"orc_ref:{pedido_id}", "Refazer", ""),
-         ("humano", "Falar com atendente", "")],
-        pedido_id=pedido_id, autor=autor)
+        opcoes_orcamento(pedido_id, valor), pedido_id=pedido_id, autor=autor)
 
 
 def reabrir(con, pedido_id: int, autor: str) -> None:
@@ -115,13 +129,19 @@ def reabrir(con, pedido_id: int, autor: str) -> None:
     _mover(con, pedido_id, "novo", autor, "orçamento reaberto para alteração")
 
 
-def aprovar_orcamento(con, pedido_id: int, autor: str, cfg) -> None:
+def aprovar_orcamento(con, pedido_id: int, autor: str, cfg, visto: int | None = None) -> None:
+    """visto: total mostrado a quem aprovou."""
     ped = obter(con, pedido_id, "enviado")
+    valor = total(con, pedido_id)
+    if visto is not None and visto != valor:
+        raise ErroFluxo(f"O orçamento nº {pedido_id} foi alterado e agora é de {reais(valor)}. "
+                        "Responda à última versão enviada.")
     if ped["valido_ate"] < db.hoje().isoformat():
         raise ErroFluxo("O orçamento venceu; reabra e envie novamente.")
     con.execute("UPDATE pedidos SET aprovado_em=? WHERE id=?", (db.agora(), pedido_id))
-    valor = total(con, pedido_id)
-    sinal = round(valor * db.parametros(con)["sinal_pct"] / 100)
+    # Vale o percentual informado no orçamento, mesmo que o parâmetro tenha mudado depois.
+    pct = ped["sinal_pct"] if ped["sinal_pct"] is not None else db.parametros(con)["sinal_pct"]
+    sinal = round(valor * pct / 100)
     if sinal:
         _titulo(con, pedido_id, "sinal", sinal)
     if valor - sinal:
@@ -160,17 +180,21 @@ def cancelar(con, pedido_id: int, autor: str, motivo: str) -> None:
     con.execute("UPDATE titulos SET status='cancelado' WHERE pedido_id=? AND status='aberto'",
                 (pedido_id,))
     pago = um(con, "SELECT COALESCE(SUM(valor),0) v FROM titulos WHERE pedido_id=? "
-                   "AND status='pago'", pedido_id)["v"]
-    nota = motivo + (f" | ATENÇÃO: {reais(pago)} já recebidos, tratar devolução" if pago else "")
+                   "AND status='pago' AND natureza='receber'", pedido_id)["v"]
+    nota = motivo + (f" | ATENÇÃO: {reais(pago)} já recebidos; devolução lançada no Financeiro" if pago else "")
     _mover(con, pedido_id, "cancelado", autor, nota)
+    if pago:
+        _titulo(con, pedido_id, "devolução", pago, "pagar")
     if ped["etapa"] == "producao":
         liberar_espera(con, autor)
+    for mat in consumo(con, pedido_id):
+        repor(con, mat)
 
 
 # ---------- Financeiro ----------
-def _titulo(con, pedido_id: int, tipo: str, valor: int) -> None:
+def _titulo(con, pedido_id: int, tipo: str, valor: int, natureza: str = "receber") -> None:
     con.execute("INSERT INTO titulos(natureza,tipo,pedido_id,valor,vencimento) "
-                "VALUES('receber',?,?,?,?)", (tipo, pedido_id, valor, db.hoje().isoformat()))
+                "VALUES(?,?,?,?,?)", (natureza, tipo, pedido_id, valor, db.hoje().isoformat()))
 
 
 def baixar_titulo(con, titulo_id: int, forma: str, autor: str) -> None:
@@ -181,9 +205,20 @@ def baixar_titulo(con, titulo_id: int, forma: str, autor: str) -> None:
                 (db.agora(), forma, titulo_id))
     if not t["pedido_id"]:
         return
-    anotar(con, t["pedido_id"], f"Recebido {t['tipo']} de {reais(t['valor'])} ({forma})", autor)
+    anotar(con, t["pedido_id"], f"{'Recebido' if t['natureza'] == 'receber' else 'Pago'} {t['tipo']} de "
+           f"{reais(t['valor'])} ({forma})", autor)
     if t["tipo"] == "sinal" and obter(con, t["pedido_id"])["etapa"] == "sinal":
         _mover(con, t["pedido_id"], "arte", autor)
+
+
+def dispensar_devolucao(con, titulo_id: int, motivo: str, autor: str) -> None:
+    """O contrato pode prever a retenção do sinal; a decisão fica registrada."""
+    t = um(con, "SELECT * FROM titulos WHERE id=? AND status='aberto' AND tipo='devolução'",
+           titulo_id)
+    if not t or not motivo.strip():
+        raise ErroFluxo("Informe o motivo de uma devolução em aberto.")
+    con.execute("UPDATE titulos SET status='cancelado' WHERE id=?", (titulo_id,))
+    anotar(con, t["pedido_id"], f"Devolução de {reais(t['valor'])} dispensada: {motivo.strip()}", autor)
 
 
 # ---------- Arte ----------
@@ -197,8 +232,7 @@ def enviar_prova(con, pedido_id: int, arquivo_id: int, autor: str) -> None:
         con, ped["contato_id"],
         f"Prova da arte do pedido nº {pedido_id}, versão {versao}.\nConfira textos, telefones, "
         "cores e medidas. Depois da aprovação o material segue para impressão.",
-        [(f"arte_ok:{pedido_id}:{versao}", "Aprovar arte", ""),
-         (f"arte_aj:{pedido_id}:{versao}", "Pedir ajuste", "")],
+        opcoes_prova(pedido_id, versao),
         arquivo_id=arquivo_id, pedido_id=pedido_id, autor=autor)
 
 
@@ -207,18 +241,25 @@ def pedir_ajuste(con, pedido_id: int, texto: str, autor: str) -> None:
     _mover(con, pedido_id, "arte", autor, f"ajuste pedido: {texto}")
 
 
+def _prometer(con, pedido_id: int) -> str:
+    prazo = um(con, "SELECT MAX(prazo) p FROM itens WHERE pedido_id=?", pedido_id)["p"]
+    data = db.somar_uteis(db.hoje(), prazo, db.folgas(con)).isoformat()
+    con.execute("UPDATE pedidos SET prometido=? WHERE id=?", (data, pedido_id))
+    return data
+
+
 def aprovar_arte(con, pedido_id: int, versao: int, autor: str) -> str:
+    """Devolve a data prometida ou vazio, se ainda falta material."""
     ped = obter(con, pedido_id, "prova")
     if versao != ped["versao_arte"]:
         raise ErroFluxo("Existe uma prova mais recente; aprove a última versão enviada.")
-    prazo = um(con, "SELECT MAX(prazo) p FROM itens WHERE pedido_id=?", pedido_id)["p"]
-    prometido = db.somar_uteis(db.hoje(), prazo, db.folgas(con)).isoformat()
-    con.execute("UPDATE pedidos SET prometido=? WHERE id=?", (prometido, pedido_id))
+    prometido = _prometer(con, pedido_id)
     anotar(con, pedido_id, f"Arte aprovada, versão {versao}", autor)
     if not _reservar(con, pedido_id, autor):
         _mover(con, pedido_id, "material", autor)
         for mat in consumo(con, pedido_id):
             repor(con, mat)
+        return ""
     return prometido
 
 
@@ -233,6 +274,7 @@ def consumo(con, pedido_id: int) -> dict[int, float]:
 
 def _reservar(con, pedido_id: int, autor: str) -> bool:
     """Reserva tudo ou nada e, havendo material, libera a produção."""
+    ped = obter(con, pedido_id)
     precisa = consumo(con, pedido_id)
     for mat, qtd in precisa.items():
         m = um(con, "SELECT saldo-reservado livre FROM materiais WHERE id=?", mat)
@@ -241,25 +283,30 @@ def _reservar(con, pedido_id: int, autor: str) -> bool:
     for mat, qtd in precisa.items():
         con.execute("UPDATE materiais SET reservado=ROUND(reservado+?,3) WHERE id=?", (qtd, mat))
     _mover(con, pedido_id, "producao", autor, "material reservado" if precisa else "")
+    if ped["etapa"] == "material":  # a data dada antes não contava a espera
+        data = _prometer(con, pedido_id)
+        whatsapp.enfileirar(con, ped["contato_id"], f"O material do pedido nº {pedido_id} chegou e ele "
+                            f"entrou em produção. Previsão: {data_br(data)}.", pedido_id=pedido_id)
     for mat in precisa:
         repor(con, mat)
     return True
 
 
 def repor(con, material_id: int) -> None:
-    """Abre solicitação de compra: demanda em espera + mínimo - livre - já solicitado."""
+    """Ajusta a solicitação de compra: demanda em espera + mínimo - livre - já comprado."""
     m = um(con, "SELECT * FROM materiais WHERE id=?", material_id)
     espera = sum(consumo(con, r["id"]).get(material_id, 0)
                  for r in todos(con, "SELECT id FROM pedidos WHERE etapa='material'"))
     vindo = um(con, "SELECT COALESCE(SUM(qtd),0) q FROM compras WHERE material_id=? "
-                    "AND status IN('aberta','pedida')", material_id)["q"]
+                    "AND status='pedida'", material_id)["q"]
     falta = round(espera + m["minimo"] - (m["saldo"] - m["reservado"]) - vindo, 3)
+    # Uma só solicitação por material, sempre com a falta atual: cancelamentos a reduzem.
     if falta <= 0:
+        con.execute("DELETE FROM compras WHERE material_id=? AND status='aberta'", (material_id,))
         return
-    # Soma à solicitação ainda não comprada, para não dividir a compra do mesmo material.
     aberta = um(con, "SELECT id FROM compras WHERE material_id=? AND status='aberta'", material_id)
     if aberta:
-        con.execute("UPDATE compras SET qtd=ROUND(qtd+?,3) WHERE id=?", (falta, aberta["id"]))
+        con.execute("UPDATE compras SET qtd=? WHERE id=?", (falta, aberta["id"]))
     else:
         con.execute("INSERT INTO compras(material_id,qtd,criado_em) VALUES(?,?,?)",
                     (material_id, falta, db.agora()))
@@ -274,6 +321,25 @@ def movimentar(con, material_id: int, qtd: float, motivo: str, autor: str) -> No
     con.execute("UPDATE materiais SET saldo=ROUND(saldo+?,3) WHERE id=?", (qtd, material_id))
     con.execute("INSERT INTO movimentos(material_id,qtd,motivo,autor,criado_em) VALUES(?,?,?,?,?)",
                 (material_id, qtd, motivo, autor, db.agora()))
+
+
+def ajustar_estoque(con, material_id: int, qtd: float, motivo: str, autor: str) -> None:
+    """Se o saldo deixar de cobrir as reservas, os pedidos de prazo mais longo voltam a esperar."""
+    movimentar(con, material_id, qtd, motivo, autor)
+    for r in todos(con, "SELECT id FROM pedidos WHERE etapa='producao' "
+                        "ORDER BY prometido DESC, id DESC"):
+        m = um(con, "SELECT saldo-reservado livre FROM materiais WHERE id=?", material_id)
+        if m["livre"] >= -1e-6:
+            break
+        precisa = consumo(con, r["id"])
+        if material_id not in precisa:
+            continue
+        for mat, q in precisa.items():
+            con.execute("UPDATE materiais SET reservado=MAX(0,ROUND(reservado-?,3)) WHERE id=?",
+                        (q, mat))
+        _mover(con, r["id"], "material", autor, "saldo insuficiente após ajuste de estoque")
+    liberar_espera(con, autor)
+    repor(con, material_id)
 
 
 def liberar_espera(con, autor: str) -> None:
@@ -293,17 +359,40 @@ def comprar(con, compra_id: int, fornecedor: str, qtd: float, valor: int, autor:
     repor(con, um(con, "SELECT material_id m FROM compras WHERE id=?", compra_id)["m"])
 
 
-def receber_compra(con, compra_id: int, autor: str) -> None:
+def desistir_compra(con, compra_id: int, autor: str) -> None:
+    c = um(con, "SELECT * FROM compras WHERE id=? AND status='pedida'", compra_id)
+    if not c:
+        raise ErroFluxo("Compra inexistente ou já recebida.")
+    con.execute("UPDATE compras SET status='cancelada' WHERE id=?", (compra_id,))
+    repor(con, c["material_id"])
+
+
+def receber_compra(con, compra_id: int, autor: str, qtd: float | None = None) -> None:
+    """Entrega parcial: entra só o que chegou, com a conta proporcional; o resto segue pedido."""
     c = um(con, "SELECT * FROM compras WHERE id=? AND status='pedida'", compra_id)
     if not c:
         raise ErroFluxo("Compra inexistente ou ainda não pedida ao fornecedor.")
-    con.execute("UPDATE compras SET status='recebida' WHERE id=?", (compra_id,))
-    movimentar(con, c["material_id"], c["qtd"], f"Compra {compra_id}", autor)
-    if c["valor"]:
+    qtd = c["qtd"] if qtd is None else qtd
+    if qtd <= 0:
+        raise ErroFluxo("Informe a quantidade recebida.")
+    valor = c["valor"]
+    if qtd < c["qtd"] - 1e-6:
+        valor = round(c["valor"] * qtd / c["qtd"])
+        con.execute("UPDATE compras SET qtd=ROUND(qtd-?,3), valor=valor-? WHERE id=?",
+                    (qtd, valor, compra_id))
+        compra_id = con.execute(
+            "INSERT INTO compras(material_id,qtd,status,fornecedor,valor,criado_em) "
+            "VALUES(?,?,'recebida',?,?,?)",
+            (c["material_id"], qtd, c["fornecedor"], valor, db.agora())).lastrowid
+    else:
+        con.execute("UPDATE compras SET status='recebida', qtd=? WHERE id=?", (qtd, compra_id))
+    movimentar(con, c["material_id"], qtd, f"Compra {compra_id}", autor)
+    if valor:
         venc = db.hoje() + timedelta(days=int(db.parametros(con)["compra_prazo_dias"]))
         con.execute("INSERT INTO titulos(natureza,tipo,compra_id,valor,vencimento) "
-                    "VALUES('pagar','compra',?,?,?)", (compra_id, c["valor"], venc.isoformat()))
+                    "VALUES('pagar','compra',?,?,?)", (compra_id, valor, venc.isoformat()))
     liberar_espera(con, autor)
+    repor(con, c["material_id"])
 
 
 # ---------- Produção e expedição ----------
@@ -332,7 +421,7 @@ def concluir_acabamento(con, pedido_id: int, autor: str, cfg=None) -> None:
 
 def em_aberto(con, pedido_id: int) -> int:
     return um(con, "SELECT COALESCE(SUM(valor),0) v FROM titulos WHERE pedido_id=? "
-                   "AND status='aberto'", pedido_id)["v"]
+                   "AND status='aberto' AND natureza='receber'", pedido_id)["v"]
 
 
 def entregar(con, pedido_id: int, autor: str, com_saldo: bool = False) -> None:

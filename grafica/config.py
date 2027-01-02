@@ -71,7 +71,8 @@ class Config:
         """Gera a chave na primeira execução e a reaproveita nas seguintes."""
         self.dados.mkdir(parents=True, exist_ok=True)
         arq = self.dados / "sessao.key"
-        if not arq.exists():
+        # Vazia, se a máquina desligou durante a criação, permitiria forjar sessões.
+        if not arq.exists() or len(arq.read_text().strip()) < 32:
             arq.touch(mode=0o600)
             arq.write_text(secrets.token_hex(32))
         return arq.read_text()

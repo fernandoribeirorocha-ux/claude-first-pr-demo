@@ -15,9 +15,9 @@
 {% set lista = pedidos|selectattr('etapa', 'equalto', e)|list %}
 <h3>{{ rotulo }} <span>{{ lista|length }}</span></h3>
 {% for p in lista %}
-<a class="cartao {% if p.prometido and p.prometido < hoje and e != 'pronto' %}atraso{% endif %}" href="/pedidos/{{ p.id }}">
+<a class="cartao {% if p.prometido and p.prometido < hoje and e not in ('pronto', 'material') %}atraso{% endif %}" href="/pedidos/{{ p.id }}">
 <b>Nº {{ p.id }}</b> {{ p.nome or p.telefone }}
 <span>{{ p['itens'] or 'Sem itens' }}</span>
-<small>{{ p.total|reais }}{% if p.prometido %} · até {{ p.prometido|data }}{% endif %}</small></a>
+<small>{{ p.total|reais }}{% if p.prometido and e != 'material' %} · até {{ p.prometido|data }}{% endif %}</small></a>
 {% endfor %}{% endfor %}</section>
 {% endfor %}</div>{% endblock %}

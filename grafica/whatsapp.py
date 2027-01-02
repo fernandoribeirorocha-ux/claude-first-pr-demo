@@ -56,6 +56,10 @@ def contato(con, num: str, nome: str = "") -> int:
 def enfileirar(con, contato_id: int, texto: str, opcoes=(), *, arquivo_id=None, modelo=None,
                params=None, pedido_id=None, autor="robô") -> int:
     """opcoes: tuplas (id, título, descrição). Até 3 viram botões; acima disso, lista."""
+    # O corpo de mensagem com botões aceita no máximo 1.024 caracteres.
+    if opcoes and len(texto) > 1024 and not arquivo_id:
+        enfileirar(con, contato_id, texto[:4096], pedido_id=pedido_id, autor=autor)
+        texto = "Confira a mensagem acima e escolha uma opção:"
     opcoes = [(i, t[:24 if len(opcoes) > 3 else 20], d[:72]) for i, t, d in opcoes][:10]
     if opcoes:
         con.execute("UPDATE contatos SET opcoes=? WHERE id=?", (db.js(opcoes), contato_id))
@@ -108,6 +112,10 @@ def corpo_modelo(numero: str, nome: str, params: list[str]) -> dict:
             {"type": "body", "parameters": [{"type": "text", "text": x} for x in params]}]}}
 
 
+class Passageiro(RuntimeError):
+    """Falha do lado da Meta que costuma se resolver sozinha."""
+
+
 class Cloud:
     def __init__(self, cfg, transporte=None):
         self.cfg = cfg
@@ -124,7 +132,8 @@ class Cloud:
     @staticmethod
     def _ok(r: httpx.Response) -> dict:
         if r.is_error:
-            raise RuntimeError(f"Meta respondeu {r.status_code}: {r.text[:300]}")
+            tipo = Passageiro if r.status_code >= 500 or r.status_code == 429 else RuntimeError
+            raise tipo(f"Meta respondeu {r.status_code}: {r.text[:300]}")
         return r.json()
 
     def enviar(self, corpo: dict) -> str:
@@ -144,7 +153,9 @@ class Cloud:
         info = self._ok(self.http.get(media_id))
         partes, tam = [], 0
         with self.http.stream("GET", info["url"]) as r:
-            r.raise_for_status()
+            if r.is_error:
+                r.read()
+                self._ok(r)
             for parte in r.iter_bytes():
                 tam += len(parte)
                 if tam > TAMANHO_MAX:
@@ -252,6 +263,9 @@ def _baixar_midias(cfg, api) -> None:
         caminho, erro = None, None
         try:
             caminho = guardar(cfg, a["nome"], api.baixar(a["media_id"]))
+        except (Passageiro, httpx.TransportError) as e:
+            log.warning("Arquivo %s fica para a próxima tentativa: %s", a["id"], e)
+            continue
         except Exception as e:
             log.warning("Falha ao baixar arquivo %s: %s", a["id"], e)
             erro = str(e)[:300]

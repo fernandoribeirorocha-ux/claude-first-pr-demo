@@ -9,7 +9,7 @@
 {% set menu = [('/', 'Produção'), ('/pedidos', 'Pedidos'), ('/atendimento', 'Atendimento'), ('/estoque', 'Estoque e compras')] %}
 {% if u.papel in ('financeiro', 'gestor') %}{% set menu = menu + [('/financeiro', 'Financeiro')] %}{% endif %}
 {% if u.papel == 'gestor' %}{% set menu = menu + [('/relatorio', 'Relatório'), ('/precos', 'Preços'), ('/configuracoes', 'Configurações')] %}{% endif %}
-{% if modo == 'simulado' %}{% set menu = menu + [('/simulador', 'Simulador')] %}{% endif %}
+{% if modo == 'simulado' and u.papel == 'gestor' %}{% set menu = menu + [('/simulador', 'Simulador')] %}{% endif %}
 {% for href, nome in menu %}<a href="{{ href }}" {% if request.url.path == href %}aria-current="page"{% endif %}>{{ nome }}</a>{% endfor %}
 </nav>
 <form method="post" action="/sair" class="quem">{{ u.login }} · {{ papeis[u.papel] }} <button class="link">Sair</button></form>

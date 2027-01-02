@@ -1,5 +1,5 @@
 ﻿; Instalador por usuário: não pede senha de administrador.
-#define Versao "1.1.0"
+#define Versao "1.2.0"
 [Setup]
 AppId={{7C0E5B0B-3B0C-4C55-9E0B-6B1E0B7D4A21}
 AppName=Gráfica

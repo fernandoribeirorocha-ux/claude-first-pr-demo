@@ -12,6 +12,17 @@ def _cpf(d: str) -> bool:
     return True
 
 
+def _cnpj(d: str) -> bool:
+    """Vale para o numérico e o alfanumérico: cada caractere pesa o código ASCII menos 48."""
+    if len(set(d)) == 1:
+        return False
+    for n in (12, 13):
+        soma = sum((ord(d[i]) - 48) * (2 + (n - 1 - i) % 8) for i in range(n))
+        if (0 if soma % 11 < 2 else 11 - soma % 11) != int(d[n]):
+            return False
+    return True
+
+
 def chave(texto: str) -> str:
     """Normaliza a chave ou recusa: chave errada manda o dinheiro para outra pessoa."""
     t = texto.strip()
@@ -27,7 +38,8 @@ def chave(texto: str) -> str:
     else:
         d = re.sub(r"[.\-/\s]", "", t).upper()
         # O CNPJ pode ser alfanumérico; os dois dígitos finais são sempre numéricos.
-        if re.fullmatch(r"\d{11}", d) and _cpf(d) or re.fullmatch(r"[0-9A-Z]{12}\d{2}", d):
+        if re.fullmatch(r"\d{11}", d) and _cpf(d) or (
+                re.fullmatch(r"[0-9A-Z]{12}\d{2}", d) and _cnpj(d)):
             return d
     raise ValueError("Chave Pix não reconhecida. Use e-mail, CPF, CNPJ, chave aleatória ou "
                      "telefone com +55 e DDD.")

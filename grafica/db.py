@@ -201,7 +201,7 @@ def transacao(caminho: Path):
 
 
 def _migrar(con) -> None:
-    """Atualiza bancos da versão 1.0, que não guardavam estas datas."""
+    """Atualiza bancos de versões anteriores."""
     colunas = {r["name"] for r in con.execute("PRAGMA table_info(pedidos)")}
     for coluna, textos in (("aprovado_em", "'Aguardando sinal','Preparar arte'"),
                            ("entregue_em", "'Entregue'")):
@@ -210,6 +210,8 @@ def _migrar(con) -> None:
             con.execute(f"UPDATE pedidos SET {coluna}=(SELECT MIN(criado_em) FROM historico h "
                         f"WHERE h.pedido_id=pedidos.id AND (h.texto IN({textos}) "
                         f"OR (h.texto LIKE 'Entregue:%' AND '{coluna}'='entregue_em')))")
+    if "sinal_pct" not in colunas:
+        con.execute("ALTER TABLE pedidos ADD COLUMN sinal_pct REAL")
 
 
 def iniciar(caminho: Path) -> None:

@@ -13,7 +13,8 @@ PRIMEIRO USO
 2. Em Preços, troque os valores de exemplo pelos seus e use "Testar um preço" para
    comparar com orçamentos antigos. Não envie orçamento a cliente antes disso.
 3. Em Estoque e compras, ajuste os saldos. Em Configurações, cadastre a equipe.
-4. Em Simulador, converse como se fosse um cliente e acompanhe o pedido no painel.
+4. Em Simulador, disponível só para o gestor, converse como se fosse um cliente e
+   acompanhe o pedido no painel.
 
 NO DIA A DIA
 - Abra pelo ícone Gráfica na área de trabalho. O programa inicia com o Windows.

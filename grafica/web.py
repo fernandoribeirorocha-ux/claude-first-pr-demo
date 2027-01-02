@@ -46,10 +46,13 @@ def confere(senha: str, guardada: str) -> bool:
 SENHA_FALSA = cifrar("x")
 
 
+MILHAR = re.compile(r"[+-]?[1-9]\d{0,2}(\.\d{3})+")
+
+
 def centavos(texto: str) -> int:
-    """'1.234,56' ou '1234.56' para centavos."""
+    """'1.234,56', '1.234' ou '1234.56' para centavos."""
     t = texto.replace("R$", "").strip()
-    if "," in t:
+    if "," in t or MILHAR.fullmatch(t):
         t = t.replace(".", "").replace(",", ".")
     valor = round(float(t) * 100)
     if not 0 <= valor <= 10**11:
@@ -63,7 +66,13 @@ def negrito(texto: str) -> Markup:
 
 
 def decimal(texto: str) -> float:
-    valor = float(texto.strip().replace(",", "."))
+    t = texto.strip()
+    if MILHAR.fullmatch(t):  # 1.500 pode ser mil e quinhentos ou um e meio
+        raise ValueError(f"Não ficou claro se {t} é milhar ou decimal. Escreva sem ponto, como "
+                         f"{t.replace('.', '')}, ou com vírgula, como {t.replace('.', ',', 1)}.")
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    valor = float(t)
     if not abs(valor) < 1e9:  # também barra nan e inf
         raise ValueError("Número fora do intervalo aceito.")
     return valor
@@ -105,12 +114,20 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
                 and req.url.hostname in ("127.0.0.1", "localhost") and sem_usuarios())
 
     # ---------- acesso ----------
+    def marca(u) -> str:
+        """Muda com a senha: derruba sessões antigas e as de um número de usuário reaproveitado."""
+        return hashlib.sha256(u["senha"].encode()).hexdigest()[:24]
+
+    def iniciar_sessao(req: Request, u) -> None:
+        req.session.clear()
+        req.session.update(uid=u["id"], marca=marca(u))
+
     def usuario(req: Request, *papeis: str):
         with_id = req.session.get("uid")
         con = db.conectar(cfg.banco)
-        u = um(con, "SELECT id, login, papel FROM usuarios WHERE id=?", with_id) if with_id else None
+        u = um(con, "SELECT * FROM usuarios WHERE id=?", with_id) if with_id else None
         con.close()
-        if not u:
+        if not u or req.session.get("marca") != marca(u):
             raise HTTPException(303, headers={"Location": "/entrar"})
         if papeis and u["papel"] not in (*papeis, "gestor"):
             raise HTTPException(403, "Esta ação pertence a outro departamento.")
@@ -162,13 +179,14 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     @app.post("/entrar")
     def autenticar(req: Request, login: str = Form(""), senha: str = Form("")):
         origem = req.client.host if req.client else "?"
-        chave = f"{origem}:{login.lower()}"
+        login = login.strip().lower()
+        chave = f"{origem}:{login}"
         recentes = [t for t in falhas.get(chave, []) if time.time() - t < 900]
         if len(recentes) >= 5:
             return RedirectResponse("/entrar?erro=" + quote("Muitas tentativas. Aguarde 15 minutos."),
                                     303)
         con = leitura()
-        u = um(con, "SELECT * FROM usuarios WHERE login=?", login.strip().lower())
+        u = um(con, "SELECT * FROM usuarios WHERE login=?", login)
         con.close()
         if not confere(senha[:200], u["senha"] if u else SENHA_FALSA) or not u:
             if len(falhas) > 5000:
@@ -176,8 +194,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
             falhas[chave] = recentes + [time.time()]
             return RedirectResponse("/entrar?erro=" + quote("Usuário ou senha incorretos."), 303)
         falhas.pop(chave, None)
-        req.session.clear()
-        req.session["uid"] = u["id"]
+        iniciar_sessao(req, u)
         return RedirectResponse("/", 303)
 
     @app.post("/sair")
@@ -237,8 +254,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
                 raise ValueError("O primeiro acesso já foi concluído.")
             gravar_empresa(con, nome, chave_pix, horario, cidade)
             usuario_novo = gravar_usuario(con, login, "gestor", senha)
-            req.session["uid"] = um(con, "SELECT id FROM usuarios WHERE login=?",
-                                    usuario_novo)["id"]
+            iniciar_sessao(req, um(con, "SELECT * FROM usuarios WHERE login=?", usuario_novo))
             return "/precos"
         r = executar("/primeiro-acesso", None, acao,
                      "Tudo pronto. Agora troque os preços de exemplo pelos seus.")
@@ -349,9 +365,12 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     # ---------- relatório (gestor) ----------
     def mes_pedido(texto: str) -> date:
         try:
-            return datetime.strptime(texto, "%Y-%m").date()
+            d = datetime.strptime(texto, "%Y-%m").date()
+            if 2000 <= d.year <= 2100:
+                return d
         except ValueError:
-            return db.hoje().replace(day=1)
+            pass
+        return db.hoje().replace(day=1)
 
     @app.get("/relatorio")
     def ver_relatorio(req: Request, mes: str = ""):
@@ -423,7 +442,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
                            "ON p.id=i.produto_id WHERE pedido_id=? ORDER BY i.id", pid)
         # Na etapa de sinal, cobra só o sinal; depois, tudo o que resta.
         cobrar = um(con, "SELECT COALESCE(SUM(valor),0) v FROM titulos WHERE pedido_id=? AND "
-                         "status='aberto' AND (tipo='sinal' OR ?<>'sinal')", pid, ped["etapa"])["v"]
+                         "status='aberto' AND natureza='receber' AND (tipo='sinal' OR ?<>'sinal')", pid, ped["etapa"])["v"]
         ctx = dict(
             p=ped, itens=itens, total=pedidos.total(con, pid),
             arquivos=todos(con, "SELECT * FROM arquivos WHERE pedido_id=? ORDER BY id DESC", pid),
@@ -493,8 +512,8 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
         "enviar": ("comercial", lambda con, pid, u: pedidos.enviar_orcamento(con, pid, u)),
         "reabrir": ("comercial", lambda con, pid, u: pedidos.reabrir(con, pid, u)),
         "aprovar": ("comercial", lambda con, pid, u: pedidos.aprovar_orcamento(con, pid, u, cfg)),
-        "aprovar-arte": ("arte", lambda con, pid, u: pedidos.aprovar_arte(
-            con, pid, pedidos.obter(con, pid)["versao_arte"], u) and None),
+        "aprovar-arte": ("arte", lambda con, pid, u, versao: pedidos.aprovar_arte(
+            con, pid, versao, u) and None),
         "impresso": ("producao", lambda con, pid, u: pedidos.concluir_impressao(con, pid, u)),
         "acabado": ("producao", lambda con, pid, u: pedidos.concluir_acabamento(
             con, pid, u, cfg)),
@@ -504,17 +523,19 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     }
 
     @app.post("/pedidos/{pid}/acao/{nome}")
-    def acionar(req: Request, pid: int, nome: str, tarefas: BackgroundTasks):
+    def acionar(req: Request, pid: int, nome: str, tarefas: BackgroundTasks, versao: int = Form(0)):
         if nome not in acoes:
             raise HTTPException(404)
         papel, funcao = acoes[nome]
         u = usuario(req, papel)
-        return executar(f"/pedidos/{pid}", tarefas, lambda con: funcao(con, pid, u["login"]))
+        extra = (versao,) if nome == "aprovar-arte" else ()
+        return executar(f"/pedidos/{pid}", tarefas,
+                        lambda con: funcao(con, pid, u["login"], *extra))
 
     @app.post("/pedidos/{pid}/cancelar")
-    def cancelar(req: Request, pid: int, motivo: str = Form(...)):
+    def cancelar(req: Request, pid: int, tarefas: BackgroundTasks, motivo: str = Form(...)):
         u = usuario(req, "comercial")
-        return executar(f"/pedidos/{pid}", None, lambda con: pedidos.cancelar(
+        return executar(f"/pedidos/{pid}", tarefas, lambda con: pedidos.cancelar(
             con, pid, u["login"], motivo.strip()[:300]), "Pedido cancelado.")
 
     @app.post("/pedidos/{pid}/prova")
@@ -603,22 +624,20 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
         u, con = usuario(req), leitura()
         ctx = dict(materiais=todos(con, "SELECT * FROM materiais ORDER BY nome"),
                    compras=todos(con, "SELECT c.*, m.nome, m.unidade FROM compras c JOIN materiais"
-                                      " m ON m.id=c.material_id WHERE status<>'recebida' "
+                                      " m ON m.id=c.material_id WHERE status IN('aberta','pedida') "
                                       "ORDER BY c.id"))
         con.close()
         return pagina(req, "estoque.html", u, **ctx)
 
     @app.post("/estoque/{mid}/ajuste")
-    def ajuste(req: Request, mid: int, qtd: str = Form(...), motivo: str = Form(...)):
+    def ajuste(req: Request, mid: int, tarefas: BackgroundTasks, qtd: str = Form(...), motivo: str = Form(...)):
         u = usuario(req, "compras")
 
         def acao(con):
             if not motivo.strip():
                 raise ValueError("Informe o motivo.")
-            pedidos.movimentar(con, mid, decimal(qtd), motivo.strip()[:200], u["login"])
-            pedidos.liberar_espera(con, u["login"])
-            pedidos.repor(con, mid)
-        return executar("/estoque", None, acao, "Estoque ajustado.")
+            pedidos.ajustar_estoque(con, mid, decimal(qtd), motivo.strip()[:200], u["login"])
+        return executar("/estoque", tarefas, acao, "Estoque ajustado.")
 
     @app.post("/compras/{cid}/pedir")
     def pedir(req: Request, cid: int, fornecedor: str = Form(...), qtd: str = Form(...),
@@ -628,10 +647,16 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
             con, cid, fornecedor, decimal(qtd), centavos(valor), u["login"]), "Compra registrada.")
 
     @app.post("/compras/{cid}/receber")
-    def receber(req: Request, cid: int):
+    def receber(req: Request, cid: int, tarefas: BackgroundTasks, qtd: str = Form(...)):
         u = usuario(req, "compras")
-        return executar("/estoque", None, lambda con: pedidos.receber_compra(con, cid, u["login"]),
-                        "Material recebido.")
+        return executar("/estoque", tarefas, lambda con: pedidos.receber_compra(
+            con, cid, u["login"], decimal(qtd)), "Material recebido.")
+
+    @app.post("/compras/{cid}/desistir")
+    def desistir(req: Request, cid: int):
+        u = usuario(req, "compras")
+        return executar("/estoque", None,
+                        lambda con: pedidos.desistir_compra(con, cid, u["login"]), "Compra cancelada.")
 
     @app.get("/financeiro")
     def financeiro(req: Request):
@@ -649,6 +674,12 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
         u = usuario(req, "financeiro")
         return executar("/financeiro", None, lambda con: pedidos.baixar_titulo(
             con, tid, forma[:30], u["login"]), "Título baixado.")
+
+    @app.post("/financeiro/{tid}/dispensar")
+    def dispensar(req: Request, tid: int, motivo: str = Form(...)):
+        u = usuario(req, "gestor")
+        return executar("/financeiro", None, lambda con: pedidos.dispensar_devolucao(
+            con, tid, motivo[:200], u["login"]), "Devolução dispensada.")
 
     # ---------- preços (gestor) ----------
     @app.get("/precos")
@@ -691,6 +722,8 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
                         raise ValueError("Os parâmetros não podem ser negativos.")
                     con.execute("UPDATE parametros SET valor=? WHERE chave=?", (v, chave))
             p = db.parametros(con)
+            if max(p["validade_dias"], p["compra_prazo_dias"]) > 365:
+                raise ValueError("Os prazos em dias vão até 365.")
             if p["margem_pct"] + p["imposto_pct"] >= 100 or p["sinal_pct"] > 100:
                 raise ValueError("Margem mais imposto deve ficar abaixo de 100% e o sinal, até 100%.")
         return executar("/precos", None, acao, "Parâmetros salvos.")
@@ -749,7 +782,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
     if cfg.modo == "simulado":
         @app.get("/simulador")
         def simulador(req: Request, fone: str = "5511999990001"):
-            u, con = usuario(req), leitura()
+            u, con = usuario(req, "gestor"), leitura()
             c = um(con, "SELECT * FROM contatos WHERE telefone=?", fone)
             # Mostra só o que chegaria de fato ao aparelho.
             msgs = todos(con, "SELECT m.*, a.nome arq FROM mensagens m LEFT JOIN arquivos a "
@@ -762,7 +795,7 @@ def criar_app(cfg: Config | None = None) -> FastAPI:
         @app.post("/simulador")
         def simular(req: Request, fone: str = Form(...), texto: str = Form(""),
                     escolha: str = Form(""), anexo: str = Form("")):
-            usuario(req)
+            usuario(req, "gestor")  # responde em nome do cliente, inclusive aprovando
             fone = "".join(ch for ch in fone if ch.isdigit())[:15]
             if not (texto.strip() or anexo) or len(fone) < 12:
                 return RedirectResponse(f"/simulador?fone={fone}", 303)

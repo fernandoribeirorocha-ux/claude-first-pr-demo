@@ -96,8 +96,17 @@ Rode um único processo do servidor.
 - A margem do relatório usa o custo estimado no orçamento, não o custo das compras.
 - Na rede local o painel usa HTTP, sem criptografia: use só em rede privada.
 - Itens avulsos não reservam material.
+- Um pedido novo pode usar o material que outro, aprovado antes, ainda aguarda em quantidade maior.
+- No recebimento parcial de uma compra, a conta a pagar é proporcional à quantidade.
 - Áudio, vídeo e localização acionam o atendente, mas o conteúdo não aparece no painel; é preciso
   pedir ao cliente que escreva.
+
+## Agentes de melhoria
+
+Em `.claude/agents/` há quatro revisores para o Claude Code, um por área: atendimento, produção,
+financeiro e segurança. Eles só analisam e precisam reproduzir cada defeito que apontam. Para usar,
+peça, por exemplo: "rode o agente melhoria-financeiro". Os defeitos que já comprovaram estão em
+`tests/test_agentes.py`.
 
 ## Testes
 

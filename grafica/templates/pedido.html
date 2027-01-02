@@ -1,18 +1,18 @@
 {% extends "base.html" %}{% block titulo %}Pedido {{ p.id }}{% endblock %}
-{% macro acao(nome, texto, papel, classe='') %}{% if u.papel in (papel, 'gestor') %}
-<form method="post" action="/pedidos/{{ p.id }}/acao/{{ nome }}"><button class="{{ classe }}">{{ texto }}</button></form>{% endif %}{% endmacro %}
+{% macro acao(nome, texto, papel, classe='', versao=None) %}{% if u.papel in (papel, 'gestor') %}
+<form method="post" action="/pedidos/{{ p.id }}/acao/{{ nome }}">{% if versao is not none %}<input type="hidden" name="versao" value="{{ versao }}">{% endif %}<button class="{{ classe }}">{{ texto }}</button></form>{% endif %}{% endmacro %}
 {% block corpo %}
 {% set com = u.papel in ('comercial', 'gestor') %}
 <div class="linha"><h1>Pedido nº {{ p.id }} <span class="etapa {{ etapas[p.etapa][1] }}">{{ etapas[p.etapa][0] }}</span></h1>{% if itens %}<a class="botao claro" href="/pedidos/{{ p.id }}/os">Ordem de serviço</a>{% endif %}</div>
 <p><a href="/atendimento?c={{ p.contato_id }}">{{ p.nome or 'Sem nome' }} · {{ p.telefone }}</a> · origem: {{ p.origem }}
 {% if p.valido_ate and p.etapa == 'enviado' %} · válido até {{ p.valido_ate|data }}{% endif %}
-{% if p.prometido %} · <b>entrega até {{ p.prometido|data }}</b>{% endif %}</p>
+{% if p.prometido and p.etapa != 'material' %} · <b>entrega até {{ p.prometido|data }}</b>{% endif %}</p>
 {% if p.obs %}<p>{{ p.obs }}</p>{% endif %}
 
 <div class="acoes">
 {% if p.etapa == 'novo' and itens %}{{ acao('enviar', 'Enviar orçamento', 'comercial') }}{% endif %}
 {% if p.etapa == 'enviado' %}{{ acao('aprovar', 'Cliente aprovou', 'comercial') }}{{ acao('reabrir', 'Alterar orçamento', 'comercial', 'sec') }}{% endif %}
-{% if p.etapa == 'prova' %}{{ acao('aprovar-arte', 'Cliente aprovou a arte', 'arte') }}{% endif %}
+{% if p.etapa == 'prova' %}{{ acao('aprovar-arte', 'Cliente aprovou a arte, versão %s'|format(p.versao_arte), 'arte', versao=p.versao_arte) }}{% endif %}
 {% if p.etapa == 'producao' %}{{ acao('impresso', 'Impressão concluída', 'producao') }}{% endif %}
 {% if p.etapa == 'acabamento' %}{{ acao('acabado', 'Acabamento concluído', 'producao') }}{% endif %}
 {% if p.etapa == 'pronto' %}{{ acao('entregar', 'Registrar entrega', 'expedicao') }}{{ acao('entregar-com-saldo', 'Entregar com saldo em aberto', 'gestor', 'sec') }}{% endif %}
@@ -51,7 +51,7 @@
 · {{ 'prova v%s'|format(a.versao) if a.tipo == 'prova' else 'enviado pelo cliente' }} · {{ a.criado_em|hora }}
 {% if a.erro %}<b class="falha">não baixado: {{ a.erro }}</b>{% endif %}</li>{% else %}<li>Nenhum arquivo.</li>{% endfor %}</ul></section>
 
-{% if titulos %}<section class="bloco"><h2>Recebimentos</h2><ul>{% for t in titulos %}<li>{{ t.tipo|capitalize }}: {{ t.valor|reais }} · {{ t.status }}{% if t.forma %} ({{ t.forma }}){% endif %}</li>{% endfor %}</ul></section>{% endif %}
+{% if titulos %}<section class="bloco"><h2>Pagamentos</h2><ul>{% for t in titulos %}<li>{{ t.tipo|capitalize }}: {{ t.valor|reais }} · {{ t.status }}{% if t.forma %} ({{ t.forma }}){% endif %}</li>{% endfor %}</ul></section>{% endif %}
 
 {% if u.papel in ('comercial', 'financeiro', 'gestor') %}
 <section class="bloco"><h2>Nota fiscal</h2><form method="post" action="/pedidos/{{ p.id }}/dados" class="em-linha">

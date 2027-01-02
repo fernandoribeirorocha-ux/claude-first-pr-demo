@@ -13,11 +13,11 @@ def orcar(m, nome="Cartão de visita 9x5", qtd="500"):
 
 def ate_prova(m, **kw):
     orcar(m, **kw)
-    m.diz("Aprovar", "orc_ok:1")
+    m.diz("Aprovar", "orc_ok:1:12878")
     with m.tx() as con:
         pedidos.baixar_titulo(con, 1, "Pix", "fin")
         aid = con.execute("INSERT INTO arquivos(pedido_id,contato_id,tipo,nome,mime,criado_em) "
-                          "VALUES(1,1,'prova','p.pdf','application/pdf','x')").lastrowid
+                          "VALUES(1,1,'prova','p.pdf','application/pdf','2026-01-01T12:00:00+00:00')").lastrowid
         pedidos.enviar_prova(con, 1, aid, "arte")
 
 
@@ -79,7 +79,7 @@ def test_cancelar_libera_reserva_e_titulos(m):
     m.diz("ok", "arte_ok:1:1")
     acao(m, pedidos.cancelar, 1, "g", "desistiu")
     assert m.um("SELECT reservado r FROM materiais WHERE id=1")["r"] == 0
-    assert m.um("SELECT COUNT(*) n FROM titulos WHERE status='aberto'")["n"] == 0
+    assert m.um("SELECT COUNT(*) n FROM titulos WHERE status='aberto' AND natureza='receber'")["n"] == 0
     assert "devolução" in m.um("SELECT texto FROM historico ORDER BY id DESC")["texto"]
 
 
@@ -95,20 +95,22 @@ def test_ajuste_de_arte_mesmo_com_atendente(m):
     m.sql("UPDATE contatos SET modo='humano'")
     m.diz("Pedir ajuste", "arte_aj:1:1")
     m.diz("trocar o telefone")
+    assert m.etapa() == "prova"
+    m.diz("Confirmar")
     assert m.etapa() == "arte"
     assert "trocar o telefone" in m.um("SELECT texto FROM historico ORDER BY id DESC")["texto"]
 
 
 def test_cliente_nao_mexe_no_pedido_de_outro(m):
     orcar(m)
-    r = m.diz("Aprovar", "orc_ok:1", fone="5511988887777")
+    r = m.diz("Aprovar", "orc_ok:1:12878", fone="5511988887777")
     assert "Não localizei" in r["texto"] and m.etapa() == "enviado"
 
 
 def test_botao_repetido_nao_duplica(m):
     orcar(m)
-    m.diz("a", "orc_ok:1")
-    m.diz("a", "orc_ok:1")
+    m.diz("a", "orc_ok:1:12878")
+    m.diz("a", "orc_ok:1:12878")
     assert m.um("SELECT COUNT(*) n FROM titulos")["n"] == 2
 
 
@@ -180,7 +182,7 @@ def test_rotina_e_idempotente(m):
 
 def test_rotina_cobra_sinal_parado(m):
     orcar(m)
-    m.diz("a", "orc_ok:1")
+    m.diz("a", "orc_ok:1:12878")
     m.sql("UPDATE pedidos SET atualizado_em='2020-01-01T00:00:00+00:00'")
     assert rotina.executar(m.cfg)["cobrancas"] == 1
     assert rotina.executar(m.cfg)["cobrancas"] == 0
@@ -197,4 +199,4 @@ def test_mesma_falta_vira_uma_so_compra(m):
 
 def test_confirmacao_automatica_assinada_pelo_robo(m):
     orcar(m)
-    assert m.diz("a", "orc_ok:1")["autor"] == "robô"
+    assert m.diz("a", "orc_ok:1:12878")["autor"] == "robô"

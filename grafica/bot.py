@@ -14,30 +14,78 @@ def _limpo(texto: str) -> str:
     return re.sub(r"\s+", " ", sem).strip().lower()
 
 
+POR_EXTENSO = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5,
+               "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10, "doze": 12, "quinze": 15,
+               "vinte": 20, "trinta": 30, "quarenta": 40, "cinquenta": 50, "cem": 100,
+               "duzentos": 200, "duzentas": 200, "trezentos": 300, "trezentas": 300,
+               "quinhentos": 500, "quinhentas": 500}
+
+
+def _extenso(t: str) -> int | None:
+    """Só números de uma palavra, com ou sem 'mil'. Os compostos ficam sem leitura."""
+    nomes = "|".join(POR_EXTENSO)
+    achados = re.findall(rf"\b({nomes})\b(\s+mil\b)?", t)
+    if len(achados) != 1 or re.search(rf"\b(cento|meia?|e (?:{nomes}))\b", t):
+        return None
+    nome, mil = achados[0]
+    if "mil" in t.split() and not mil:
+        return None
+    # "Quero um banner" não informa quantidade com clareza; "um" ou "uma unidade", sim.
+    if nome in ("um", "uma") and not mil and not re.fullmatch(rf"\W*{nome}( unidade| so)?\W*", t):
+        return None
+    return POR_EXTENSO[nome] * (1000 if mil else 1)
+
+
 def ler_quantidade(texto: str) -> int | None:
-    """Aceita 500, 1.000, '2 mil' e 'mil'. Dois números diferentes são ambíguos."""
+    """Aceita 500, 1.000, '2 mil', 'mil' e 'duas'. Dois números diferentes são ambíguos."""
     t = _limpo(texto)
     achados = [(m[1], m[2]) for m in
                re.finditer(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+)(?![\d]|[.,]\d)(\s*mil\b)?", t)]
     if not achados:
-        return 1000 if re.fullmatch(r"(?:um )?mil(?: unidades)?", t) else None
+        return 1000 if re.fullmatch(r"(?:um )?mil(?: unidades)?", t) else _extenso(t)
     if len(achados) != 1:
         return None
     return int(achados[0][0].replace(".", "")) * (1000 if achados[0][1] else 1)
 
 
+class MedidaAmbigua(ValueError):
+    pass
+
+
 def ler_medida(texto: str) -> tuple[float, float, str] | None:
-    """Devolve largura e altura em cm e o restante do texto. Sem unidade, assume cm."""
+    """Devolve largura e altura em cm e o restante do texto.
+
+    Sem unidade, assume cm, mas recusa lados menores que 10: "1,20 x 80" quase sempre é metro,
+    e adivinhar errado muda o preço.
+    """
+    t = re.sub(r"(?<![a-z])centimetros?\b", "cm", _limpo(texto))
+    t = re.sub(r"(?<![a-z])(?:metros?|mts?)\b", "m", t)
+    # 1m20 e "1 m 20 x": metros e centímetros.
+    t = re.sub(r"(\d+)m(\d{1,2})\b(?:\s*cm\b)?|(\d+)\s*m\s*(\d{1,2})(?:\s*cm)?(?=\s*(?:x|por\b))",
+               lambda m: f"{m[1] or m[3]}.{(m[2] or m[4]).zfill(2)}m", t)
     n = r"(\d+(?:[.,]\d+)?)"
-    m = re.search(rf"{n}\s*(cm|mm|m)?\s*(?:x|por)\s*{n}\s*(cm|mm|m)?\b", _limpo(texto))
+    m = re.search(rf"{n}\s*(cm|mm|m)?\s*(?:x|por)\s*{n}\s*(cm|mm|m)?\b", t)
     if not m:
         return None
     fator = {"m": 100, "mm": 0.1, "cm": 1, None: 1}
-    unidade = m[4] or m[2]
-    a = float(m[1].replace(",", ".")) * fator[m[2] or unidade]
-    b = float(m[3].replace(",", ".")) * fator[unidade]
-    t = _limpo(texto)
-    return round(a, 1), round(b, 1), t[:m.start()] + " " + t[m.end():]
+
+    def lado(numero: str, propria: str | None, vizinha: str | None) -> float:
+        valor = float(numero.replace(",", "."))
+        if propria:
+            return round(valor * fator[propria], 1)
+        if vizinha == "m":  # "1,20m x 80": o 80 só pode ser cm
+            return round(valor * (100 if valor < 10 else 1), 1)
+        if not vizinha and valor < 10:
+            raise MedidaAmbigua
+        return round(valor * fator[vizinha], 1)
+    return lado(m[1], m[2], m[4]), lado(m[3], m[4], m[2]), t[:m.start()] + " " + t[m.end():]
+
+
+def _pede_atendente(t: str) -> bool:
+    """A mensagem inteira é o pedido; "trocar a foto da pessoa" não conta."""
+    return bool(re.fullmatch(r"(?:(?:oi|ola|por favor|favor|eu|quero|queria|preciso|gostaria|de|falar|"
+                             r"chamar|chama|com|um|uma|o|a|algum|alguma)[ ,]+)*"
+                             r"(?:atendente|humano|pessoa)(?:[ ,]+por favor)?[ .!?]*", t))
 
 
 class Atendimento:
@@ -72,26 +120,48 @@ class Atendimento:
         if self.c["modo"] == "humano":
             # O robô se cala, mas os botões de aprovação continuam valendo.
             if com_arquivo:
-                self.arquivo(silencioso=True)
-            elif escolha and escolha.split(":")[0] in ("orc_ok", "arte_ok", "arte_aj"):
+                return self.arquivo(texto, silencioso=True)
+            escolha = escolha or self._opcao_digitada(texto)
+            if escolha and escolha.split(":")[0] in ("orc_ok", "arte_ok", "arte_aj", "aj_ok"):
                 self.escolher(escolha)
             elif self.c["estado"].startswith("ajuste:"):
                 self.continuar(texto)
             return
         if com_arquivo:
-            return self.arquivo()
+            return self.arquivo(texto)
         escolha = escolha or self._opcao_digitada(texto)
         if escolha:
             return self.escolher(escolha)
         t = _limpo(texto)
-        if re.search(r"\b(atendente|humano|pessoa)\b", t):
+        if _pede_atendente(t) or (not self.c["estado"].startswith("ajuste:")
+                                  and re.search(r"\b(atendente|humano|pessoa)\b", t)):
             return self.chamar_humano()
         if t in ("menu", "voltar", "inicio"):
             return self.menu()
         if self.c["estado"]:
             return self.continuar(texto)
-        if not liberadas:  # se acabou de receber algo que esperava a janela, não repete o menu
+        # Se acabou de receber algo que esperava a janela, não repete o menu.
+        if not liberadas and not self.pendencia():
             self.menu()
+
+    def pendencia(self) -> bool:
+        """Há orçamento ou prova esperando resposta: lembra, em vez de recomeçar do menu."""
+        p = um(self.con, "SELECT * FROM pedidos WHERE contato_id=? AND (etapa='prova' OR "
+                         "(etapa='enviado' AND valido_ate>=?)) ORDER BY atualizado_em DESC, id DESC",
+               self.c["id"], db.hoje().isoformat())
+        if not p:
+            return False
+        if p["etapa"] == "prova":
+            self.dizer(f"A prova da arte do pedido nº {p['id']} aguarda sua resposta. Toque em uma "
+                       "opção. Para fazer outro orçamento, responda \"menu\".",
+                       pedidos.opcoes_prova(p["id"], p["versao_arte"])
+                       + [("humano", "Falar com atendente", "")], pedido_id=p["id"])
+        else:
+            valor = pedidos.total(self.con, p["id"])
+            self.dizer(f"Seu orçamento nº {p['id']}, de {db.reais(valor)}, aguarda sua resposta. Para "
+                       "confirmar, toque em Aprovar. Para fazer outro orçamento, responda \"menu\".",
+                       pedidos.opcoes_orcamento(p["id"], valor), pedido_id=p["id"])
+        return True
 
     def _opcao_digitada(self, texto: str) -> str | None:
         t = _limpo(texto)
@@ -103,27 +173,39 @@ class Atendimento:
 
     def escolher(self, escolha: str):
         acao, *args = escolha.split(":")
+        self.estado()  # tocar em outra opção encerra a pergunta anterior
         try:
             if acao == "prod":
                 self.produto(int(args[0]))
             elif acao == "status":
                 self.status()
             elif acao == "orc_ok":
-                pedidos.aprovar_orcamento(self.con, self._meu(args[0]), "cliente", self.cfg)
+                pedidos.aprovar_orcamento(self.con, self._meu(args[0]), "cliente", self.cfg,
+                                          int(args[1]))
             elif acao == "orc_ref":
                 pedidos.obter(self.con, self._meu(args[0]), "enviado")
                 pedidos.cancelar(self.con, int(args[0]), "cliente", "cliente pediu para refazer")
                 self.menu()
             elif acao == "arte_ok":
                 prazo = pedidos.aprovar_arte(self.con, self._meu(args[0]), int(args[1]), "cliente")
-                self.dizer(f"Arte do pedido nº {args[0]} aprovada. Previsão: {data_br(prazo)}. "
-                           "Avisaremos quando estiver pronto.", pedido_id=int(args[0]))
+                self.dizer(f"Arte do pedido nº {args[0]} aprovada. " + (
+                    f"Previsão: {data_br(prazo)}. Avisaremos quando estiver pronto." if prazo else
+                    "Estamos aguardando material e informaremos a data de entrega assim que ele "
+                    "chegar."), pedido_id=int(args[0]))
             elif acao == "arte_aj":
                 ped = pedidos.obter(self.con, self._meu(args[0]), "prova")
                 if ped["versao_arte"] != int(args[1]):
                     raise ErroFluxo("Existe uma prova mais recente; responda à última enviada.")
                 self.estado(f"ajuste:{ped['id']}")
                 self.dizer("Descreva em uma única mensagem tudo o que deve mudar na arte.")
+            elif acao == "aj_ok":
+                ped = pedidos.obter(self.con, self._meu(args[0]), "prova")
+                msg = um(self.con, "SELECT texto FROM mensagens WHERE id=? AND contato_id=? AND "
+                                   "direcao='entrada'", int(args[2]), self.c["id"])
+                if ped["versao_arte"] != int(args[1]) or not msg:
+                    raise ErroFluxo("Existe uma prova mais recente; responda à última enviada.")
+                pedidos.pedir_ajuste(self.con, ped["id"], msg["texto"][:1000], "cliente")
+                self.dizer("Ajuste registrado. Enviaremos uma nova prova.")
             elif acao == "outro":
                 self.chamar_humano("Conte o que você precisa: produto, medida e quantidade.")
             else:
@@ -148,37 +230,41 @@ class Atendimento:
             return self.menu()
         self.estado(f"item:{p['id']}")
         if p["linha"] == "visual":
-            self.dizer(f"{p['nome']}: informe largura x altura em cm e a quantidade.\n"
-                       "Exemplo: 100x80, 2 unidades")
+            self.dizer(f"{p['nome']}: informe largura x altura e a quantidade.\n"
+                       "Exemplo: 100x80 cm, 2 unidades")
         else:
             self.dizer(f"{p['nome']}: quantas unidades? Mínimo de {p['minimo']}.")
 
     def continuar(self, texto: str):
-        tipo, ident = self.c["estado"].split(":")
+        tipo, ident, *guardada = self.c["estado"].split(":")
         if tipo == "ajuste":
-            self.estado()
-            try:
-                pedidos.pedir_ajuste(self.con, int(ident), texto[:1000], "cliente")
-                self.dizer("Ajuste registrado. Enviaremos uma nova prova.")
-            except ErroFluxo as e:
-                self.dizer(str(e))
-            return
+            return self.confirmar_ajuste(int(ident), texto)
         prod = um(self.con, "SELECT * FROM produtos WHERE id=?", int(ident))
         larg = alt = None
         resto = texto
         if prod["linha"] == "visual":
-            med = ler_medida(texto)
-            if not med:
-                return self._de_novo("Não entendi a medida. Exemplo: 100x80, 2 unidades")
-            larg, alt, resto = med
+            try:
+                med = ler_medida(texto)
+            except MedidaAmbigua:
+                return self._de_novo("A medida é em metros ou em centímetros? Escreva com a unidade, "
+                                     "por exemplo: 1,20x0,80 m, 2 unidades ou 120x80 cm, 2 unidades")
+            if med:
+                larg, alt, resto = med
+            elif guardada:
+                larg, alt = map(float, guardada)
+            else:
+                return self._de_novo("Não entendi a medida. Exemplo: 100x80 cm, 2 unidades")
             maximo = db.parametros(self.con)["visual_max_cm"]
             if max(larg, alt) > maximo:
                 return self.chamar_humano(f"Medidas acima de {maximo:g} cm são avaliadas caso a "
                                           "caso.")
         qtd = ler_quantidade(resto)
+        if not qtd and larg and med and not re.search(r"\d", resto):
+            self.estado(f"item:{ident}:{larg:g}:{alt:g}")
+            return self.dizer(f"Quantas unidades de {pedidos.cm(larg)}x{pedidos.cm(alt)} cm?")
         if not qtd:
-            return self._de_novo("Não entendi a quantidade. " + (
-                "Exemplo: 100x80, 2 unidades" if larg else "Responda só com o número, como 500."))
+            return self._de_novo("Não entendi a quantidade. Responda só com o número, como "
+                                 + ("2." if larg else "500."))
         try:
             calc = orcamento.calcular(self.con, prod, qtd, larg, alt)
         except ErroOrcamento as e:
@@ -189,6 +275,23 @@ class Atendimento:
             return self.chamar_humano(f"Registrei seu pedido de orçamento nº {ped}.")
         self.estado()
         pedidos.enviar_orcamento(self.con, ped, "robô")
+
+    def confirmar_ajuste(self, pedido_id: int, texto: str):
+        """Repete o que entendeu antes de mandar para a arte."""
+        try:
+            ped = pedidos.obter(self.con, pedido_id, "prova")
+        except ErroFluxo as e:
+            self.estado()
+            return self.dizer(str(e))
+        msg = um(self.con, "SELECT MAX(id) i FROM mensagens WHERE contato_id=? AND "
+                           "direcao='entrada'", self.c["id"])["i"]
+        if self.c["modo"] == "humano":
+            self.estado()
+        self.dizer(f"Ajuste pedido na arte do pedido nº {pedido_id}:\n\n{texto[:800]}\n\nConfirma? Se "
+                   "faltou algo, toque em Corrigir e envie o texto completo.",
+                   [(f"aj_ok:{pedido_id}:{ped['versao_arte']}:{msg}", "Confirmar", ""),
+                    (f"arte_aj:{pedido_id}:{ped['versao_arte']}", "Corrigir", "")],
+                   pedido_id=pedido_id)
 
     def _de_novo(self, texto: str):
         n = self.c["tentativas"] + 1
@@ -205,12 +308,15 @@ class Atendimento:
     def status(self):
         linhas = [f"• Nº {p['id']}: {pedidos.ETAPAS[p['etapa']][2]}"
                   + (f", previsão {data_br(p['prometido'])}" if p["prometido"]
-                     and p["etapa"] != "pronto" else "") for p in self._ativos()]
+                     and p["etapa"] not in ("pronto", "material") else "") for p in self._ativos()]
         self.dizer("Seus pedidos:\n" + "\n".join(linhas) if linhas
                    else "Você não tem pedidos em andamento. Responda \"menu\" para orçar.")
 
-    def arquivo(self, silencioso: bool = False):
+    def arquivo(self, legenda: str = "", silencioso: bool = False):
+        ajuste = self.c["estado"].startswith("ajuste:") and int(self.c["estado"].split(":")[1])
         ativos = [p for p in self._ativos() if p["etapa"] in ("enviado", "sinal", "arte", "prova")]
+        if ajuste:
+            ativos = [p for p in ativos if p["id"] == ajuste]
         if len(ativos) != 1:
             if silencioso:
                 return
@@ -219,6 +325,10 @@ class Atendimento:
         self.con.execute("UPDATE arquivos SET pedido_id=? WHERE id=(SELECT MAX(id) FROM arquivos "
                          "WHERE contato_id=?)", (ped["id"], self.c["id"]))
         pedidos.anotar(self.con, ped["id"], "Cliente enviou arquivo", "cliente")
+        if ajuste and legenda.strip():
+            return self.confirmar_ajuste(ajuste, legenda)
+        if ajuste:
+            return self.dizer("Arquivo recebido. Agora descreva o que deve mudar na arte.")
         if not silencioso:
             self.dizer(f"Arquivo recebido no pedido nº {ped['id']}. Nossa equipe vai conferir.")
 

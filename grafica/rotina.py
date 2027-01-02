@@ -24,7 +24,7 @@ def executar(cfg) -> dict[str, int]:
                 whatsapp.enfileirar(
                     con, p["contato_id"],
                     f"Seu orçamento nº {p['id']} vale até {ate}. Deseja aprovar?",
-                    [(f"orc_ok:{p['id']}", "Aprovar", ""), ("humano", "Falar com atendente", "")],
+                    pedidos.opcoes_orcamento(p["id"], pedidos.total(con, p["id"])),
                     modelo="lembrete_orcamento", params=[str(p["id"]), ate], pedido_id=p["id"])
                 n["lembretes"] += 1
         # Sinal: lembra uma vez após 2 dias. Saldo: só depois da entrega, a cada 7 dias.
